@@ -1,49 +1,48 @@
 # Helios
 
-**A Rust agent harness with the architectural DNA of Claude Code — generalized.**
+**The first agent harness where long-term memory is the loop, not an afterthought.**
 
-Helios is a Claude-Code-class agent harness written in Rust. It inherits Claude Code's proven patterns (tool-driven while loop, file-first session state, hook-gated permissions, subagent isolation, five-layer permission cascade) and adds what Claude Code doesn't have: a durable bi-temporal memory substrate (Lunaris + Moon), typed subagent handoff, a sandbox abstraction, a control plane, and model portability across Anthropic / OpenAI / Gemini / Ollama / vLLM / Bedrock.
+Helios is a memory-first Rust agent harness built on [Lunaris](../lunaris) (bi-temporal memory), [Moon](../moon) (Redis-compatible MVCC data substrate), and [CubeSandbox](https://github.com/TencentCloud/CubeSandbox) (KVM microVM isolation, < 60 ms cold start). Every thought, tool call, test result, and plan revision is a durable, time-stamped, cross-session-recallable Episode. Default configuration ships two-tier model orchestration (expensive planner + cheap executor) and a built-in benchmark harness targeting the SWE-Bench Pro / τ-Bench / GAIA leaderboards on Scale SEAL's standardized methodology — not vendor-reported numbers.
 
-The core is a single `helios` Rust binary (~40 MB, +60 MB with Moon/Lunaris embedded). Python and TypeScript SDKs wrap the Rust core via PyO3 and NAPI-RS. The TUI is `ratatui`. The wire protocol is NDJSON identical in shape to Claude Code's `stream-json`. Model providers are pluggable; Claude is the priority model.
+**Not a Claude Code clone.** Claude Code is referenced for specific correctness invariants (`saw_tool_use_block` dispatch, `:ping` keepalive, typestate session). Everything else is designed for the leaderboard.
 
-> **Status: pre-alpha, foundation phase.** The blueprint is complete (see `.planning/architect/blueprint.md`, 27 sections). The 12-stage build plan is frozen (see `.planning/architect/baseplan/README.md`). Code lands stage-by-stage via GSD-managed phases — STAGE_00 (workspace + `helios-core` types) is the first executable phase.
+> **Status: pre-alpha, foundation phase.** Planning artifacts are complete (see `.planning/PROJECT.md` for thesis, `.planning/REQUIREMENTS.md` for 42 v1 requirements, `.planning/ROADMAP.md` for 9 phases). Code lands phase-by-phase via GSD-managed execution — Phase 1 (workspace + `helios-core` types) is the first executable phase.
 
 ---
 
 ## Why Helios
 
-Every existing agent harness fails one of three tests:
+Every existing agent harness hits the same wall: **the harness is only as smart as the context it surfaces, and transcript management is lossy.** When compaction happens, facts evaporate. When tools run on the wrong version of a file, they hallucinate. When the agent revisits the same subproblem, it re-solves it blind.
 
-- **Claude Code** passes ergonomics but fails openness — proprietary, Node-based, Anthropic-locked.
-- **LangGraph / CrewAI / AutoGen** pass openness but fail the harness test — they're frameworks, not harnesses. No TUI, no sandbox, no permission cascade, no MCP server, no control plane.
-- **OpenHands / Devin** pass the harness test but fail generality — they encode specific workflows (autonomous SWE, code-gen).
+Helios' bet: **memory is the loop.** Five primitives no existing harness combines:
 
-Helios's bet: pass all three by copying Claude Code's loop verbatim, building on a proper data substrate (Moon + Lunaris), using Rust for a small crash-safe embeddable core, and shipping open-core so enterprises can adopt without a B2B contract.
+| # | Primitive | What Claude Code / Aider / Devin has | What Helios adds |
+|---|---|---|---|
+| 1 | **Cross-session recall** | Per-session transcript only | Hybrid RRF (Vector + BM25 + cross-encoder rerank) across all prior sessions + repo corpus |
+| 2 | **Time-travel replay** | None | `helios replay --session S --as-of T` via Lunaris `as_of(Hlc)` + Moon `TEMPORAL.SNAPSHOT_AT` |
+| 3 | **Consolidation, not truncation** | Lossy compaction | Facts promoted via Lunaris auto-consolidator pipeline (`__lunaris_consolidate__` topic, 60 s debounce) |
+| 4 | **Grounded tools** | Filesystem-first | `Read` / `Grep` / `Edit` hit Lunaris `HeliosScratchpad` first; filesystem fallback |
+| 5 | **Plan → Act → Verify → Reflect** | Single-phase loop | Explicit four-phase loop with mandatory `Verifier` trait |
 
-See `.planning/architect/blueprint.md` §2 for the long-form argument.
+See `.planning/PROJECT.md` for the long-form argument.
 
 ## Architecture at a glance
 
 ```
 helios/
 ├── crates/
-│   ├── helios-core/        # Domain: pure types + traits, no I/O, no runtime
-│   ├── helios-engine/      # Application: typestate-driven agent loop, dispatch, subagents
-│   ├── helios-tools/       # Infra: Read/Write/Bash/Grep + 10 more built-in tools
-│   ├── helios-hooks/       # Infra: Command/HTTP/Wasm hook handlers
-│   ├── helios-policy/      # Infra: five-layer permission cascade
-│   ├── helios-mcp/         # Infra: MCP client + server
-│   ├── helios-sandbox/     # Infra: bubblewrap / docker / firecracker / E2B
-│   ├── helios-wire/        # Infra: NDJSON stream-json codec
-│   ├── helios-tui/         # Infra: ratatui interactive mode
-│   ├── helios-model/       # Infra: Anthropic / OpenAI / Gemini / Ollama / vLLM
-│   ├── helios-memory/      # Infra: LunarisMemoryPort adapter
+│   ├── helios-core/        # Domain: pure types, Session<S> typestate, trait contracts
+│   ├── helios-memory/      # Infra: LunarisPort wrapping HeliosScratchpad + hybrid RRF recall
+│   ├── helios-provider/    # Infra: Model trait + Anthropic + OpenAI + MockModel + TwoTierModel<P,E>
+│   ├── helios-tools/       # Infra: Read/Write/Edit/Grep (memory-first) + Bash + Verifier trait
+│   ├── helios-engine/      # Application: Plan → Act → Verify → Reflect loop + policy + hooks + subagents
+│   ├── helios-sandbox/     # Infra: CubeSandbox HTTP client + LocalPtySandbox fallback
+│   ├── helios-eval/        # Infra: SWE-Bench-Pro + τ-Bench + GAIA runners with replay + cost tracking
 │   ├── helios-cli/         # Binary: the `helios` command
-│   ├── helios-cp/          # Binary: control plane (tenant / billing / audit / policy)
-│   ├── helios-sdk-py/      # Binding: PyO3 Python SDK
-│   └── helios-sdk-ts/      # Binding: NAPI-RS TypeScript SDK
+│   ├── helios-tui/         # Binary surface: ratatui interactive mode with plan-tree visualization
+│   └── helios-sdk-py/      # Binding: PyO3 Python SDK
 ├── benches/                # Criterion benchmarks (cross-crate)
-├── xtask/                  # Build automation (cargo xtask check-layers, etc.)
+├── xtask/                  # Build automation (cargo xtask check-layers)
 └── docs/adr/               # Architecture Decision Records
 ```
 
@@ -52,49 +51,69 @@ helios/
 | Crate | May import | Role |
 |---|---|---|
 | `helios-core` | std, `serde`, `thiserror`, `uuid`, `chrono`, `async-trait`, `tokio-util` | Domain types, errors, trait contracts |
-| `helios-engine` | `helios-core` | Agent loop, orchestration |
-| `helios-tools/hooks/policy/mcp/sandbox/wire/tui/model/memory` | `helios-core` | Trait implementations |
-| `helios-cli`, `helios-cp`, `helios-sdk-py`, `helios-sdk-ts` | everything above | Wiring only — no business logic |
+| `helios-engine` | `helios-core` | Plan → Act → Verify → Reflect orchestration |
+| `helios-memory` / `-provider` / `-tools` / `-sandbox` / `-eval` | `helios-core` (+ lunaris for -memory) | Trait implementations |
+| `helios-cli` / `-tui` / `-sdk-py` | everything above | Wiring only — no business logic |
 
-## The type system is the architecture
+## The loop
 
-Three examples of Rust's type system carrying architectural weight:
+```
+┌──────────┐    ┌────────┐    ┌──────────┐    ┌──────────┐
+│  Plan    │ →  │  Act   │ →  │  Verify  │ →  │ Reflect  │
+│          │    │        │    │          │    │          │
+│ planner  │    │executor│    │ Verifier │    │ planner  │
+│  model   │    │ model  │    │  trait   │    │  revises │
+└──────────┘    └────────┘    └──────────┘    └──────────┘
+      ↑                                              │
+      └──────── revision path (on verify fail) ──────┘
+```
 
-**Typestate prevents bad transitions.** `Session<Idle>` → `Session<Streaming>` → `Session<Finished>`. Calling `session.begin_stream()` on a `Session<Finished>` is a compile error, not a runtime assertion.
+Each phase is a `Session<S>` typestate marker. Illegal transitions are compile errors. Plan and Reflect dispatch to the planner model (expensive, deep); Act dispatches to the executor (cheap, fast); Verify runs the `Verifier` trait (default `TestRunnerVerifier` runs tests in CubeSandbox).
 
-**Generic traits compose zero-cost.** `run::<Anthropic, DispatcherImpl, FiveLayerCascade, LunarisMemoryPort, TuiSink, BubblewrapSandbox>(...)` — monomorphized, no vtable, every method a direct jump. Substitute `Ollama` for `Anthropic` with zero runtime overhead.
+## Benchmark targets (Scale SEAL standardized harness)
 
-**`Send + Sync + 'static` audits concurrency.** Every trait has these bounds. `Rc` or thread-unsafe state in a tool impl is a compile error, not a chaos test.
-
-## Build roadmap (12 stages)
-
-| Stage | Scope | Time |
+| Benchmark | Current SOTA (April 2026) | Helios v0.1.0-alpha target |
 |---|---|---|
-| 00 | Workspace + `helios-core` types | 1 d |
-| 01 | `helios-wire` NDJSON codec | 0.5 d |
-| 02 | `helios-model` + Anthropic adapter | 2 d |
-| 03 | `helios-memory` with fake in-memory Lunaris | 1 d |
-| 04 | `helios-tools` built-ins (Read/Write/Bash/Grep) | 2 d |
-| 05 | `helios-hooks` Command handler | 1 d |
-| 06 | `helios-policy` five-layer cascade | 1 d |
-| 07 | `helios-sandbox` bubblewrap + local-pty | 1.5 d |
-| 08 | `helios-engine` agent loop (the big one) | 3 d |
-| 09 | `helios-cli` headless mode | 1 d |
-| 10 | `helios-tui` ratatui renderer | 2 d |
-| 11 | `helios-sdk-py` Python SDK | 1.5 d |
+| SWE-Bench Pro (SEAL) | GPT-5.4 @ 59.1 %, Claude Opus 4.5 @ 45.9 % | **≥ 50 %** |
+| τ-Bench Retail | Claude 3.5 Sonnet @ ~81 % | **≥ 85 %** |
+| τ-Bench Airline | — | **≥ 70 %** |
+| GAIA Level-1 | — | **≥ 65 %** |
+| Agent-loop overhead | — | **≤ 15 ms p50** |
+| Hybrid RRF recall p99 | — | **≤ 200 ms over 10 k-episode corpus** |
+| Sandbox cold start p95 | — | **≤ 100 ms end-to-end** |
+| Consolidation freshness | — | **≤ 60 s from ingest** |
+| Stream watchdog accuracy | — | **100 % on 10 k chaos runs** |
+| Subagent OOM isolation | — | **100 % on 10 k injection runs** |
+
+**Note on SWE-Bench Verified (Anthropic-reported 79 % on Sonnet 4.6 / 80.8 % on Opus 4.6):** OpenAI's 2026 audit found training contamination across every frontier model, so these numbers are inflated. Helios's `helios eval` emits per-instance contamination warnings per that methodology.
+
+## Build roadmap — 9 phases, ~17 engineer-days
+
+| Phase | Scope | Time |
+|---|---|---|
+| 1 | Core types + `Session<S>` typestate + trait contracts | 1 d |
+| 2 | Memory via Lunaris (`LunarisPort` + `HeliosScratchpad` + RRF recall + auto-consolidation) | 1 d |
+| 3 | Providers (`Model` + Anthropic + OpenAI + Mock + `TwoTierModel<P,E>`) | 2 d |
+| 4 | Memory-first tools + `Verifier` trait + `TestRunnerVerifier` | 1.5 d |
+| 5 | **Agent engine (keystone)** — Plan → Act → Verify → Reflect loop | 4 d |
+| 6 | Sandbox (CubeSandbox Day-0 + LocalPty fallback) | 1.5 d |
+| 7 | `helios-eval` benchmark harness | 2 d |
+| 8 | CLI + Python SDK | 1.5 d |
+| 9 | TUI + alpha ship-gate benchmark run | 2.5 d |
 
 **Total: ~17 engineer-days**, ~3–4 weeks with review and iteration.
 
-Full per-stage prompts: [`.planning/architect/baseplan/`](.planning/architect/baseplan/).
+Full plan: [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
-**Deferred post-alpha:** MCP client/server (Stage 12), real Lunaris integration (Stage 13), TypeScript SDK (Stage 14), control plane workstream, Firecracker/E2B sandboxes, Wasm hooks.
+**Deferred to v0.2.0:** Claude Code one-way settings importer, MCP client + server, TypeScript SDK, control plane, additional sandbox backends (Firecracker / Docker / E2B), Wasm hooks, reactive compaction, CubeSandbox snapshot rollback integration.
 
 ## Getting started
 
 **Prerequisites:**
 - Rust `1.94` (`rust-toolchain.toml` pins this automatically)
-- For Linux sandbox: `bubblewrap` (`apt install bubblewrap`)
-- For memory layer: sibling `lunaris` and `moon` checkouts at `../lunaris` and `../moon`
+- Linux x86_64 with KVM for production sandboxing (CubeSandbox daemon running locally on `http://127.0.0.1:3000`). macOS / non-KVM hosts fall back to `LocalPtySandbox` for dev.
+- Sibling checkouts: `lunaris` and `moon` at `../lunaris` and `../moon`.
+- For Python SDK: Python 3.9–3.13.
 
 **Build:**
 ```bash
@@ -104,51 +123,42 @@ cargo clippy --workspace -- -D warnings
 cargo xtask check-layers
 ```
 
-**First run (post-alpha):**
+**First run (post-alpha, Phase 8 or later):**
 ```bash
-helios -p "summarize docs and find TODOs" --model claude-sonnet-4-5
+helios -p "summarize docs and find TODOs"                         # headless agent, two-tier default
+helios eval swe-pro --subset 10 --two-tier                        # benchmark run, 10-task subset
+helios replay --session <id> --as-of 2026-04-22T10:30:00Z         # time-travel (requires live Lunaris)
+helios                                                            # interactive TUI (Phase 9+)
 ```
 
-During the build phase, the correct command is `cargo check -p helios-core` at STAGE_00 and forward — the `helios` binary doesn't exist until STAGE_09.
+During the build phase, the correct command is `cargo check -p helios-core` at Phase 1 and forward — the `helios` binary doesn't exist until Phase 8.
 
 ## Reference codebases
 
-Helios is informed by three sibling checkouts (read-only):
+Helios is informed by three sibling checkouts (read-only) plus one vendored HTTP dep:
 
-- **[moon](../moon)** — Redis-compatible data substrate. Single binary+library crate. Helios consumes transitively via `lunaris-storage-moon` over the wire protocol (not as a direct Rust dep).
-- **[lunaris](../lunaris)** — bi-temporal memory layer built on Moon. Helios's `MemoryPort` adapter wraps `lunaris::Lunaris` and `lunaris::recipes::HeliosScratchpad` (a pre-built Helios integration recipe).
-- **[claude-code](../claude-code)** — the reference TypeScript harness. Helios's wire protocol, hook envelope, and settings.json shape are drop-in compatible. Authoritative schemas live at `claude-code/entrypoints/sdk/coreSchemas.ts`, `claude-code/schemas/hooks.ts`, `claude-code/utils/settings/types.ts`.
-
-## Benchmarks we commit to
-
-PR-blocking on regression > 5% (runs in CI, see Stage 12+):
-
-| Suite | Target |
-|---|---|
-| SWE-Bench-Verified | ≥ 50 % pass rate with Claude Sonnet 4.5 |
-| SWE-Bench-Lite | ≥ 55 % |
-| τ-Bench Retail | ≥ 80 % |
-| GAIA Level-1 | ≥ 60 % |
-| Agent-loop overhead | ≤ 20 ms p50 (excluding model call) |
-| Stream watchdog | 100 % — hung streams detected within 45 s, zero false positives |
-| Subagent isolation | 100 % — parent OOM-free when child OOMs (10 k runs) |
-| Settings.json compat | ≥ 95 % — import 100 real Claude Code settings, verify identical agent behavior |
+- **[moon](../moon)** — Redis-compatible data substrate with production MVCC (`TEMPORAL.SNAPSHOT_AT`), vector HNSW + DiskANN, graph + Cypher. Single binary + library crate. Helios consumes transitively via `lunaris-storage-moon` over the RESP wire protocol (not as a direct Rust dep).
+- **[lunaris](../lunaris)** — bi-temporal memory layer built on Moon. Helios's `LunarisPort` wraps `lunaris::Lunaris` and `lunaris::recipes::HeliosScratchpad` (pre-built Helios integration).
+- **[claude-code](../claude-code)** — reference TypeScript harness. Used for correctness invariants only (`saw_tool_use_block` dispatch, `:ping` keepalive, typestate session pattern). **Not** a wire-protocol / hook-envelope compatibility contract in v0.1.0-alpha.
+- **[CubeSandbox](https://github.com/TencentCloud/CubeSandbox)** — KVM microVM sandbox, Apache 2.0, E2B-compatible HTTP API. Consumed over HTTP (not as a Rust library). Production-validated at Tencent Cloud.
 
 ## Repository conventions
 
 - Read [`CLAUDE.md`](CLAUDE.md) before writing any code. It's the behavioral contract for contributors (and AI assistants) working in this repo.
-- Before STAGE_00, the repo has no `crates/`, no `Cargo.toml`, no `src/`. That's intentional — don't invent a skeleton ahead of the plan.
-- Planning artifacts live under `.planning/`. Build via `/gsd-plan-phase`, execute via `/gsd-execute-phase`. Current state: roadmap to be generated by `/gsd-new-project` from the baseplan.
+- Before Phase 1, the repo has no `crates/`, no `Cargo.toml`, no `src/`. That's intentional — don't invent a skeleton ahead of the plan.
+- Planning artifacts live under `.planning/`. Build via `/gsd-plan-phase`, execute via `/gsd-execute-phase`. Current state: roadmap complete, Phase 1 ready to plan.
 - Commit format: `<type>(<scope>): <summary>` with body and `author: Tin Dang` footer. See [`CLAUDE.md`](CLAUDE.md#git-commit-format) for the full template.
 
 ## License
 
-`Apache-2.0 OR MIT` (dual license, contributor's choice).
+`Apache-2.0 OR MIT` (dual license, contributor's choice). CubeSandbox dep is Apache 2.0, compatible.
 
 ## Documentation
 
-- **Blueprint** — `.planning/architect/blueprint.md` (canonical design, 27 sections)
-- **Build plan** — `.planning/architect/baseplan/README.md` (12 staged prompts)
-- **Corrections** — `.planning/architect/CORRECTIONS.md` (baseplan vs. reference-codebase reality; overrides baseplan when they conflict)
-- **ADRs** — `docs/adr/` (created at STAGE_00)
+- **Current thesis** — `.planning/PROJECT.md` (memory-first pivot, 2026-04-21)
+- **Requirements** — `.planning/REQUIREMENTS.md` (42 v1 items, 100 % phase-mapped)
+- **Roadmap** — `.planning/ROADMAP.md` (9 phases, ~17 engineer-days)
+- **Primary-source map** — `.planning/architect/REFERENCES.md` (Lunaris / Moon / CubeSandbox / claude-code capability pointers)
+- **Historical snapshots** — `.planning/architect/blueprint.md` + `.planning/architect/baseplan/` (pre-pivot design; read for Rust patterns, not current scope)
+- **ADRs** — `docs/adr/` (created at Phase 1)
 - **Contributor guide** — [`CLAUDE.md`](CLAUDE.md)
