@@ -107,3 +107,75 @@ These are sibling checkouts, **read-only from Helios's perspective**:
 - `/Users/tindang/workspaces/tind-repo/claude-code` — reference TypeScript harness. Helios's wire protocol, hook envelope, and settings.json shape match it for drop-in compatibility. Authoritative schemas: `entrypoints/sdk/coreSchemas.ts`, `schemas/hooks.ts`, `utils/settings/types.ts`.
 
 **Do not import from these repos directly.** Consume lunaris via `Cargo.toml` path dep. Port claude-code concepts by reading its TS and reimplementing in Rust.
+
+<!-- GSD:project-start source:PROJECT.md -->
+## Project
+
+**Helios**
+
+Helios is a Claude-Code-class agent harness written in Rust. It reproduces Claude Code's proven patterns (tool-driven while loop, file-first session state, hook-gated permissions, subagent isolation, five-layer permission cascade, MCP namespacing) and generalizes them into a three-mode product: embedded SDK, self-hosted control plane, managed cloud. The core is a single `helios` Rust binary (~40 MB, +60 MB with Moon/Lunaris embedded). Python and TypeScript SDKs wrap the Rust core via PyO3 and NAPI-RS. The TUI is `ratatui`. Target audience: teams that want Claude Code's ergonomics without the Node/vendor lock-in, plus enterprises that need auditability, data residency, and model portability.
+
+**Core Value:** **A typestate-driven, drop-in-compatible Claude Code replacement whose architecture makes streaming hangs, double-compaction, orphaned subagents, and transcript corruption compile errors — backed by a durable bi-temporal memory substrate (Lunaris) so compaction promotes facts instead of losing them.**
+
+If everything else fails, this must work: the agent loop (`helios-engine::run`) executes a user prompt against a real model provider, dispatches tool calls with policy/hook gating, streams results back, and reaches `Session<Finished>` without panics, leaks, or drift from Claude Code's wire format.
+
+### Constraints
+
+- **Tech stack**: Rust `1.94` MSRV, edition `2024` — required to align with sibling `lunaris` and `moon` workspaces. Forcing MSRV below 1.94 would fork lunaris types, which kills the memory integration.
+- **Tech stack — async runtime**: Tokio. Multi-threaded scheduler, `full` feature. No competing runtimes (async-std, smol) anywhere in the workspace.
+- **Tech stack — TUI**: `ratatui` only. No Ink ports, no React-in-terminal.
+- **Tech stack — bindings**: PyO3 for Python (`abi3-py39`, single wheel for 3.9–3.13), NAPI-RS v2 for TypeScript (Node 18+).
+- **Tech stack — model APIs**: Anthropic is the priority model (prompt caching + thinking blocks native). OpenAI/Gemini/Ollama/vLLM/Bedrock via pluggable `Model` trait — no hardcoded provider list.
+- **Compatibility**: Drop-in with Claude Code's `settings.json`, `stream-json` NDJSON wire format, hook envelope JSON, and tool name prompt training. Non-compatible variations require explicit opt-in via new crate (e.g., `helios-policy-opa` alternative to `helios-policy`).
+- **Performance — agent loop overhead**: ≤ 20 ms p50 per tool dispatch, excluding the model call. Hard gate.
+- **Performance — stream watchdog**: 45 s idle timeout, configurable. Hung streams detected within 45 s with zero false positives on 10 k fault-injected chaos runs.
+- **Security — sandbox default**: No `Bash` tool execution runs outside `Sandbox::exec`. No exceptions. `LocalPtySandbox` logs WARN on creation.
+- **Security — audit**: Every tool call, hook firing, permission decision, memory write emits an OpenTelemetry span with semconv GenAI attributes. Control-plane audit log is Merkle-chained with WORM retention (v0.2.0).
+- **Timeline**: v0.1.0-alpha targets ~17 engineer-days executing the 12-stage baseplan with Claude Code driving + senior Rust engineer reviewing. Practical delivery 3–4 weeks with review and iteration loops.
+- **Licensing**: `Apache-2.0 OR MIT` dual license. All contributed code must be under a license compatible with both.
+- **Dependency versioning**: Use latest stable `cargo add` resolves to. Exceptions: `lunaris*` (path deps), `pyo3`+`pyo3-async-runtimes` pinned to `maturin` CLI version, `napi*` pinned to `@napi-rs/cli` version, crates with active CVE pinned to patched revision.
+<!-- GSD:project-end -->
+
+<!-- GSD:stack-start source:STACK.md -->
+## Technology Stack
+
+Technology stack not yet documented. Will populate after codebase mapping or first phase.
+<!-- GSD:stack-end -->
+
+<!-- GSD:conventions-start source:CONVENTIONS.md -->
+## Conventions
+
+Conventions not yet established. Will populate as patterns emerge during development.
+<!-- GSD:conventions-end -->
+
+<!-- GSD:architecture-start source:ARCHITECTURE.md -->
+## Architecture
+
+Architecture not yet mapped. Follow existing patterns found in the codebase.
+<!-- GSD:architecture-end -->
+
+<!-- GSD:skills-start source:skills/ -->
+## Project Skills
+
+No project skills found. Add skills to any of: `.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, or `.github/skills/` with a `SKILL.md` index file.
+<!-- GSD:skills-end -->
+
+<!-- GSD:workflow-start source:GSD defaults -->
+## GSD Workflow Enforcement
+
+Before using Edit, Write, or other file-changing tools, start work through a GSD command so planning artifacts and execution context stay in sync.
+
+Use these entry points:
+- `/gsd-quick` for small fixes, doc updates, and ad-hoc tasks
+- `/gsd-debug` for investigation and bug fixing
+- `/gsd-execute-phase` for planned phase work
+
+Do not make direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
+<!-- GSD:workflow-end -->
+
+<!-- GSD:profile-start -->
+## Developer Profile
+
+> Profile not yet configured. Run `/gsd-profile-user` to generate your developer profile.
+> This section is managed by `generate-claude-profile` -- do not edit manually.
+<!-- GSD:profile-end -->
