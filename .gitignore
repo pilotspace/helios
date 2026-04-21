@@ -30,6 +30,9 @@ rust-project.json
 *.swp
 *.swo
 
+# Helios — Serena MCP local cache (per-user, never committed)
+.serena/
+
 # Helios — runtime session state (per-user, never committed)
 .helios/
 !.helios/settings.example.json
