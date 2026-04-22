@@ -38,7 +38,9 @@ pub mod memory;
 pub mod model;
 pub mod permission;
 pub mod plan;
+pub mod session;
 pub mod tool;
+pub mod traits;
 pub mod verify;
 
 pub use error::{HeliosError, HeliosResult};
