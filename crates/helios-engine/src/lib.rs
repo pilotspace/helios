@@ -15,5 +15,9 @@
 
 pub mod context;
 mod error_ext;
+pub mod stream;
+pub mod watchdog;
 
 pub use context::{AgentContext, Mode};
+pub use stream::consume_stream_with_watchdog;
+pub use watchdog::{DEFAULT_IDLE_BUDGET, StreamOutcome, ToolUseBlock};

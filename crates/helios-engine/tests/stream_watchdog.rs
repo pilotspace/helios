@@ -25,7 +25,6 @@ use helios_core::tool::ToolCall;
 use helios_core::traits::EventSink;
 
 use helios_engine::stream::consume_stream_with_watchdog;
-use helios_engine::watchdog::StreamOutcome;
 
 // --- Test helpers ---------------------------------------------------------
 
@@ -135,7 +134,7 @@ async fn test_watchdog_hangs() {
     match result {
         Err(HeliosError::StreamTimeout(st)) => {
             assert_eq!(st.elapsed_ms, 45_000);
-        }
+        },
         other => panic!("expected StreamTimeout, got {other:?}"),
     }
 }
@@ -183,16 +182,12 @@ async fn test_cancel_beats_event() {
     cancel.cancel();
     let events = vec![StreamEvent::MessageStop];
     let sink = NullSink;
-    let result = consume_stream_with_watchdog(
-        scripted(events),
-        cancel,
-        Duration::from_secs(45),
-        &sink,
-    )
-    .await;
+    let result =
+        consume_stream_with_watchdog(scripted(events), cancel, Duration::from_secs(45), &sink)
+            .await;
 
     match result {
-        Err(HeliosError::Cancelled(_)) => {}
+        Err(HeliosError::Cancelled(_)) => {},
         other => panic!("expected Cancelled, got {other:?}"),
     }
 }
@@ -322,7 +317,7 @@ async fn test_error_event_propagates() {
             let s = me.to_string();
             assert!(s.contains("rate_limit"), "error detail lost: {s}");
             assert!(s.contains("slow down"), "error detail lost: {s}");
-        }
+        },
         other => panic!("expected Model error, got {other:?}"),
     }
 }
@@ -414,7 +409,7 @@ async fn test_cancel_pre_first_event() {
     .await;
 
     match result {
-        Err(HeliosError::Cancelled(_)) => {}
+        Err(HeliosError::Cancelled(_)) => {},
         other => panic!("expected Cancelled, got {other:?}"),
     }
     assert!(
