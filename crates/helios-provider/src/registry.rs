@@ -27,6 +27,7 @@ use secrecy::SecretString;
 
 use crate::error::shape_error;
 use crate::mock::MockModel;
+use crate::two_tier::TwoTierModel;
 
 /// Closure-factory surface. Takes a `&ModelSpec` (so the factory sees the
 /// model name / version the caller wants), returns an `Arc<dyn Model>` or
@@ -197,6 +198,38 @@ impl ProviderRegistry {
                 "TwoTier spec — use build_two_tier (Plan 03-04 landing)",
             )),
         }
+    }
+
+    /// Build a two-tier pair from two specs via two sequential [`build`]
+    /// calls. Either failure bubbles with provider context.
+    ///
+    /// Returns `TwoTierModel<Arc<dyn Model>, Arc<dyn Model>>` — the
+    /// blanket `impl<M: Model + ?Sized> Model for Arc<M>` in
+    /// `helios-core` makes `Arc<dyn Model>` implement `Model`, which lets
+    /// the generic `TwoTierModel<P, E>` accept heterogeneous providers
+    /// resolved at registry-build time (e.g. Anthropic planner +
+    /// `OpenAI` executor).
+    ///
+    /// # Errors
+    ///
+    /// - Any error from [`build`] on the `planner` spec, bubbled
+    ///   verbatim (e.g. `provider=anthropic code=not_registered ...`).
+    /// - Any error from [`build`] on the `executor` spec, bubbled
+    ///   verbatim. If the planner build succeeded, the planner's factory
+    ///   has already run (idempotent for all in-tree factories).
+    /// - Note: passing `ModelSpec::TwoTier` for either argument errors
+    ///   with `provider=registry code=invalid_spec` — nested `TwoTier` is
+    ///   rejected (no planner-of-planners composition).
+    ///
+    /// [`build`]: ProviderRegistry::build
+    pub fn build_two_tier(
+        &self,
+        planner: &ModelSpec,
+        executor: &ModelSpec,
+    ) -> HeliosResult<TwoTierModel<Arc<dyn Model>, Arc<dyn Model>>> {
+        let p = self.build(planner)?;
+        let e = self.build(executor)?;
+        Ok(TwoTierModel::new(p, e))
     }
 }
 
@@ -371,6 +404,101 @@ mod tests {
             },
             Err(e) => panic!("expected HeliosError::Model, got {e:?}"),
             Ok(_) => panic!("factory error must bubble verbatim, got Ok(model)"),
+        }
+    }
+
+    #[test]
+    fn test_07_build_two_tier_planner_failure_bubbles_with_planner_context() {
+        // Plan 03-04 Behavior 4: planner factory returns Err; build_two_tier
+        // must return that error (executor factory must NOT run because `?`
+        // short-circuits on the first failure).
+        let mut r = ProviderRegistry::new();
+        r.register(Provider::Anthropic, |_spec| {
+            Err(shape_error(
+                "anthropic",
+                "planner_failure",
+                "planner-factory-msg",
+            ))
+        });
+        r.register(Provider::OpenAI, |_spec| {
+            Ok(Arc::new(MockModel::builder().build()) as Arc<dyn Model>)
+        });
+        let res = r.build_two_tier(&anth_spec("claude-opus-4-7"), &oai_spec("gpt-5"));
+        match res {
+            Err(HeliosError::Model(e)) => {
+                assert!(
+                    e.0.contains("planner-factory-msg"),
+                    "must bubble planner error: {}",
+                    e.0
+                );
+                assert!(
+                    e.0.contains("planner_failure"),
+                    "must include planner_failure code: {}",
+                    e.0
+                );
+            },
+            Err(e) => panic!("expected HeliosError::Model, got {e:?}"),
+            Ok(_) => panic!("planner factory error must short-circuit build_two_tier"),
+        }
+    }
+
+    #[test]
+    fn test_08_build_two_tier_executor_failure_bubbles_with_executor_context() {
+        // Plan 03-04 Behavior 5: planner succeeds, executor fails — error must
+        // carry executor context (not planner).
+        let mut r = ProviderRegistry::new();
+        r.register(Provider::Anthropic, |_spec| {
+            Ok(Arc::new(MockModel::builder().build()) as Arc<dyn Model>)
+        });
+        r.register(Provider::OpenAI, |_spec| {
+            Err(shape_error(
+                "openai",
+                "executor_failure",
+                "executor-factory-msg",
+            ))
+        });
+        let res = r.build_two_tier(&anth_spec("claude-opus-4-7"), &oai_spec("gpt-5"));
+        match res {
+            Err(HeliosError::Model(e)) => {
+                assert!(
+                    e.0.contains("executor-factory-msg"),
+                    "must bubble executor error: {}",
+                    e.0
+                );
+                assert!(
+                    e.0.contains("executor_failure"),
+                    "must include executor_failure code: {}",
+                    e.0
+                );
+                assert!(
+                    e.0.contains("provider=openai"),
+                    "must route through openai (executor tier): {}",
+                    e.0
+                );
+            },
+            Err(e) => panic!("expected HeliosError::Model, got {e:?}"),
+            Ok(_) => panic!("executor factory error must bubble from build_two_tier"),
+        }
+    }
+
+    #[test]
+    fn test_09_build_two_tier_rejects_nested_two_tier_spec_in_planner_slot() {
+        // Plan 03-04 Behavior 6: passing `ModelSpec::TwoTier` to either slot
+        // must route through `build()` which rejects TwoTier with
+        // `provider=registry code=invalid_spec`.
+        let r = ProviderRegistry::with_defaults(fake_anthropic_key(), Some(fake_openai_key()));
+        let nested = two_tier_spec();
+        let res = r.build_two_tier(&nested, &anth_spec("claude-opus-4-7"));
+        match res {
+            Err(HeliosError::Model(e)) => {
+                assert!(
+                    e.0.contains("invalid_spec") || e.0.contains("TwoTier"),
+                    "nested TwoTier in planner slot must be rejected: {}",
+                    e.0
+                );
+            },
+            Err(e) => panic!("expected HeliosError::Model, got {e:?}"),
+            Ok(_) => panic!("nested TwoTier in planner slot must fail"),
         }
     }
 
