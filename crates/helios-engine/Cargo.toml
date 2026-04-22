@@ -28,6 +28,8 @@ glob            = { workspace = true }
 tokio        = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 async-trait  = { workspace = true }
 criterion    = { workspace = true }
+insta        = { workspace = true }
+tempfile     = { workspace = true }
 
 [[bench]]
 name = "policy_cascade"

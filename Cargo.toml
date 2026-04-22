@@ -62,8 +62,9 @@ secrecy             = "0.10.3"
 
 # Testing
 criterion   = { version = "0.5.1", features = ["html_reports"] }
-insta       = { version = "1.47.2", features = ["yaml"] }
+insta       = { version = "1.47.2", features = ["yaml", "json"] }
 rand        = "0.8.5"
+tempfile    = "3.14.0"
 trybuild    = "1.0.116"
 # Phase 3 SSE adapter integration tests (dev-dep only).
 wiremock    = "0.6.5"

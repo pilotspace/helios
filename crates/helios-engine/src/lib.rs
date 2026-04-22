@@ -16,6 +16,7 @@
 pub mod context;
 pub mod dispatch;
 mod error_ext;
+pub mod hooks;
 pub mod policy;
 pub mod stream;
 pub mod testing;
