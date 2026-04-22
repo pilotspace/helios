@@ -50,7 +50,7 @@ pub mod verify;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-pub use error::{HeliosError, HeliosResult};
+pub use error::{HeliosError, HeliosResult, PathEscapeReason, ToolError};
 pub use id::{
     AgentId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId, TaskId, ToolCallId,
     VerifyReportId,
