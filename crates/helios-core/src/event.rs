@@ -184,6 +184,11 @@ pub enum AgentEvent {
         hits: u32,
         /// Token budget the retrieved episodes consumed.
         budget_used: u32,
+        /// Whether the underlying recall signalled backpressure (e.g., via
+        /// `lunaris::Hit::degraded` aggregation). Added 2026-04-22 per Phase 2
+        /// D-03; older wire JSON decodes to `false` via `#[serde(default)]`.
+        #[serde(default)]
+        degraded: bool,
     },
 
     /// Memory — consolidation produced a report.
@@ -288,9 +293,47 @@ mod tests {
         let ev = AgentEvent::Recalled {
             hits: 12,
             budget_used: 4096,
+            degraded: false,
         };
         let j = serde_json::to_string(&ev).expect("serialize Recalled");
         assert!(j.contains("\"type\":\"recalled\""));
+        let back: AgentEvent = serde_json::from_str(&j).expect("deserialize");
+        assert_eq!(ev, back);
+    }
+
+    #[test]
+    fn test_agent_event_recalled_degraded_defaults_false_for_old_wire() {
+        // Back-compat: pre-retrofit wire JSON (no `degraded` field) must still parse.
+        // `#[serde(default)]` materializes the missing field as `bool::default() == false`.
+        let old_wire = r#"{"type":"recalled","hits":7,"budget_used":1024}"#;
+        let back: AgentEvent =
+            serde_json::from_str(old_wire).expect("deserialize old-wire Recalled");
+        match back {
+            AgentEvent::Recalled {
+                hits,
+                budget_used,
+                degraded,
+            } => {
+                assert_eq!(hits, 7);
+                assert_eq!(budget_used, 1024);
+                assert!(!degraded, "absent field must default to false");
+            },
+            other => panic!("wrong variant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_agent_event_recalled_degraded_true_roundtrip() {
+        let ev = AgentEvent::Recalled {
+            hits: 3,
+            budget_used: 512,
+            degraded: true,
+        };
+        let j = serde_json::to_string(&ev).expect("serialize Recalled degraded=true");
+        assert!(
+            j.contains("\"degraded\":true"),
+            "degraded flag missing: {j}"
+        );
         let back: AgentEvent = serde_json::from_str(&j).expect("deserialize");
         assert_eq!(ev, back);
     }
