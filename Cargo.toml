@@ -42,11 +42,28 @@ tracing     = "0.1.41"
 ulid        = { version = "1.2.1", features = ["serde"] }
 uuid        = { version = "1.23.1", features = ["v7", "serde"] }
 
+# Phase 3 providers & two-tier model orchestration (Plan 03-01).
+# Resolved via `cargo add --package helios-provider` 2026-04-22 (latest stable).
+# Crate-level manifests reference these as `{ workspace = true }`.
+async-stream        = "0.3.6"
+# D-04 retry policy: `backoff` 0.4.0 last released April 2021 (unmaintained,
+# 5 years stale). `exponential-backoff` 2.1.0 released 2025-04-17, actively
+# maintained (~460k recent downloads). Picked per CONTEXT.md D-04 maintenance
+# clause. Adapter consumption pattern: `RetryPolicy` → `exponential_backoff::Backoff`.
+exponential-backoff = "2.1.0"
+reqwest             = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+reqwest-eventsource = "0.6.0"
+# secrecy 0.10 — `SecretString = SecretBox<str>` (no Clone; `str` is not a
+# CloneableSecret). D-08 ctor arg; D-07 registry wraps in `Arc<SecretString>`.
+secrecy             = "0.10.3"
+
 # Testing
 criterion   = { version = "0.5.1", features = ["html_reports"] }
 insta       = { version = "1.47.2", features = ["yaml"] }
 rand        = "0.8.5"
 trybuild    = "1.0.116"
+# Phase 3 SSE adapter integration tests (dev-dep only).
+wiremock    = "0.6.5"
 
 [profile.release]
 opt-level     = 3

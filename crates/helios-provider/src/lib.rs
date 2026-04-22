@@ -4,31 +4,42 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
-//! `helios-provider` — placeholder. Model providers (Anthropic, `OpenAI`, Mock)
-//! and the `TwoTierModel<Planner, Executor>` composition land in Phase 3.
+//! `helios-provider` — `Model`-trait adapters for Anthropic Messages +
+//! `OpenAI` Chat Completions + `MockModel` (Plan 03-01 Task 2) +
+//! `ProviderRegistry` (Plan 03-01 Task 3) + `TwoTierModel` (Plan 03-04).
+//!
+//! # Wave 2 scaffold (Plan 03-01)
+//!
+//! Task 1 lands the foundational modules every wave-3 plan depends on:
+//!
+//! - [`anthropic`] — SSE adapter facade. Plan 03-01 ships a stub
+//!   [`anthropic::AnthropicModel`] type reservation + real
+//!   [`anthropic::AnthropicConfig`]; Plan 03-02 populates the adapter.
+//! - [`openai`] — same shape for `OpenAI` Chat Completions; Plan 03-03
+//!   populates.
+//! - [`arc_model`] — blanket `impl<M: Model + ?Sized> Model for Arc<M>`
+//!   (D-05) so `TwoTierModel<Arc<dyn Model>, Arc<dyn Model>>` composes at
+//!   the CLI config boundary (Phase 8).
+//! - [`error`] — shared `shape_error` helper formatting provider errors
+//!   as `"provider=<name> code=<code> message=<msg>"` (D-04).
+//! - [`pricing`] — static [`pricing::KNOWN_PRICING`] table +
+//!   [`pricing::is_known`] predicate + [`pricing::PricingOverride`] hook
+//!   (D-09).
+//! - [`retry`] — [`retry::RetryPolicy`] shared config type consumed by
+//!   `AnthropicConfig` + `OpenAIConfig` (D-04).
+//!
+//! Task 2 adds [`mock`] with [`mock::MockModel`] + builder; Task 3 adds
+//! [`registry`] with [`registry::ProviderRegistry`]; Plan 03-04 adds
+//! `two_tier::TwoTierModel<P, E>`.
 
-/// Placeholder — prevents `cargo build --workspace` from yielding an empty-lib warning.
-#[must_use]
-pub const fn placeholder() -> &'static str {
-    "helios-provider"
-}
+pub mod anthropic;
+pub mod arc_model;
+pub mod error;
+pub mod openai;
+pub mod pricing;
+pub mod retry;
 
-#[cfg(test)]
-mod tests {
-    use super::placeholder;
-
-    #[test]
-    fn placeholder_returns_crate_name() {
-        assert_eq!(placeholder(), "helios-provider");
-    }
-
-    #[test]
-    fn placeholder_not_empty() {
-        assert!(!placeholder().is_empty());
-    }
-
-    #[test]
-    fn placeholder_is_stable() {
-        assert_eq!(placeholder(), placeholder());
-    }
-}
+pub use anthropic::{AnthropicConfig, AnthropicModel, CacheControlPolicy};
+pub use openai::{OpenAIConfig, OpenAIModel};
+pub use pricing::{KNOWN_PRICING, PricingOverride, ProviderModelKey, is_known, lookup};
+pub use retry::RetryPolicy;

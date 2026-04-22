@@ -8,4 +8,32 @@ license.workspace      = true
 authors.workspace      = true
 
 [dependencies]
-# populated by later plans
+async-stream        = { workspace = true }
+async-trait         = { workspace = true }
+chrono              = { workspace = true }
+# D-04 retry-policy dep: `exponential-backoff` 2.1.0 selected over `backoff`
+# 0.4.0 per CONTEXT.md D-04 maintenance clause (backoff last released
+# 2021-04, unmaintained; exponential-backoff actively maintained — see
+# workspace Cargo.toml comment for full rationale). Plans 03-02/03-03
+# consume via `RetryPolicy` → `exponential_backoff::Backoff`.
+exponential-backoff = { workspace = true }
+futures             = { workspace = true }
+# D-06 MockModel consumes `helios_core::testing::{text_turn, tool_use_turn,
+# thinking_turn}` — gate the `testing` feature at dep time so those helpers
+# are visible across the layered-architecture boundary without crossing it.
+helios-core         = { path = "../helios-core", features = ["testing"] }
+reqwest             = { workspace = true }
+reqwest-eventsource = { workspace = true }
+# D-08 API-key posture: `SecretString` ctor arg; `Debug` redacts via secrecy.
+secrecy             = { workspace = true }
+serde               = { workspace = true }
+serde_json          = { workspace = true }
+thiserror           = { workspace = true }
+tokio               = { workspace = true }
+tokio-util          = { workspace = true }
+tracing             = { workspace = true }
+
+[dev-dependencies]
+insta    = { workspace = true }
+tokio    = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
+wiremock = { workspace = true }
