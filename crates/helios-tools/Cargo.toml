@@ -7,5 +7,30 @@ rust-version.workspace = true
 license.workspace      = true
 authors.workspace      = true
 
+[features]
+default = []
+# Re-exports Mock* test doubles + `ToolCtx::for_test` for downstream Phase 5
+# engine tests. Forwards helios-core's `testing` feature so `MockScratchpadPort`
+# etc. are visible. Off by default — production builds MUST NOT enable.
+test-util = ["helios-core/testing"]
+
 [dependencies]
-# populated by later plans
+helios-core   = { path = "../helios-core" }
+async-stream  = { workspace = true }
+async-trait   = { workspace = true }
+futures       = { workspace = true }
+jsonschema    = "0.46.2"
+path-clean    = "1.0.1"
+regex         = "1.11"
+serde         = { workspace = true }
+serde_json    = { workspace = true }
+thiserror     = { workspace = true }
+tokio         = { version = "1.48", features = ["fs", "process", "time", "sync", "macros", "rt"] }
+tracing       = { workspace = true }
+
+[dev-dependencies]
+helios-core   = { path = "../helios-core", features = ["testing"] }
+proptest      = "1.5"
+tempfile      = "3.13"
+tokio         = { version = "1.48", features = ["fs", "process", "time", "sync", "macros", "rt", "rt-multi-thread"] }
+tokio-test    = "0.4"

@@ -4,31 +4,64 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
-//! `helios-tools` — placeholder. Memory-first `Read`/`Write`/`Edit`/`Grep`
-//! tools, sandboxed `Bash`, and concrete `Verifier` impls land in Phase 4.
+//! `helios-tools` — memory-first tool builtins + `ToolRegistry` + `ToolDispatcher`
+//! + `TestRunnerVerifier`. Phase 4 scope per
+//! `.planning/phases/04-memory-first-tools-verifier/04-CONTEXT.md`.
+//!
+//! Tools (bodies land in Plans 04-03 / 04-04):
+//! - `Read` / `Write` / `Edit` / `Grep` — memory-first via `ScratchpadPort`,
+//!   filesystem fallback.
+//! - `Bash` — sandboxed-only via `Sandbox` trait.
+//! - `TestRunnerVerifier` — default `Verifier` impl (CargoTest / Pytest /
+//!   Custom strategies). Plan 04-05.
+//!
+//! Layered-arch: imports `helios_core` (traits, types) only. No dep on
+//! `helios-memory`, `helios-sandbox`, or `helios-engine`.
 
-/// Placeholder — prevents `cargo build --workspace` from yielding an empty-lib warning.
-#[must_use]
-pub const fn placeholder() -> &'static str {
-    "helios-tools"
-}
+pub mod dispatcher;
+pub mod path;
+pub mod registry;
+pub mod schema;
+pub mod tools;
+pub mod verifier;
+
+#[cfg(any(test, feature = "test-util"))]
+pub mod testing;
+
+pub use dispatcher::ToolDispatcher;
+pub use registry::ToolRegistry;
+// Errors live in helios-core per layering constraint N6 — re-export canonical
+// names so helios-tools consumers don't need to reach into helios-core.
+pub use helios_core::error::{PathEscapeReason, ToolError};
 
 #[cfg(test)]
-mod tests {
-    use super::placeholder;
+mod lib_tests {
+    //! Smoke tests — scaffold compiles, re-exports resolve.
 
     #[test]
-    fn placeholder_returns_crate_name() {
-        assert_eq!(placeholder(), "helios-tools");
+    fn crate_compiles() {
+        // Construction of the canonical registry type proves the re-export.
+        let _r = crate::ToolRegistry::new();
     }
 
     #[test]
-    fn placeholder_not_empty() {
-        assert!(!placeholder().is_empty());
+    fn error_reexport_is_canonical() {
+        // The re-exported `ToolError` must be the same type as the one in
+        // `helios_core::error` — not a local shadow.
+        let e: crate::ToolError = helios_core::error::ToolError::Cancelled;
+        // Match proves the variant set is real.
+        match e {
+            helios_core::error::ToolError::Cancelled => {}
+            _ => panic!("unexpected variant"),
+        }
     }
 
     #[test]
-    fn placeholder_is_stable() {
-        assert_eq!(placeholder(), placeholder());
+    fn path_escape_reason_reexport() {
+        let r: crate::PathEscapeReason = helios_core::error::PathEscapeReason::AbsolutePath;
+        assert!(matches!(
+            r,
+            helios_core::error::PathEscapeReason::AbsolutePath
+        ));
     }
 }
