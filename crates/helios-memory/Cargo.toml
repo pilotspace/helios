@@ -32,7 +32,7 @@ dev-no-lunaris = []
 # needs these three to match the upstream `lunaris/tests/recall_smoke.rs`
 # surface (bytes, parking_lot::Mutex, ulid::Ulid round-trip).
 bytes              = "1.7.0"
-criterion          = { workspace = true }
+criterion          = { workspace = true, features = ["async_tokio"] }
 parking_lot        = "0.12.3"
 rand               = { workspace = true }
 tokio              = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util"] }
@@ -42,6 +42,11 @@ tokio              = { workspace = true, features = ["macros", "rt-multi-thread"
 tracing-subscriber = { version = "0.3", features = ["registry"] }
 ulid               = { workspace = true }
 
-# Plan 02-04 adds the `[[bench]]` stanza for recall_latency alongside the
-# benches/recall_latency.rs source file. Leaving it out here keeps Plan 02-01's
-# green-build gate independent of downstream plans.
+# Plan 02-04 — `[[bench]]` stanza for the BENCH-03 recall scaffold. Lands
+# atomically with `benches/recall_latency.rs` so the manifest never references
+# a missing file at any commit boundary. `harness = false` means cargo skips
+# bench compilation during plain `cargo test` (only `--benches` or
+# `cargo bench` triggers it).
+[[bench]]
+name    = "recall_latency"
+harness = false
