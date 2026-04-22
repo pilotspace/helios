@@ -29,6 +29,9 @@ async-trait = "0.1.89"
 chrono      = { version = "0.4.44", features = ["serde"] }
 dashmap     = "6.1.0"
 futures     = "0.3.32"
+# Phase 5 policy cascade (plan 05-03). Glob patterns compiled once at load
+# time, cached as `Arc<glob::Pattern>` inside `CompiledGlob`.
+glob        = "0.3.3"
 # Phase 2 sibling-repo dep; default features on (candle reranker) — CI/low-resource
 # callers override by constructing `Arc<Lunaris>` with `NoopReranker` upstream.
 # Relative from this workspace root: `helios/../lunaris/crates/lunaris`.

@@ -22,7 +22,13 @@ helios-memory   = { path = "../helios-memory" }
 helios-provider = { path = "../helios-provider" }
 helios-tools    = { path = "../helios-tools" }
 async-stream    = { workspace = true }
+glob            = { workspace = true }
 
 [dev-dependencies]
 tokio        = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 async-trait  = { workspace = true }
+criterion    = { workspace = true }
+
+[[bench]]
+name = "policy_cascade"
+harness = false
