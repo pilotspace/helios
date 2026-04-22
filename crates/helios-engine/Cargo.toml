@@ -8,4 +8,19 @@ license.workspace      = true
 authors.workspace      = true
 
 [dependencies]
-# populated by later plans
+tokio           = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "process", "time"] }
+tokio-util      = { workspace = true, features = ["rt"] }
+async-trait     = { workspace = true }
+futures         = { workspace = true }
+serde           = { workspace = true, features = ["derive"] }
+serde_json      = { workspace = true }
+tracing         = { workspace = true }
+thiserror       = { workspace = true }
+chrono          = { workspace = true, features = ["serde"] }
+helios-core     = { path = "../helios-core" }
+helios-memory   = { path = "../helios-memory" }
+helios-provider = { path = "../helios-provider" }
+helios-tools    = { path = "../helios-tools" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

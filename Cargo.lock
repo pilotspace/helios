@@ -1478,6 +1478,21 @@ dependencies = [
 [[package]]
 name = "helios-engine"
 version = "0.1.0-alpha.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures",
+ "helios-core",
+ "helios-memory",
+ "helios-provider",
+ "helios-tools",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
 
 [[package]]
 name = "helios-eval"
@@ -2167,6 +2182,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.18",
  "tokio",
+ "tracing",
  "ulid",
 ]
 

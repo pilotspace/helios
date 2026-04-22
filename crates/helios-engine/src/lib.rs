@@ -4,31 +4,16 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
-//! `helios-engine` — placeholder. The four-phase Plan → Act → Verify → Reflect
-//! loop plus internal `hooks` and `policy` modules land in Phase 5.
+//! `helios-engine` — the four-phase Plan → Act → Verify → Reflect loop plus
+//! internal `hooks` and `policy` modules.
+//!
+//! Wave 1 (plan 05-00) ships only the scaffolding surface: the generic
+//! [`AgentContext`] composition struct and the canonical [`Mode`] enum.
+//! Subsequent waves populate `run()`, `consume_stream_with_watchdog`,
+//! `dispatch_parallel`, the policy cascade, the command-type hook engine, the
+//! subagent spawner, and the HELIOS.md composer.
 
-/// Placeholder — prevents `cargo build --workspace` from yielding an empty-lib warning.
-#[must_use]
-pub const fn placeholder() -> &'static str {
-    "helios-engine"
-}
+pub mod context;
+mod error_ext;
 
-#[cfg(test)]
-mod tests {
-    use super::placeholder;
-
-    #[test]
-    fn placeholder_returns_crate_name() {
-        assert_eq!(placeholder(), "helios-engine");
-    }
-
-    #[test]
-    fn placeholder_not_empty() {
-        assert!(!placeholder().is_empty());
-    }
-
-    #[test]
-    fn placeholder_is_stable() {
-        assert_eq!(placeholder(), placeholder());
-    }
-}
+pub use context::{AgentContext, Mode};
