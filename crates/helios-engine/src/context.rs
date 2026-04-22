@@ -113,7 +113,7 @@ where
 {
     /// Default stream watchdog idle budget — 45 s (D-06).
     pub const DEFAULT_WATCHDOG: Duration = Duration::from_secs(45);
-    /// Default proactive-compact ratio (used / context_window).
+    /// Default proactive-compact ratio (`used / context_window`).
     pub const DEFAULT_COMPACT_THRESHOLD: f32 = 0.80;
     /// Default turn cap before [`helios_core::error::MaxTurns`].
     pub const DEFAULT_MAX_TURNS: u32 = 50;
