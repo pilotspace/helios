@@ -23,4 +23,6 @@ helios-provider = { path = "../helios-provider" }
 helios-tools    = { path = "../helios-tools" }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+tokio        = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+async-stream = { workspace = true }
+async-trait  = { workspace = true }

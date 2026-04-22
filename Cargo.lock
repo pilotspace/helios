@@ -1479,6 +1479,7 @@ dependencies = [
 name = "helios-engine"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "async-stream",
  "async-trait",
  "chrono",
  "futures",
