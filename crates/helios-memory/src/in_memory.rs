@@ -46,19 +46,33 @@
 #![cfg(feature = "dev-no-lunaris")]
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use helios_core::{
-    error::{HeliosError, HeliosResult, MemoryError},
+    error::{HeliosError, HeliosResult, MemoryError, ToolError},
     event::AgentEvent,
     id::{EpisodeId, HlcStamp, SessionId},
-    memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode},
-    traits::MemoryPort,
+    memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode, ScratchpadHit},
+    traits::{MemoryPort, ScratchpadPort},
 };
 
 use crate::budget::fit_under_budget;
+
+/// Shared episode store + session index behind an `Arc`. Cloned into the
+/// scratchpad adapter so writes via `ScratchpadPort` land in the same
+/// map the `MemoryPort` read paths observe.
+#[derive(Debug, Default)]
+struct InMemoryState {
+    /// Primary store — episodes keyed by `EpisodeId`.
+    episodes: Mutex<HashMap<EpisodeId, Episode>>,
+    /// Session-scope index — `EpisodeId`s per session in insert order.
+    by_session: Mutex<HashMap<SessionId, Vec<EpisodeId>>>,
+    /// Monotonic Lsn counter — increments on each `project` call.
+    lsn: AtomicU64,
+}
 
 /// Dev-only in-memory [`MemoryPort`].
 ///
@@ -83,12 +97,10 @@ use crate::budget::fit_under_budget;
 ///    `rerank_applied: false` in every returned [`RetrievedEpisode`].
 #[derive(Debug, Default)]
 pub struct InMemoryPort {
-    /// Primary store — episodes keyed by `EpisodeId`.
-    episodes: Mutex<HashMap<EpisodeId, Episode>>,
-    /// Session-scope index — `EpisodeId`s per session in insert order.
-    by_session: Mutex<HashMap<SessionId, Vec<EpisodeId>>>,
-    /// Monotonic Lsn counter — increments on each `project` call.
-    lsn: AtomicU64,
+    /// Shared state so the [`InMemoryScratchpadAdapter`] can own a cheap
+    /// `Arc<InMemoryState>` clone and route writes through the same
+    /// episode map + `by_session` index the `MemoryPort` methods read.
+    state: Arc<InMemoryState>,
 }
 
 impl InMemoryPort {
@@ -104,9 +116,11 @@ impl InMemoryPort {
             "InMemoryPort in use — degraded dev mode; plug in real Lunaris for retrieval quality (MEM-05)"
         );
         Self {
-            episodes: Mutex::new(HashMap::new()),
-            by_session: Mutex::new(HashMap::new()),
-            lsn: AtomicU64::new(1),
+            state: Arc::new(InMemoryState {
+                episodes: Mutex::new(HashMap::new()),
+                by_session: Mutex::new(HashMap::new()),
+                lsn: AtomicU64::new(1),
+            }),
         }
     }
 
@@ -127,6 +141,26 @@ impl InMemoryPort {
     fn lock_episodes(
         &self,
     ) -> HeliosResult<std::sync::MutexGuard<'_, HashMap<EpisodeId, Episode>>> {
+        self.state.episodes.lock().map_err(|e| {
+            HeliosError::Memory(MemoryError(format!("mutex poisoned (episodes): {e}")))
+        })
+    }
+
+    /// Lock the by-session index, mapping poison to a typed [`HeliosError`].
+    fn lock_by_session(
+        &self,
+    ) -> HeliosResult<std::sync::MutexGuard<'_, HashMap<SessionId, Vec<EpisodeId>>>> {
+        self.state.by_session.lock().map_err(|e| {
+            HeliosError::Memory(MemoryError(format!("mutex poisoned (by_session): {e}")))
+        })
+    }
+}
+
+impl InMemoryState {
+    /// Lock the episodes map, mapping poison to a typed [`HeliosError`].
+    fn lock_episodes(
+        &self,
+    ) -> HeliosResult<std::sync::MutexGuard<'_, HashMap<EpisodeId, Episode>>> {
         self.episodes.lock().map_err(|e| {
             HeliosError::Memory(MemoryError(format!("mutex poisoned (episodes): {e}")))
         })
@@ -139,6 +173,40 @@ impl InMemoryPort {
         self.by_session.lock().map_err(|e| {
             HeliosError::Memory(MemoryError(format!("mutex poisoned (by_session): {e}")))
         })
+    }
+
+    /// Project an episode with a caller-supplied `source` string, returning
+    /// its [`Lsn`]. Used by the scratchpad adapter to insert episodes under
+    /// the `helios:fs/<sid>/<path>` convention instead of the
+    /// `helios:transcript/<sid>/<id>` default.
+    fn project_with_source(
+        &self,
+        session_id: SessionId,
+        source_str: String,
+        content: String,
+    ) -> HeliosResult<Lsn> {
+        let id = EpisodeId::new();
+        #[allow(clippy::cast_sign_loss)]
+        let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        #[allow(clippy::cast_possible_truncation)]
+        let counter = self.lsn.fetch_add(1, Ordering::SeqCst) as u32;
+        let episode = Episode {
+            id,
+            source: source_str,
+            content,
+            t_ref: None,
+            hlc: HlcStamp::from_parts(wall_ms, counter, 0),
+            metadata: serde_json::Map::new(),
+        };
+        {
+            let mut eps = self.lock_episodes()?;
+            eps.insert(id, episode);
+        }
+        {
+            let mut bs = self.lock_by_session()?;
+            bs.entry(session_id).or_default().push(id);
+        }
+        Ok(Lsn { wall_ms, counter })
     }
 }
 
@@ -154,33 +222,8 @@ impl MemoryPort for InMemoryPort {
         let source_str = format!("helios:transcript/{session_id}/{id}");
         let content = serde_json::to_string(event)
             .map_err(|e| HeliosError::Memory(MemoryError(format!("serialize event: {e}"))))?;
-        // Wall-clock millis truncated into u64 (i64 → u64 via .max(0)) so a
-        // pre-1970 system clock cannot wrap negatively.
-        #[allow(clippy::cast_sign_loss)]
-        let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
-        // Counter overflow at 2^32 is acceptable in dev fallback (would take
-        // ~4 billion projects in a single process); the AtomicU64 cast is
-        // intentional (counter field is u32).
-        #[allow(clippy::cast_possible_truncation)]
-        let counter = self.lsn.fetch_add(1, Ordering::SeqCst) as u32;
-        let episode = Episode {
-            id,
-            source: source_str,
-            content,
-            t_ref: None,
-            hlc: HlcStamp::from_parts(wall_ms, counter, 0),
-            metadata: serde_json::Map::new(),
-        };
-        // Scope-bound lock blocks — NO `.await` while holding either guard.
-        {
-            let mut eps = self.lock_episodes()?;
-            eps.insert(id, episode);
-        }
-        {
-            let mut bs = self.lock_by_session()?;
-            bs.entry(session_id).or_default().push(id);
-        }
-        Ok(Lsn { wall_ms, counter })
+        self.state
+            .project_with_source(session_id, source_str, content)
     }
 
     async fn build_context(
@@ -261,6 +304,147 @@ impl MemoryPort for InMemoryPort {
         };
         Ok(matched)
     }
+
+    fn scratchpad(&self, session_id: SessionId) -> Arc<dyn ScratchpadPort> {
+        Arc::new(InMemoryScratchpadAdapter {
+            state: Arc::clone(&self.state),
+            session_id,
+        })
+    }
+}
+
+// ============================================================================
+// ScratchpadPort adapter (degraded fidelity — Phase 2 D-06 minimum-to-pass)
+// ============================================================================
+
+/// Adapter wrapping a shared [`InMemoryState`] into a session-scoped
+/// [`ScratchpadPort`].
+///
+/// Per Phase 2 D-06 the `InMemoryPort` fidelity is **minimum-to-pass**:
+///
+/// - `grep` uses substring match with `score = 1.0` and `line = None`.
+/// - `edit` emulates both `replace_all` branches via read-modify-write
+///   (same shape as `LunarisScratchpadAdapter::edit`).
+/// - Writes use the `helios:fs/<sid>/<path>` source convention so
+///   `MemoryPort::recall` / `as_of` / `build_context` still find the
+///   scratchpad episodes when queried from the same session.
+///
+/// Cross-session isolation (D-02) is transitively enforced: every
+/// `source` string carries `/<session_id>/` and every read path filters
+/// by the adapter's own `session_id`, so a hand-crafted cross-session
+/// leak attempt falls on an empty filter result.
+struct InMemoryScratchpadAdapter {
+    state: Arc<InMemoryState>,
+    session_id: SessionId,
+}
+
+impl InMemoryScratchpadAdapter {
+    /// Build the `helios:fs/<sid>/<path>` source string.
+    fn source_for(&self, path: &str) -> String {
+        format!("helios:fs/{}/{}", self.session_id, path)
+    }
+
+    /// Inverse of [`Self::source_for`] — strips the `helios:fs/<sid>/`
+    /// prefix and returns the caller-facing path when the source belongs
+    /// to this adapter's session. Returns `None` for any other source
+    /// shape (transcript, plan, verify, other-session fs, …) so grep/ls
+    /// naturally skip non-scratchpad episodes.
+    fn path_from_source<'a>(source: &'a str, sid: &SessionId) -> Option<&'a str> {
+        let prefix = format!("helios:fs/{sid}/");
+        source.strip_prefix(prefix.as_str())
+    }
+
+    /// Latest content for `path` under this session, ordered by HLC
+    /// descending. Returns `None` when no episode exists.
+    fn latest_content(&self, path: &str) -> HeliosResult<Option<String>> {
+        let target = self.source_for(path);
+        let latest: Option<String> = {
+            let eps = self.state.lock_episodes()?;
+            let mut matching: Vec<&Episode> = eps.values().filter(|e| e.source == target).collect();
+            matching.sort_by(|a, b| b.hlc.cmp(&a.hlc));
+            matching.first().map(|e| e.content.clone())
+        };
+        Ok(latest)
+    }
+}
+
+#[async_trait]
+impl ScratchpadPort for InMemoryScratchpadAdapter {
+    async fn read(&self, path: &str) -> HeliosResult<Option<String>> {
+        self.latest_content(path)
+    }
+
+    async fn write(&self, path: &str, content: &str) -> HeliosResult<Lsn> {
+        self.state
+            .project_with_source(self.session_id, self.source_for(path), content.to_string())
+    }
+
+    async fn edit(&self, path: &str, old: &str, new: &str, replace_all: bool) -> HeliosResult<Lsn> {
+        // R-01: read-modify-write emulation, same shape as
+        // LunarisScratchpadAdapter::edit. Missing path or absent `old`
+        // surfaces `ToolError::EditOldStringNotFound`.
+        let current = self
+            .latest_content(path)?
+            .ok_or(HeliosError::Tool(ToolError::EditOldStringNotFound))?;
+        if !current.contains(old) {
+            return Err(HeliosError::Tool(ToolError::EditOldStringNotFound));
+        }
+        let replaced = if replace_all {
+            current.replace(old, new)
+        } else {
+            current.replacen(old, new, 1)
+        };
+        self.write(path, &replaced).await
+    }
+
+    async fn grep(&self, pattern: &str, k: usize) -> HeliosResult<Vec<ScratchpadHit>> {
+        // Degraded substring match per D-06: score = 1.0, line = None.
+        // Dedup by path and keep the latest HLC per path so overwrites
+        // collapse to a single hit.
+        let sid = self.session_id;
+        let mut out: Vec<ScratchpadHit> = {
+            let eps = self.state.lock_episodes()?;
+            // Collect (path, excerpt, hlc) for every scratchpad episode in
+            // this session whose content matches the pattern.
+            let mut scored: Vec<(String, String, HlcStamp)> = eps
+                .values()
+                .filter_map(|e| {
+                    Self::path_from_source(&e.source, &sid)
+                        .map(|p| (p.to_string(), e.content.clone(), e.hlc))
+                })
+                .filter(|(_, content, _)| content.contains(pattern))
+                .collect();
+            // Newest first so the dedup-by-path below keeps the latest.
+            scored.sort_by(|a, b| b.2.cmp(&a.2));
+            let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+            scored
+                .into_iter()
+                .filter(|(p, _, _)| seen.insert(p.clone()))
+                .map(|(path, content, _)| ScratchpadHit {
+                    path,
+                    score: 1.0,
+                    line: None,
+                    excerpt: content.chars().take(200).collect(),
+                })
+                .collect()
+        };
+        out.truncate(k);
+        Ok(out)
+    }
+
+    async fn ls(&self, prefix: Option<&str>) -> HeliosResult<Vec<String>> {
+        let sid = self.session_id;
+        let paths: Vec<String> = {
+            let eps = self.state.lock_episodes()?;
+            let set: std::collections::BTreeSet<String> = eps
+                .values()
+                .filter_map(|e| Self::path_from_source(&e.source, &sid).map(str::to_string))
+                .filter(|p| prefix.is_none_or(|pre| p.starts_with(pre)))
+                .collect();
+            set.into_iter().collect()
+        };
+        Ok(paths)
+    }
 }
 
 #[cfg(test)]
@@ -270,6 +454,7 @@ mod tests {
 
     use super::InMemoryPort;
     use helios_core::{
+        error::{HeliosError, ToolError},
         event::AgentEvent,
         id::{PlanNodeId, SessionId},
         memory::RecallQuery,
@@ -481,5 +666,134 @@ mod tests {
         let c = port.project(sid, &plan_event()).await.expect("project c");
         assert!(a < b, "a should be < b");
         assert!(b < c, "b should be < c");
+    }
+
+    // ---------------------------------------------------- ScratchpadPort tests
+
+    #[tokio::test]
+    async fn test_inmem_scratchpad_write_read_roundtrip() {
+        let port = InMemoryPort::new();
+        let sid = SessionId::new();
+        let pad = port.scratchpad(sid);
+        let _lsn = pad.write("foo", "bar").await.expect("write");
+        let got = pad.read("foo").await.expect("read");
+        assert_eq!(got.as_deref(), Some("bar"));
+        let missing = pad.read("missing").await.expect("read missing");
+        assert!(missing.is_none(), "unknown path must return None");
+    }
+
+    #[tokio::test]
+    async fn test_inmem_scratchpad_edit_replaces_once() {
+        let port = InMemoryPort::new();
+        let sid = SessionId::new();
+        let pad = port.scratchpad(sid);
+        pad.write("foo", "hello world hello").await.expect("write");
+        pad.edit("foo", "hello", "hi", false).await.expect("edit");
+        let got = pad.read("foo").await.expect("read").expect("Some");
+        assert_eq!(got, "hi world hello");
+        // Missing `old` surfaces HeliosError::Tool(EditOldStringNotFound).
+        let err = pad
+            .edit("foo", "nonexistent", "x", false)
+            .await
+            .expect_err("edit must error when `old` absent");
+        assert!(
+            matches!(err, HeliosError::Tool(ToolError::EditOldStringNotFound)),
+            "expected EditOldStringNotFound; got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_inmem_scratchpad_edit_replace_all() {
+        let port = InMemoryPort::new();
+        let sid = SessionId::new();
+        let pad = port.scratchpad(sid);
+        pad.write("foo", "hello world hello").await.expect("write");
+        pad.edit("foo", "hello", "hi", true)
+            .await
+            .expect("edit replace_all");
+        let got = pad.read("foo").await.expect("read").expect("Some");
+        assert_eq!(got, "hi world hi");
+    }
+
+    #[tokio::test]
+    async fn test_inmem_scratchpad_grep_substring_degraded() {
+        let port = InMemoryPort::new();
+        let sid = SessionId::new();
+        let pad = port.scratchpad(sid);
+        pad.write("src/a.rs", "fn alpha() {}").await.expect("w a");
+        pad.write("src/b.rs", "fn beta() {}").await.expect("w b");
+        pad.write("src/c.rs", "let alpha = 1;").await.expect("w c");
+        let hits = pad.grep("alpha", 10).await.expect("grep");
+        assert_eq!(
+            hits.len(),
+            2,
+            "expected 2 distinct path matches for 'alpha'"
+        );
+        for h in &hits {
+            assert!(
+                (h.score - 1.0).abs() < f32::EPSILON,
+                "degraded score must be exactly 1.0; got {}",
+                h.score
+            );
+            assert!(
+                h.line.is_none(),
+                "InMemoryPort must leave line=None; got {:?}",
+                h.line
+            );
+        }
+        // Dedup-by-path: write same path twice, only one hit.
+        pad.write("src/a.rs", "fn alpha_v2() {}")
+            .await
+            .expect("w a2");
+        let hits2 = pad.grep("alpha", 10).await.expect("grep2");
+        let a_count = hits2.iter().filter(|h| h.path == "src/a.rs").count();
+        assert_eq!(a_count, 1, "grep must dedup by path; got {a_count}");
+    }
+
+    #[tokio::test]
+    async fn test_inmem_scratchpad_cross_session_isolation() {
+        // D-02 invariant: session A and B share the same InMemoryPort state
+        // (Arc<InMemoryState>), but their adapters must never see each
+        // other's episodes — `helios:fs/<sid>/<path>` source carries the
+        // SessionId and path_from_source filters by the adapter's own sid.
+        let port = InMemoryPort::new();
+        let s_a = SessionId::new();
+        let s_b = SessionId::new();
+        let pad_a = port.scratchpad(s_a);
+        let pad_b = port.scratchpad(s_b);
+        pad_a.write("x", "A").await.expect("write a");
+        pad_b.write("x", "B").await.expect("write b");
+        // Each session sees only its own content.
+        let got_a = pad_a.read("x").await.expect("read a").expect("Some a");
+        let got_b = pad_b.read("x").await.expect("read b").expect("Some b");
+        assert_eq!(got_a, "A");
+        assert_eq!(got_b, "B");
+        // ls isolates too.
+        let ls_a = pad_a.ls(None).await.expect("ls a");
+        let ls_b = pad_b.ls(None).await.expect("ls b");
+        assert_eq!(ls_a, vec!["x".to_string()]);
+        assert_eq!(ls_b, vec!["x".to_string()]);
+        // Grep isolates: session A's content "A" must not surface in B's grep.
+        let grep_b = pad_b.grep("A", 10).await.expect("grep b");
+        assert!(
+            !grep_b.iter().any(|h| h.excerpt == "A"),
+            "session B leaked A's episode: {grep_b:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_inmem_scratchpad_ls_prefix_filter() {
+        let port = InMemoryPort::new();
+        let sid = SessionId::new();
+        let pad = port.scratchpad(sid);
+        pad.write("src/a.rs", "1").await.expect("w a");
+        pad.write("src/b.rs", "2").await.expect("w b");
+        pad.write("notes.md", "3").await.expect("w notes");
+        let all = pad.ls(None).await.expect("ls none");
+        assert_eq!(all.len(), 3, "ls(None) must return all paths; got {all:?}");
+        let src = pad.ls(Some("src/")).await.expect("ls src");
+        assert_eq!(src.len(), 2);
+        assert!(src.iter().all(|p| p.starts_with("src/")));
+        assert!(!src.iter().any(|p| p == "notes.md"));
     }
 }
