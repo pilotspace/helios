@@ -51,16 +51,25 @@ mod tests {
         let arr = out.as_array().expect("array");
         assert_eq!(arr.len(), 1);
         let entry = &arr[0];
-        assert_eq!(entry.get("type").and_then(|v| v.as_str()), Some("function"));
-        let func = entry.get("function").expect("function field");
-        assert_eq!(func.get("name").and_then(|v| v.as_str()), Some("Bash"));
         assert_eq!(
-            func.get("description").and_then(|v| v.as_str()),
+            entry.get("type").and_then(serde_json::Value::as_str),
+            Some("function")
+        );
+        let func = entry.get("function").expect("function field");
+        assert_eq!(
+            func.get("name").and_then(serde_json::Value::as_str),
+            Some("Bash")
+        );
+        assert_eq!(
+            func.get("description").and_then(serde_json::Value::as_str),
             Some("Run a shell command")
         );
         // Load-bearing: `input_schema` → `parameters` rename.
         let params = func.get("parameters").expect("parameters field");
-        assert_eq!(params.get("type").and_then(|v| v.as_str()), Some("object"));
+        assert_eq!(
+            params.get("type").and_then(serde_json::Value::as_str),
+            Some("object")
+        );
         assert!(
             func.get("input_schema").is_none(),
             "must not emit `input_schema` — D-12 renames to `parameters`"
@@ -80,7 +89,7 @@ mod tests {
         let desc = arr[0]
             .get("function")
             .and_then(|f| f.get("description"))
-            .and_then(|v| v.as_str())
+            .and_then(serde_json::Value::as_str)
             .expect("description must be present even when empty");
         assert!(
             desc.is_empty(),
@@ -121,7 +130,7 @@ mod tests {
                 .get("properties")
                 .and_then(|p| p.get("path"))
                 .and_then(|p| p.get("type"))
-                .and_then(|v| v.as_str()),
+                .and_then(serde_json::Value::as_str),
             Some("string")
         );
         assert_eq!(
@@ -154,14 +163,14 @@ mod tests {
             arr[0]
                 .get("function")
                 .and_then(|f| f.get("name"))
-                .and_then(|v| v.as_str()),
+                .and_then(serde_json::Value::as_str),
             Some("first")
         );
         assert_eq!(
             arr[1]
                 .get("function")
                 .and_then(|f| f.get("name"))
-                .and_then(|v| v.as_str()),
+                .and_then(serde_json::Value::as_str),
             Some("second")
         );
     }

@@ -1,0 +1,8 @@
+data: {"id":"chatcmpl-3","object":"chat.completion.chunk","model":"o3","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"let me think"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-3","object":"chat.completion.chunk","model":"o3","choices":[{"index":0,"delta":{"reasoning_content":" about this"},"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-3","object":"chat.completion.chunk","model":"o3","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":4,"total_tokens":9}}
+
+data: [DONE]
+

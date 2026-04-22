@@ -143,17 +143,21 @@ mod tests {
     fn test_request_body_has_mandatory_stream_options_d03() {
         let req = sample_request();
         let body = build_request_body(&req, "gpt-5");
-        assert_eq!(body.get("stream").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            body.get("stream").and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
         let so = body
             .get("stream_options")
             .expect("stream_options required D-03");
         assert_eq!(
-            so.get("include_usage").and_then(|v| v.as_bool()),
+            so.get("include_usage").and_then(serde_json::Value::as_bool),
             Some(true),
             "D-03 MANDATORY: include_usage=true (missing zeroes Phase 7 cost tracking)"
         );
         assert_eq!(
-            so.get("include_obfuscation").and_then(|v| v.as_bool()),
+            so.get("include_obfuscation")
+                .and_then(serde_json::Value::as_bool),
             Some(false),
             "D-03: include_obfuscation=false disables o-series padding tokens"
         );
@@ -195,7 +199,7 @@ mod tests {
         let body = build_request_body(&req, "gpt-5");
         let messages = body
             .get("messages")
-            .and_then(|v| v.as_array())
+            .and_then(serde_json::Value::as_array)
             .expect("messages");
         assert_eq!(messages.len(), 4, "no system prefix when req.system empty");
         let roles: Vec<&str> = messages
@@ -213,14 +217,16 @@ mod tests {
         let body = build_request_body(&req, "gpt-5");
         let messages = body
             .get("messages")
-            .and_then(|v| v.as_array())
+            .and_then(serde_json::Value::as_array)
             .expect("messages");
         assert_eq!(
-            messages[0].get("role").and_then(|v| v.as_str()),
+            messages[0].get("role").and_then(serde_json::Value::as_str),
             Some("system")
         );
         assert_eq!(
-            messages[0].get("content").and_then(|v| v.as_str()),
+            messages[0]
+                .get("content")
+                .and_then(serde_json::Value::as_str),
             Some("you are helpful")
         );
     }
@@ -245,10 +251,13 @@ mod tests {
             input_schema: json!({"type":"object"}),
         }];
         let body = build_request_body(&req, "gpt-5");
-        let tools = body.get("tools").and_then(|v| v.as_array()).expect("tools");
+        let tools = body
+            .get("tools")
+            .and_then(serde_json::Value::as_array)
+            .expect("tools");
         assert_eq!(tools.len(), 1);
         assert_eq!(
-            tools[0].get("type").and_then(|v| v.as_str()),
+            tools[0].get("type").and_then(serde_json::Value::as_str),
             Some("function"),
             "D-12: tools wrapped in function envelope"
         );
@@ -262,14 +271,14 @@ mod tests {
         let body = build_request_body(&req, "gpt-5");
         let messages = body
             .get("messages")
-            .and_then(|v| v.as_array())
+            .and_then(serde_json::Value::as_array)
             .expect("messages");
         let user_msg = messages
             .iter()
             .find(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
             .expect("user message");
         assert_eq!(
-            user_msg.get("content").and_then(|v| v.as_str()),
+            user_msg.get("content").and_then(serde_json::Value::as_str),
             Some("hello"),
             "single-text-block messages use flat-string content shape"
         );
@@ -296,20 +305,20 @@ mod tests {
         let body = build_request_body(&req, "gpt-5");
         let messages = body
             .get("messages")
-            .and_then(|v| v.as_array())
+            .and_then(serde_json::Value::as_array)
             .expect("messages");
         assert_eq!(messages.len(), 1);
         let content = messages[0]
             .get("content")
-            .and_then(|v| v.as_array())
+            .and_then(serde_json::Value::as_array)
             .expect("array content");
         assert_eq!(content.len(), 2);
         assert_eq!(
-            content[0].get("type").and_then(|v| v.as_str()),
+            content[0].get("type").and_then(serde_json::Value::as_str),
             Some("text")
         );
         assert_eq!(
-            content[1].get("type").and_then(|v| v.as_str()),
+            content[1].get("type").and_then(serde_json::Value::as_str),
             Some("tool_use")
         );
     }
@@ -321,7 +330,8 @@ mod tests {
         let req = sample_request();
         let body = build_request_body(&req, "gpt-5");
         assert_eq!(
-            body.get("max_completion_tokens").and_then(|v| v.as_u64()),
+            body.get("max_completion_tokens")
+                .and_then(serde_json::Value::as_u64),
             Some(4096),
             "defaults to 4096 when ModelRequest::max_tokens is None"
         );
@@ -333,7 +343,8 @@ mod tests {
         req.max_tokens = Some(8192);
         let body = build_request_body(&req, "gpt-5");
         assert_eq!(
-            body.get("max_completion_tokens").and_then(|v| v.as_u64()),
+            body.get("max_completion_tokens")
+                .and_then(serde_json::Value::as_u64),
             Some(8192)
         );
     }
