@@ -1,0 +1,8 @@
+error[E0599]: no method named `begin_planning` found for struct `Session<helios_core::session::state::Finished>` in the current scope
+  --> tests/compile_fail/finished_reuse.rs:19:15
+   |
+19 |     let _ = s.begin_planning();
+   |               ^^^^^^^^^^^^^^ method not found in `Session<helios_core::session::state::Finished>`
+   |
+   = note: the method was found for
+           - `Session`

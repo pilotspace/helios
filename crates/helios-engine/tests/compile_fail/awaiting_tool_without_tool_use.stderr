@@ -1,0 +1,8 @@
+error[E0599]: no method named `reflect` found for struct `Session<AwaitingTool>` in the current scope
+  --> tests/compile_fail/awaiting_tool_without_tool_use.rs:19:15
+   |
+19 |     let _ = s.reflect();
+   |               ^^^^^^^ method not found in `Session<AwaitingTool>`
+   |
+   = note: the method was found for
+           - `Session<Verifying>`

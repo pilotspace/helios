@@ -1,0 +1,8 @@
+error[E0599]: no method named `resume` found for struct `Session<helios_core::session::state::Cancelled>` in the current scope
+  --> tests/compile_fail/cancelled_to_any.rs:19:15
+   |
+19 |     let _ = s.resume();
+   |               ^^^^^^ method not found in `Session<helios_core::session::state::Cancelled>`
+   |
+   = note: the method was found for
+           - `Session<AwaitingTool>`

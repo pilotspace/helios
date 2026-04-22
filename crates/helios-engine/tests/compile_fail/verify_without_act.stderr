@@ -1,0 +1,8 @@
+error[E0599]: no method named `advance_to_verify` found for struct `Session<Planning>` in the current scope
+  --> tests/compile_fail/verify_without_act.rs:16:15
+   |
+16 |     let _ = s.advance_to_verify();
+   |               ^^^^^^^^^^^^^^^^^ method not found in `Session<Planning>`
+   |
+   = note: the method was found for
+           - `Session<AwaitingTool>`

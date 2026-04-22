@@ -1,0 +1,8 @@
+error[E0599]: no method named `begin_planning` found for struct `Session<Streaming>` in the current scope
+  --> tests/compile_fail/streaming_to_idle.rs:18:15
+   |
+18 |     let _ = s.begin_planning();
+   |               ^^^^^^^^^^^^^^ method not found in `Session<Streaming>`
+   |
+   = note: the method was found for
+           - `Session`

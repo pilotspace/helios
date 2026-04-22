@@ -36,7 +36,30 @@ tempfile      = { workspace = true }
 # main [dependencies] line above stays feature-free for production builds,
 # but `cargo test` unifies both entries and pulls InMemoryPort in.
 helios-memory = { path = "../helios-memory", features = ["dev-no-lunaris"] }
+trybuild      = { workspace = true }
+
+[features]
+# Flips the integration tests + loop_overhead bench to their GREEN form.
+# Off in 05-06a (RED state: run() / helios_md() / verify_phase() don't
+# exist yet). 05-06b enables this by default once the implementations land.
+wave5-green = []
 
 [[bench]]
 name = "policy_cascade"
 harness = false
+
+[[bench]]
+name = "loop_overhead"
+harness = false
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+
+[[test]]
+name = "e2e"
+path = "tests/e2e.rs"
+
+[[test]]
+name = "helios_md_compose"
+path = "tests/helios_md_compose.rs"
