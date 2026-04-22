@@ -1,0 +1,17 @@
+error[E0599]: no method named `reflect` found for struct `Session<Reflecting>` in the current scope
+  --> tests/compile_fail/verifying_cannot_reflect_twice.rs:21:10
+   |
+15 |       let _ = Session::new(SessionId::new(), spec, PathBuf::from("/"))
+   |  _____________-
+16 | |         .begin_planning()
+17 | |         .begin_stream()
+18 | |         .await_tools()
+19 | |         .advance_to_verify()
+20 | |         .reflect()
+21 | |         .reflect(); // ERROR: method `reflect` not found on `Session<state::Reflecting>`
+   | |         -^^^^^^^ method not found in `Session<Reflecting>`
+   | |_________|
+   |
+   |
+   = note: the method was found for
+           - `Session<Verifying>`

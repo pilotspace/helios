@@ -1,0 +1,8 @@
+error[E0599]: no method named `begin_stream` found for struct `Session<helios_core::session::state::Finished>` in the current scope
+  --> tests/compile_fail/finished_cannot_begin_stream.rs:19:15
+   |
+19 |     let _ = s.begin_stream();
+   |               ^^^^^^^^^^^^ method not found in `Session<helios_core::session::state::Finished>`
+   |
+   = note: the method was found for
+           - `Session<Planning>`
