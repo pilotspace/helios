@@ -30,6 +30,9 @@ pub mod verifier;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
+#[cfg(test)]
+mod test_support;
+
 pub use dispatcher::ToolDispatcher;
 pub use registry::ToolRegistry;
 // Errors live in helios-core per layering constraint N6 — re-export canonical
