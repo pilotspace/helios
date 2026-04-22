@@ -25,11 +25,17 @@ async-stream    = { workspace = true }
 glob            = { workspace = true }
 
 [dev-dependencies]
-tokio        = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
-async-trait  = { workspace = true }
-criterion    = { workspace = true }
-insta        = { workspace = true }
-tempfile     = { workspace = true }
+tokio         = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+async-trait   = { workspace = true }
+criterion     = { workspace = true }
+insta         = { workspace = true }
+tempfile      = { workspace = true }
+# Plan 05-05 — `test_subagent_lunaris_scope` uses InMemoryPort (MEM-05 dev
+# fallback) to verify scratchpad scoping without a real Lunaris runtime.
+# Activating the feature flag here via dev-deps is cargo-idiomatic: the
+# main [dependencies] line above stays feature-free for production builds,
+# but `cargo test` unifies both entries and pulls InMemoryPort in.
+helios-memory = { path = "../helios-memory", features = ["dev-no-lunaris"] }
 
 [[bench]]
 name = "policy_cascade"

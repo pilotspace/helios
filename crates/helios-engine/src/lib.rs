@@ -19,6 +19,7 @@ mod error_ext;
 pub mod hooks;
 pub mod policy;
 pub mod stream;
+pub mod subagent;
 pub mod testing;
 pub mod watchdog;
 
@@ -28,4 +29,5 @@ pub use dispatch::{FilteredDispatcher, dispatch_parallel};
 // from `context` above. Duplicating would be an ambiguous re-export.
 pub use policy::{CompiledGlob, Policy, Rule};
 pub use stream::consume_stream_with_watchdog;
+pub use subagent::{InProcessSpawner, NullSink};
 pub use watchdog::{DEFAULT_IDLE_BUDGET, StreamOutcome, ToolUseBlock};
