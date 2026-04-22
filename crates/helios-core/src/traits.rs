@@ -154,6 +154,19 @@ pub trait Dispatcher: Send + Sync + 'static {
 
     /// Fast existence check; used by the pre-dispatch permission gate.
     fn has_tool(&self, name: &str) -> bool;
+
+    /// Whether the named tool is safe to execute in parallel with other
+    /// concurrency-safe tools. Default: `false` (conservative — callers opt in).
+    ///
+    /// Phase 5 `dispatch_parallel` consults this before fanning out via
+    /// `join_all`: if ANY call in a turn reports `false`, the batch falls back
+    /// to serial execution (D-07 / ENG-04).
+    ///
+    /// Implementations delegate to the underlying [`Tool::is_concurrency_safe`]
+    /// for the resolved tool. Default `false` mirrors [`Tool`] defaults.
+    fn is_concurrency_safe(&self, _name: &str, _input: &serde_json::Value) -> bool {
+        false
+    }
 }
 
 // --- Policy ----------------------------------------------------------------

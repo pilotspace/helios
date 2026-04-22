@@ -59,7 +59,6 @@ pub enum Mode {
 ///   [`helios_core::error::MaxTurns`]. Default: 50.
 /// - `permission_mode` — current [`Mode`]; the policy cascade consults this
 ///   as its "mode" layer.
-#[derive(Clone)]
 pub struct AgentContext<M, D, P, H, Mem, V, E, Sb>
 where
     M: Model,
@@ -98,6 +97,40 @@ where
     pub max_turns: u32,
     /// Current permission mode (consumed by the policy "mode" layer).
     pub permission_mode: Mode,
+}
+
+// Manual `Clone` impl — all fields are `Arc<_>` (cheap refcount bump) or
+// `Copy` POD. The `#[derive(Clone)]` macro would auto-bound
+// `M: Clone, D: Clone, ...` which none of our trait-bounded generics satisfy
+// (the eight traits are NOT `Clone`); the manual impl sidesteps that.
+impl<M, D, P, H, Mem, V, E, Sb> Clone for AgentContext<M, D, P, H, Mem, V, E, Sb>
+where
+    M: Model,
+    D: Dispatcher,
+    P: Policy,
+    H: HookEngine,
+    Mem: MemoryPort,
+    V: Verifier,
+    E: EventSink,
+    Sb: Sandbox,
+{
+    fn clone(&self) -> Self {
+        Self {
+            model: Arc::clone(&self.model),
+            dispatcher: Arc::clone(&self.dispatcher),
+            policy: Arc::clone(&self.policy),
+            hooks: Arc::clone(&self.hooks),
+            memory: Arc::clone(&self.memory),
+            verifier: Arc::clone(&self.verifier),
+            sink: Arc::clone(&self.sink),
+            sandbox: Arc::clone(&self.sandbox),
+            cancel: self.cancel.clone(),
+            watchdog_duration: self.watchdog_duration,
+            compact_threshold: self.compact_threshold,
+            max_turns: self.max_turns,
+            permission_mode: self.permission_mode,
+        }
+    }
 }
 
 impl<M, D, P, H, Mem, V, E, Sb> AgentContext<M, D, P, H, Mem, V, E, Sb>

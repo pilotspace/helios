@@ -124,6 +124,12 @@ impl Dispatcher for ToolDispatcher {
     fn has_tool(&self, name: &str) -> bool {
         self.registry.resolve(name).is_some()
     }
+
+    fn is_concurrency_safe(&self, name: &str, input: &Value) -> bool {
+        self.registry
+            .resolve(name)
+            .is_some_and(|t| t.is_concurrency_safe(input))
+    }
 }
 
 #[cfg(test)]

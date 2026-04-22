@@ -214,7 +214,8 @@ async fn test_filtered_dispatcher_reject() {
     );
     match filter.dispatch(call, ctx).await {
         Err(HeliosError::ToolNotAllowed { tool }) => assert_eq!(tool, "Write"),
-        other => panic!("expected ToolNotAllowed, got {other:?}"),
+        Err(e) => panic!("expected ToolNotAllowed, got Err({e})"),
+        Ok(_) => panic!("expected ToolNotAllowed, got Ok(stream)"),
     }
 }
 

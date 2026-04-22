@@ -14,10 +14,13 @@
 //! subagent spawner, and the HELIOS.md composer.
 
 pub mod context;
+pub mod dispatch;
 mod error_ext;
 pub mod stream;
+pub mod testing;
 pub mod watchdog;
 
 pub use context::{AgentContext, Mode};
+pub use dispatch::{FilteredDispatcher, dispatch_parallel};
 pub use stream::consume_stream_with_watchdog;
 pub use watchdog::{DEFAULT_IDLE_BUDGET, StreamOutcome, ToolUseBlock};
