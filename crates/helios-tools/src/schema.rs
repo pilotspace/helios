@@ -200,7 +200,7 @@ mod tests {
         match err {
             HeliosError::Tool(ToolError::SchemaInvalid { detail }) => {
                 assert!(!detail.is_empty(), "detail must be populated");
-            }
+            },
             other => panic!("expected SchemaInvalid, got {other:?}"),
         }
     }
@@ -217,10 +217,9 @@ mod tests {
 
     #[test]
     fn test_schema_write_validates() {
-        validate(schema_write(), &json!({"path": "x", "content": "y"}))
-            .expect("valid Write input");
-        let err = validate(schema_write(), &json!({"path": "x"}))
-            .expect_err("missing content must fail");
+        validate(schema_write(), &json!({"path": "x", "content": "y"})).expect("valid Write input");
+        let err =
+            validate(schema_write(), &json!({"path": "x"})).expect_err("missing content must fail");
         assert!(matches!(
             err,
             HeliosError::Tool(ToolError::SchemaInvalid { .. })
@@ -249,8 +248,7 @@ mod tests {
 
     #[test]
     fn test_schema_grep_validates() {
-        validate(schema_grep(), &json!({"pattern": "TODO"}))
-            .expect("valid Grep input (defaults)");
+        validate(schema_grep(), &json!({"pattern": "TODO"})).expect("valid Grep input (defaults)");
         let err = validate(
             schema_grep(),
             &json!({"pattern": "TODO", "output_mode": "bogus"}),
@@ -264,8 +262,7 @@ mod tests {
 
     #[test]
     fn test_schema_bash_validates() {
-        validate(schema_bash(), &json!({"command": "echo hi"}))
-            .expect("valid Bash input");
+        validate(schema_bash(), &json!({"command": "echo hi"})).expect("valid Bash input");
         let err = validate(
             schema_bash(),
             &json!({"command": "echo", "timeout_ms": 400_000}),
