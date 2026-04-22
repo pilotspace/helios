@@ -31,12 +31,16 @@ dev-no-lunaris = []
 # In-memory `StoragePort` + `KeywordPort` fixture in `lunaris_port::tests`
 # needs these three to match the upstream `lunaris/tests/recall_smoke.rs`
 # surface (bytes, parking_lot::Mutex, ulid::Ulid round-trip).
-bytes        = "1.7.0"
-criterion    = { workspace = true }
-parking_lot  = "0.12.3"
-rand         = { workspace = true }
-tokio        = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util"] }
-ulid         = { workspace = true }
+bytes              = "1.7.0"
+criterion          = { workspace = true }
+parking_lot        = "0.12.3"
+rand               = { workspace = true }
+tokio              = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util"] }
+# Plan 02-03 — `in_memory::tests::warn_log_emitted_on_construction` captures
+# tracing events via a custom `Layer` impl built on `tracing-subscriber`'s
+# `registry()` composer. Off the runtime hot path; dev-only.
+tracing-subscriber = { version = "0.3", features = ["registry"] }
+ulid               = { workspace = true }
 
 # Plan 02-04 adds the `[[bench]]` stanza for recall_latency alongside the
 # benches/recall_latency.rs source file. Leaving it out here keeps Plan 02-01's
