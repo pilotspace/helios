@@ -4,16 +4,18 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
-//! `helios-tools` — memory-first tool builtins + `ToolRegistry` + `ToolDispatcher`
-//! + `TestRunnerVerifier`. Phase 4 scope per
-//! `.planning/phases/04-memory-first-tools-verifier/04-CONTEXT.md`.
+//! `helios-tools` — memory-first tool builtins + `ToolRegistry` +
+//! `ToolDispatcher` + `TestRunnerVerifier`. Phase 4 scope per
+//! `.planning/phases/04-memory-first-tools-verifier/04-CONTEXT.md` — see that
+//! doc for decisions D-01..D-11.
 //!
 //! Tools (bodies land in Plans 04-03 / 04-04):
+//!
 //! - `Read` / `Write` / `Edit` / `Grep` — memory-first via `ScratchpadPort`,
 //!   filesystem fallback.
 //! - `Bash` — sandboxed-only via `Sandbox` trait.
-//! - `TestRunnerVerifier` — default `Verifier` impl (CargoTest / Pytest /
-//!   Custom strategies). Plan 04-05.
+//! - `TestRunnerVerifier` — default `Verifier` impl (`CargoTest` / `Pytest` /
+//!   `Custom` strategies). Plan 04-05.
 //!
 //! Layered-arch: imports `helios_core` (traits, types) only. No dep on
 //! `helios-memory`, `helios-sandbox`, or `helios-engine`.
@@ -51,7 +53,7 @@ mod lib_tests {
         let e: crate::ToolError = helios_core::error::ToolError::Cancelled;
         // Match proves the variant set is real.
         match e {
-            helios_core::error::ToolError::Cancelled => {}
+            helios_core::error::ToolError::Cancelled => {},
             _ => panic!("unexpected variant"),
         }
     }

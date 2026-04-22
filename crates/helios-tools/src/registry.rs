@@ -32,7 +32,8 @@ impl ToolRegistry {
 
     /// Register a builtin tool. Collision within tier logs WARN and
     /// overwrites — prevents silent duplicate-registration bugs.
-    pub fn register_builtin(&mut self, name: String, tool: Arc<dyn Tool>) {
+    pub fn register_builtin(&mut self, name: impl Into<String>, tool: Arc<dyn Tool>) {
+        let name = name.into();
         if self.builtins.insert(name.clone(), tool).is_some() {
             tracing::warn!(
                 target: "helios-tools",
@@ -44,7 +45,8 @@ impl ToolRegistry {
     }
 
     /// Register an SDK-provided tool.
-    pub fn register_sdk(&mut self, name: String, tool: Arc<dyn Tool>) {
+    pub fn register_sdk(&mut self, name: impl Into<String>, tool: Arc<dyn Tool>) {
+        let name = name.into();
         if self.sdk.insert(name.clone(), tool).is_some() {
             tracing::warn!(
                 target: "helios-tools",
@@ -56,7 +58,8 @@ impl ToolRegistry {
     }
 
     /// Register a user-provided tool (highest precedence).
-    pub fn register_user(&mut self, name: String, tool: Arc<dyn Tool>) {
+    pub fn register_user(&mut self, name: impl Into<String>, tool: Arc<dyn Tool>) {
+        let name = name.into();
         if self.user.insert(name.clone(), tool).is_some() {
             tracing::warn!(
                 target: "helios-tools",
