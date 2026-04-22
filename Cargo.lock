@@ -1265,12 +1265,14 @@ name = "helios-memory"
 version = "0.1.0-alpha.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "chrono",
  "criterion",
  "dashmap",
  "futures",
  "helios-core",
  "lunaris",
+ "parking_lot",
  "rand 0.8.6",
  "serde",
  "serde_json",
@@ -1278,6 +1280,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "ulid",
 ]
 
 [[package]]
