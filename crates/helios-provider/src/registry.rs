@@ -4,14 +4,16 @@
 //! model / bad config surfaces at registry-build time (before any model
 //! call), not mid-stream. Plan 03-04 adds `build_two_tier()`.
 //!
-//! # Anthropic / `OpenAI` factories in Plan 03-01
+//! # Anthropic / `OpenAI` factories
 //!
-//! The real `AnthropicModel::new()` / `OpenAIModel::new()` constructors
-//! land in Plans 03-02 and 03-03. Until then, `with_defaults()`
-//! registers stub factories that error with `code=not_implemented` —
-//! the keys are captured (via `Arc<SecretString>`, since `SecretString`
-//! is not `Clone` in secrecy 0.10) so Plans 03-02/03-03 only need to
-//! replace the closure bodies without editing construction order.
+//! Plan 03-02 wired the real `AnthropicModel::new(config)` factory;
+//! Plan 03-03 wires `OpenAIModel::new(config)`. Keys are captured via
+//! `Arc<SecretString>` (since `SecretString = SecretBox<str>` has no
+//! `Clone` in secrecy 0.10); each `build()` call materializes a fresh
+//! `SecretString` for the resulting adapter config via
+//! `Arc::clone(..).expose_secret().to_owned()` + `SecretString::from`,
+//! so every adapter owns its own Zeroize-on-drop key and the registry
+//! can outlive the caller's initial key.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -67,10 +69,10 @@ impl ProviderRegistry {
     /// Pre-populate with Anthropic + `OpenAI` + Mock factories.
     ///
     /// - Mock is always registered (backs [`MockModel`]).
-    /// - Anthropic is registered with a `not_implemented` stub factory
-    ///   (Plan 03-02 replaces the closure body with `AnthropicModel::new`).
-    /// - `OpenAI` is registered only when `openai_key` is `Some` with the
-    ///   same `not_implemented` stub (Plan 03-03 replaces the body).
+    /// - Anthropic is registered with the real `AnthropicModel::new`
+    ///   factory (Plan 03-02).
+    /// - `OpenAI` is registered only when `openai_key` is `Some` with
+    ///   the real `OpenAIModel::new` factory (Plan 03-03).
     ///
     /// API keys are wrapped in `Arc<SecretString>` because
     /// `secrecy::SecretString = SecretBox<str>` has no `Clone` impl in
@@ -83,28 +85,74 @@ impl ProviderRegistry {
         r.register(Provider::Mock, |_spec| {
             Ok(Arc::new(MockModel::builder().build()) as Arc<dyn Model>)
         });
-        // Anthropic — stub factory until Plan 03-02.
-        let ak: Arc<SecretString> = Arc::new(anthropic_key);
-        r.register(Provider::Anthropic, move |spec| {
-            // Keep the key captured so Plan 03-02 only needs to replace
-            // the body with `AnthropicModel::new(AnthropicConfig::new((*ak).clone_secret(), ...))`.
-            let _key = Arc::clone(&ak);
-            Err(shape_error(
-                "anthropic",
-                "not_implemented",
-                format!("AnthropicModel::new pending Plan 03-02 (spec={spec:?})"),
-            ))
-        });
-        // OpenAI — only if key provided; stub factory until Plan 03-03.
+        // Anthropic — Plan 03-02 wires `AnthropicModel::new(config)`.
+        // Per CONTEXT.md D-08 + secrecy 0.10 (`SecretString =
+        // SecretBox<str>` has no `Clone`), we wrap the key in
+        // `Arc<SecretString>` once at registry construction and
+        // materialize a fresh `SecretString` per build via
+        // `Arc::clone(&ak).expose_secret().to_owned()` +
+        // `SecretString::from`.
+        {
+            use secrecy::ExposeSecret;
+            let ak: Arc<SecretString> = Arc::new(anthropic_key);
+            r.register(Provider::Anthropic, move |spec| {
+                let model_id = match spec {
+                    ModelSpec::Single {
+                        provider: Provider::Anthropic,
+                        name,
+                        ..
+                    } => name.clone(),
+                    other => {
+                        return Err(shape_error(
+                            "anthropic",
+                            "invalid_spec",
+                            format!("expected Single/Anthropic spec, got {other:?}"),
+                        ));
+                    },
+                };
+                // Arc::clone is cheap + atomic; expose → owned String →
+                // fresh SecretString that Zeroize-drops independently.
+                let fresh_key = SecretString::from(Arc::clone(&ak).expose_secret().to_owned());
+                let config = crate::anthropic::AnthropicConfig {
+                    api_key: fresh_key,
+                    model_id,
+                    ..crate::anthropic::AnthropicConfig::new(SecretString::from(String::new()), "")
+                };
+                let model = crate::anthropic::AnthropicModel::new(config)?;
+                Ok(Arc::new(model) as Arc<dyn Model>)
+            });
+        }
+        // OpenAI — only if key provided. Plan 03-03 replaces the stub
+        // closure body with `OpenAIModel::new(config)?`. Per CONTEXT.md
+        // D-08 + secrecy 0.10 (`SecretString = SecretBox<str>` has no
+        // `Clone`), we wrap the key in `Arc<SecretString>` once at
+        // registry construction and materialize a fresh `SecretString`
+        // per build via `Arc::clone(&ok).expose_secret().to_owned()` +
+        // `SecretString::from`.
         if let Some(ok) = openai_key {
+            use secrecy::ExposeSecret;
             let ok: Arc<SecretString> = Arc::new(ok);
             r.register(Provider::OpenAI, move |spec| {
-                let _key = Arc::clone(&ok);
-                Err(shape_error(
-                    "openai",
-                    "not_implemented",
-                    format!("OpenAIModel::new pending Plan 03-03 (spec={spec:?})"),
-                ))
+                let model_id = match spec {
+                    ModelSpec::Single {
+                        provider: Provider::OpenAI,
+                        name,
+                        ..
+                    } => name.clone(),
+                    other => {
+                        return Err(shape_error(
+                            "openai",
+                            "invalid_spec",
+                            format!("expected Single/OpenAI spec, got {other:?}"),
+                        ));
+                    },
+                };
+                // Arc::clone is cheap + atomic; expose → owned String →
+                // fresh SecretString that Zeroize-drops independently.
+                let fresh_key = SecretString::from(Arc::clone(&ok).expose_secret().to_owned());
+                let config = crate::openai::OpenAIConfig::new(fresh_key, model_id);
+                let model = crate::openai::OpenAIModel::new(config)?;
+                Ok(Arc::new(model) as Arc<dyn Model>)
             });
         }
         r
@@ -232,23 +280,17 @@ mod tests {
         let r = ProviderRegistry::with_defaults(fake_anthropic_key(), None);
         // Mock: always registered → builds successfully.
         assert!(r.build(&mock_spec()).is_ok(), "Mock factory missing");
-        // Anthropic: registered (stub factory bubbles 'not_implemented').
+        // Anthropic: registered with the real Plan 03-02 factory that
+        // constructs `AnthropicModel`. `build()` must succeed — the
+        // returned `Arc<dyn Model>` reports the requested spec.
         let anth_res = r.build(&anth_spec("claude-opus-4-7"));
-        match anth_res {
-            Err(HeliosError::Model(e)) => {
-                assert!(
-                    e.0.contains("provider=anthropic"),
-                    "must include anthropic provider prefix: {}",
-                    e.0
-                );
-                assert!(
-                    e.0.contains("not_implemented"),
-                    "Plan 03-01 stub must signal not_implemented: {}",
-                    e.0
-                );
+        let anth_model = anth_res.expect("Anthropic factory must now build a real model");
+        match anth_model.spec() {
+            ModelSpec::Single { provider, name, .. } => {
+                assert_eq!(*provider, Provider::Anthropic);
+                assert_eq!(name, "claude-opus-4-7");
             },
-            Err(e) => panic!("expected HeliosError::Model, got {e:?}"),
-            Ok(_) => panic!("expected anthropic stub error (not_implemented), got Ok(model)"),
+            ModelSpec::TwoTier { .. } => panic!("expected Single spec, got TwoTier"),
         }
         // OpenAI: NOT registered (no key).
         let oai_res = r.build(&oai_spec("gpt-5"));
