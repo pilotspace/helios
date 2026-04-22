@@ -51,8 +51,10 @@ impl ToolRegistry {
             reg.register_builtin("Edit", Arc::new(crate::tools::Edit));
             reg.register_builtin("Grep", Arc::new(crate::tools::Grep));
         }
-        // Plan 04-04 adds Bash (sandbox-gated, registers in both profiles —
-        // subagents can still run verify commands with a sandbox handle).
+        // Bash is sandbox-gated, not scratchpad-gated — registers in both
+        // profiles so subagents can still run verify commands when a sandbox
+        // handle is attached to ctx.
+        reg.register_builtin("Bash", Arc::new(crate::tools::Bash));
         reg
     }
 
@@ -191,29 +193,66 @@ mod tests {
     }
 
     #[test]
-    fn test_registry_with_defaults_registers_read_write_edit_grep_when_scratchpad_required() {
-        // Plan 04-04 T1 adds Grep. Bash lands in T2.
+    fn test_registry_with_defaults_true_registers_all_five() {
+        // Plan 04-04 completes the default builtin set. scratchpad_required=true
+        // registers all 5 builtins: Read, Write, Edit, Grep, Bash.
         let reg = ToolRegistry::with_defaults(true);
         assert!(reg.resolve("Read").is_some(), "Read must register");
         assert!(reg.resolve("Write").is_some(), "Write must register");
         assert!(reg.resolve("Edit").is_some(), "Edit must register");
         assert!(reg.resolve("Grep").is_some(), "Grep must register");
-        // Bash lands in T2.
-        assert!(reg.resolve("Bash").is_none(), "Bash deferred to 04-04 T2");
+        assert!(reg.resolve("Bash").is_some(), "Bash must register");
     }
 
     #[test]
-    fn test_registry_with_defaults_omits_mutators_in_read_only_profile() {
-        // Subagent / plan-mode profile: scratchpad_required = false. Read
-        // still registers (FS-fallback handles the absent-scratchpad case);
-        // Write + Edit + Grep omit because they require a populated scratchpad.
+    fn test_registry_with_defaults_false_excludes_scratchpad_tools() {
+        // Subagent / plan-mode profile: scratchpad_required = false.
+        // Read still registers (FS-fallback handles the absent-scratchpad case);
+        // Bash still registers (sandbox-gated, not scratchpad-gated);
+        // Write + Edit + Grep omit because they need a populated scratchpad.
         let reg = ToolRegistry::with_defaults(false);
         assert!(reg.resolve("Read").is_some(), "Read still registers");
+        assert!(
+            reg.resolve("Bash").is_some(),
+            "Bash still registers (sandbox-gated)"
+        );
         assert!(
             reg.resolve("Write").is_none(),
             "Write omitted in ro profile"
         );
         assert!(reg.resolve("Edit").is_none(), "Edit omitted in ro profile");
         assert!(reg.resolve("Grep").is_none(), "Grep omitted in ro profile");
+    }
+
+    /// R-04 registry contract: Phase 5 `dispatch_parallel` (ENG-04) consumes
+    /// per-tool `is_concurrency_safe` + `is_read_only` through the `Arc<dyn
+    /// Tool>` trait-object, so the virtual-dispatch profile must match the
+    /// documented flags for every builtin. Pins the contract end-to-end.
+    #[test]
+    fn test_builtin_concurrency_and_readonly_profiles_match_expected() {
+        use serde_json::Value;
+        let reg = ToolRegistry::with_defaults(true);
+        let cases: &[(&str, bool, bool)] = &[
+            ("Read", true, true),
+            ("Grep", true, true),
+            ("Write", false, false),
+            ("Edit", false, false),
+            ("Bash", false, false),
+        ];
+        for (name, concurrency, read_only) in cases {
+            let t = reg
+                .resolve(name)
+                .unwrap_or_else(|| panic!("{name} must be registered"));
+            assert_eq!(
+                t.is_concurrency_safe(&Value::Null),
+                *concurrency,
+                "{name} concurrency flag mismatch"
+            );
+            assert_eq!(
+                t.is_read_only(&Value::Null),
+                *read_only,
+                "{name} read_only flag mismatch"
+            );
+        }
     }
 }
