@@ -83,6 +83,27 @@ pub enum HeliosError {
     #[error(transparent)]
     ParseId(#[from] ParseIdError),
 
+    /// Subagent attempted a tool not in its allowlist (ENG-06 / D-20).
+    #[error("tool {tool} not allowed for this subagent")]
+    ToolNotAllowed {
+        /// Tool name the subagent tried to invoke.
+        tool: String,
+    },
+
+    /// A blocking hook returned a veto (ENG-07 / D-12 / D-13).
+    #[error("hook vetoed: {reason}")]
+    HookVetoed {
+        /// Human-readable veto reason surfaced by the hook handler.
+        reason: String,
+    },
+
+    /// Policy cascade resolved to `Deny` (ENG-07 / D-15).
+    #[error("policy denied: {reason}")]
+    PolicyDenied {
+        /// Human-readable denial reason (rule-level explanation).
+        reason: String,
+    },
+
     /// Underlying I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),

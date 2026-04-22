@@ -17,7 +17,7 @@ use helios_core::id::{HlcStamp, SessionId};
 use helios_core::memory::{
     CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode,
 };
-use helios_core::model::{ModelRequest, ModelSpec, Pricing};
+use helios_core::model::{ModelRequest, ModelSpec, Pricing, Provider};
 use helios_core::permission::Decision;
 use helios_core::plan::PlanStep;
 use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolSchema};
@@ -26,7 +26,8 @@ use helios_core::traits::{
     Sandbox, SandboxCommand, SandboxEvent, SandboxLimits, ScratchpadPort, SnapshotHandle,
     Verifier,
 };
-use helios_core::verify::{VerifyArtifacts, VerifyOutcome};
+use helios_core::id::{PlanNodeId, VerifyReportId};
+use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
 use helios_engine::{AgentContext, Mode};
 
@@ -41,12 +42,19 @@ impl Model for NoopModel {
         Ok(Box::pin(stream::empty()))
     }
     fn context_window(&self) -> u32 { 200_000 }
-    fn pricing(&self) -> Pricing { Pricing::default() }
+    fn pricing(&self) -> Pricing {
+        Pricing::Single {
+            prompt_per_million: 0.0,
+            completion_per_million: 0.0,
+            cache_write_per_million: None,
+            cache_read_per_million: None,
+        }
+    }
     fn spec(&self) -> &ModelSpec {
         static SPEC: std::sync::OnceLock<ModelSpec> = std::sync::OnceLock::new();
-        SPEC.get_or_init(|| ModelSpec {
-            provider: "noop".into(),
-            model: "noop".into(),
+        SPEC.get_or_init(|| ModelSpec::Single {
+            provider: Provider::Anthropic,
+            name: "noop".into(),
             version: None,
         })
     }
@@ -116,7 +124,17 @@ struct NoopVerifier;
 #[async_trait]
 impl Verifier for NoopVerifier {
     async fn verify(&self, _step: &PlanStep, _artifacts: &VerifyArtifacts) -> HeliosResult<VerifyOutcome> {
-        Ok(VerifyOutcome::Pass { duration_ms: 0, passed: 0 })
+        Ok(VerifyOutcome::Pass(VerifyReport {
+            id: VerifyReportId::new(),
+            step_id: PlanNodeId::new(),
+            passed: true,
+            passed_count: 0,
+            failed_count: 0,
+            skipped_count: 0,
+            failure_excerpts: Vec::new(),
+            duration_ms: 0,
+            hlc: HlcStamp::from_parts(0, 0, 0),
+        }))
     }
 }
 
