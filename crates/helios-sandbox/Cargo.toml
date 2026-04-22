@@ -1,0 +1,11 @@
+[package]
+name         = "helios-sandbox"
+description  = "Helios sandbox — CubeSandbox (Day-0) + LocalPty fallback."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+# populated by later plans

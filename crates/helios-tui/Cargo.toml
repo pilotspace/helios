@@ -1,0 +1,11 @@
+[package]
+name         = "helios-tui"
+description  = "Helios ratatui interactive mode — transcript + plan-tree + approval modal."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+# populated by later plans

@@ -1,0 +1,11 @@
+[package]
+name         = "helios-eval"
+description  = "Helios benchmark harness — SWE-Bench Pro, τ-Bench, GAIA runners."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+# populated by later plans

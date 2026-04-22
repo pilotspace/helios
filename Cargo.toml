@@ -1,0 +1,51 @@
+[workspace]
+members = [
+    "crates/helios-core",
+    "crates/helios-memory",
+    "crates/helios-provider",
+    "crates/helios-tools",
+    "crates/helios-engine",
+    "crates/helios-sandbox",
+    "crates/helios-eval",
+    "crates/helios-cli",
+    "crates/helios-tui",
+    "crates/helios-sdk-py",
+    "xtask",
+]
+resolver = "3"
+
+[workspace.package]
+version      = "0.1.0-alpha.0"
+edition      = "2024"
+rust-version = "1.94"
+license      = "Apache-2.0 OR MIT"
+authors      = ["Tin Dang <tin.dang@trustifytechnology.com>"]
+
+[workspace.dependencies]
+# Populated via `cargo add` in helios-core at bootstrap (latest stable resolved).
+# Per-crate manifests reference these as `{ workspace = true }`.
+# Do NOT copy blueprint §3 snapshot versions — those are stale (REFERENCES.md §1.4).
+async-trait = "0.1.89"
+chrono      = { version = "0.4.44", features = ["serde"] }
+futures     = "0.3.32"
+serde       = { version = "1.0.228", features = ["derive"] }
+serde_json  = "1.0.149"
+thiserror   = "2.0.18"
+tokio-util  = { version = "0.7.18", features = ["rt"] }
+ulid        = { version = "1.2.1", features = ["serde"] }
+uuid        = { version = "1.23.1", features = ["v7", "serde"] }
+
+# Testing
+insta       = { version = "1.47.2", features = ["yaml"] }
+trybuild    = "1.0.116"
+
+[profile.release]
+opt-level     = 3
+lto           = "fat"
+codegen-units = 1
+panic         = "abort"
+strip         = true
+
+[profile.bench]
+inherits = "release"
+debug    = true

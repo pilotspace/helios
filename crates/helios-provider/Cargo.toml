@@ -1,0 +1,11 @@
+[package]
+name         = "helios-provider"
+description  = "Helios model providers — Anthropic, OpenAI, Mock, and `TwoTierModel` composition."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+# populated by later plans

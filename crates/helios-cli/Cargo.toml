@@ -1,0 +1,15 @@
+[package]
+name         = "helios-cli"
+description  = "Helios CLI — headless `helios -p` + `helios eval` + `helios replay`."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[[bin]]
+name = "helios"
+path = "src/main.rs"
+
+[dependencies]
+# populated by later plans
