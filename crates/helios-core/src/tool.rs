@@ -11,12 +11,14 @@
 //!   `Verifier::verify`; Phase 5 extends it with sandbox / scratchpad handles.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::id::{SessionId, ToolCallId};
 use crate::permission::PermissionMode;
+use crate::traits::{EventSink, Sandbox, ScratchpadPort};
 
 /// Request side of a tool invocation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,23 +116,142 @@ pub struct SessionSnapshot {
 }
 
 /// Context threaded into `Tool::run` / `Dispatcher::dispatch` /
-/// `Verifier::verify`. Concrete construction lives in `helios-engine` (Phase
-/// 5); Phase 1 ships the SHAPE only so Plan 04's trait signatures compile.
+/// `Verifier::verify`.
 ///
-/// Phase 5 will extend this with `Arc<dyn Sandbox>`, scratchpad handles, and
-/// event-sink channels.
-#[derive(Clone, Debug)]
+/// Phase 5 engine constructs the fully-populated variant via
+/// `AgentContext::build_tool_ctx`; Phase 4 unit tests use
+/// [`ToolCtx::for_test`] which defaults the trait-object fields to `None`.
+///
+/// Contract: tools that require `scratchpad` or `sandbox` MUST fail early
+/// with `ToolError::MemoryError` / `ToolError::SandboxRequired` respectively
+/// when the corresponding field is `None` — never unwrap.
+///
+/// `Debug` is implemented manually (not `derive`d): the trait-object fields
+/// (`Arc<dyn ScratchpadPort>`, `Arc<dyn Sandbox>`, `Arc<dyn EventSink>`)
+/// have no `Debug` supertrait, so the derive would fail. The manual impl
+/// also prints stable placeholders (`"Arc<dyn ScratchpadPort>"`) rather than
+/// the underlying state — see 04-00 threat register T-04-00-02 for the
+/// information-disclosure rationale.
+#[derive(Clone)]
 pub struct ToolCtx {
     /// Session-level context the tool needs for permission / path decisions.
     pub session: SessionSnapshot,
     /// Cancellation token — tools MUST observe `cancelled()` cooperatively.
     pub cancel: CancellationToken,
+    /// Resolved cwd hoisted for ergonomics — equals `session.cwd`. The path
+    /// resolver (`helios_tools::path::resolve_under`) keys on this.
+    pub cwd: PathBuf,
+    /// Memory-first scratchpad handle (`None` in unit tests; populated by
+    /// Phase 5).
+    pub scratchpad: Option<Arc<dyn ScratchpadPort>>,
+    /// Sandbox handle for `Bash` + `TestRunnerVerifier` (`None` in unit
+    /// tests; populated by Phase 5).
+    pub sandbox: Option<Arc<dyn Sandbox>>,
+    /// Event sink for progress re-emission (`None` in unit tests).
+    pub sink: Option<Arc<dyn EventSink>>,
+    /// Originating `ToolCall.id` set by `ToolDispatcher::dispatch` before
+    /// invoking `Tool::run`. Tool bodies emit
+    /// `ToolEvent::Started/Finished/Output/Progress` tagged with this id so
+    /// consumers (TUI, audit log) can correlate events to the originating
+    /// call. `None` only in test paths; production dispatch always sets
+    /// `Some(_)` per R-03 (CONTEXT Revisions).
+    pub call_id: Option<ToolCallId>,
+}
+
+impl ToolCtx {
+    /// Test constructor — sets trait-object fields to `None`. Production
+    /// construction happens in `helios-engine::AgentContext::build_tool_ctx`.
+    #[must_use]
+    pub fn for_test(session: SessionSnapshot, cancel: CancellationToken) -> Self {
+        let cwd = session.cwd.clone();
+        Self {
+            session,
+            cancel,
+            cwd,
+            scratchpad: None,
+            sandbox: None,
+            sink: None,
+            call_id: None,
+        }
+    }
+
+    /// True only when both `scratchpad` and `sandbox` are wired. Phase 5's
+    /// `Bash` tool uses this to assert production-mode execution cleanly.
+    #[must_use]
+    pub fn is_production(&self) -> bool {
+        self.scratchpad.is_some() && self.sandbox.is_some()
+    }
+}
+
+impl std::fmt::Debug for ToolCtx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolCtx")
+            .field("session", &self.session)
+            .field("cancel", &self.cancel)
+            .field("cwd", &self.cwd)
+            .field(
+                "scratchpad",
+                &self.scratchpad.as_ref().map(|_| "Arc<dyn ScratchpadPort>"),
+            )
+            .field(
+                "sandbox",
+                &self.sandbox.as_ref().map(|_| "Arc<dyn Sandbox>"),
+            )
+            .field("sink", &self.sink.as_ref().map(|_| "Arc<dyn EventSink>"))
+            .field("call_id", &self.call_id)
+            .finish()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{OutputStream, ToolCall, ToolEvent, ToolResult};
-    use crate::id::ToolCallId;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+
+    use super::{OutputStream, SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolResult};
+    use crate::error::HeliosResult;
+    use crate::id::{SessionId, ToolCallId};
+    use crate::memory::{Lsn, ScratchpadHit};
+    use crate::permission::PermissionMode;
+    use crate::traits::{CancellationToken, ScratchpadPort};
+
+    fn test_session() -> SessionSnapshot {
+        SessionSnapshot {
+            id: SessionId::new(),
+            cwd: PathBuf::from("/tmp/helios-test"),
+            permission_mode: PermissionMode::Default,
+            depth: 0,
+        }
+    }
+
+    struct StubScratchpad;
+
+    #[async_trait]
+    impl ScratchpadPort for StubScratchpad {
+        async fn read(&self, _path: &str) -> HeliosResult<Option<String>> {
+            Ok(None)
+        }
+        async fn write(&self, _path: &str, _content: &str) -> HeliosResult<Lsn> {
+            Ok(Lsn::default())
+        }
+        async fn edit(
+            &self,
+            _path: &str,
+            _old: &str,
+            _new: &str,
+            _replace_all: bool,
+        ) -> HeliosResult<Lsn> {
+            Ok(Lsn::default())
+        }
+        async fn grep(&self, _pattern: &str, _k: usize) -> HeliosResult<Vec<ScratchpadHit>> {
+            Ok(vec![])
+        }
+        async fn ls(&self, _prefix: Option<&str>) -> HeliosResult<Vec<String>> {
+            Ok(vec![])
+        }
+    }
 
     #[test]
     fn test_tool_call_carries_id_and_input() {
@@ -166,5 +287,71 @@ mod tests {
         };
         let j = serde_json::to_string(&r).expect("serialize ToolResult");
         assert!(j.contains("\"is_error\":true"));
+    }
+
+    #[test]
+    fn test_toolctx_for_test_defaults_none() {
+        let ctx = ToolCtx::for_test(test_session(), CancellationToken::new());
+        assert!(ctx.scratchpad.is_none());
+        assert!(ctx.sandbox.is_none());
+        assert!(ctx.sink.is_none());
+        assert!(ctx.call_id.is_none());
+        assert!(!ctx.is_production());
+    }
+
+    #[test]
+    fn test_toolctx_cwd_matches_session_cwd() {
+        let session = test_session();
+        let expected = session.cwd.clone();
+        let ctx = ToolCtx::for_test(session, CancellationToken::new());
+        assert_eq!(ctx.cwd, expected);
+    }
+
+    #[test]
+    fn test_toolctx_clone_compiles_with_arc_dyn_fields() {
+        let mut ctx = ToolCtx::for_test(test_session(), CancellationToken::new());
+        ctx.scratchpad = Some(Arc::new(StubScratchpad) as Arc<dyn ScratchpadPort>);
+        let cloned = ctx.clone();
+        // Refcount is >=2: both ctx and cloned reference the same Arc.
+        assert!(cloned.scratchpad.is_some());
+        assert!(ctx.scratchpad.is_some());
+    }
+
+    #[test]
+    fn test_toolctx_debug_redacts_arc_dyn() {
+        let mut ctx = ToolCtx::for_test(test_session(), CancellationToken::new());
+        ctx.scratchpad = Some(Arc::new(StubScratchpad) as Arc<dyn ScratchpadPort>);
+        let out = format!("{ctx:?}");
+        assert!(
+            out.contains("scratchpad: Some"),
+            "missing scratchpad marker: {out}"
+        );
+        assert!(
+            out.contains("Arc<dyn ScratchpadPort>"),
+            "missing Arc placeholder: {out}"
+        );
+        assert!(
+            out.contains("sandbox: None"),
+            "missing sandbox: None: {out}"
+        );
+        assert!(out.contains("sink: None"), "missing sink: None: {out}");
+    }
+
+    #[test]
+    fn test_toolctx_is_production_requires_scratchpad_and_sandbox() {
+        let ctx = ToolCtx::for_test(test_session(), CancellationToken::new());
+        assert!(!ctx.is_production());
+
+        let mut only_scratchpad = ctx.clone();
+        only_scratchpad.scratchpad = Some(Arc::new(StubScratchpad) as Arc<dyn ScratchpadPort>);
+        assert!(
+            !only_scratchpad.is_production(),
+            "scratchpad-only must NOT be production"
+        );
+
+        // Note: we cannot construct an `Arc<dyn Sandbox>` from a trait-less
+        // concrete stub here without also introducing a Sandbox test impl;
+        // the asymmetric-None leg is already covered above. Full
+        // both-Some coverage lands when Phase 5 wires AgentContext.
     }
 }
