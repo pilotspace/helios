@@ -1,0 +1,20 @@
+---
+source: crates/helios-engine/tests/hook_envelope_snapshots.rs
+expression: env
+---
+{
+  "session_id": "01920000-0000-7000-8000-000000000001",
+  "transcript_path": "/tmp/helios-session/01HQZ9/transcript.ndjson",
+  "cwd": "/tmp/helios-session/01HQZ9",
+  "permission_mode": null,
+  "agent_id": null,
+  "agent_type": null,
+  "event": "PreToolUse",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "ls -la"
+    },
+    "tool_use_id": "01920000-0000-7000-8000-00000000000a"
+  }
+}

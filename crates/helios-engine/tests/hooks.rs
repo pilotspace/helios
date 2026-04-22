@@ -16,7 +16,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use helios_core::hook::{HookDecision, HookEnvelope, HookEvent, HookOutcome};
+use helios_core::hook::{HookDecision, HookEnvelope, HookEvent};
 use helios_core::tool::ToolCall;
 use helios_core::traits::HookEngine;
 
@@ -142,8 +142,10 @@ printf '%s\n' '{"hook_specific":{"hookEventName":"PreToolUse","updated_input":{"
     assert_eq!(results.len(), 1);
     assert!(!results[0].is_error, "dispatch should succeed after rewrite");
 
-    let log = call_log.lock().expect("lock");
-    assert_eq!(log.len(), 1, "dispatcher should be invoked once");
+    {
+        let log = call_log.lock().expect("lock");
+        assert_eq!(log.len(), 1, "dispatcher should be invoked once");
+    }
 
     // The real assertion — the hook envelope sent to the hook contained the
     // original input; the CommandHookEngine returned an outcome carrying
