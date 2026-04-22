@@ -51,23 +51,45 @@ pub enum ModelSpec {
     },
 }
 
+/// Pre-retrofit legacy shape for [`ModelSpec`]. Lives as a separate struct
+/// so we can apply `#[serde(deny_unknown_fields)]` at the struct level —
+/// serde does not support that attribute on enum variants directly. Exists
+/// only as the `Legacy` branch of [`ModelSpecDe`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyModelSpec {
+    provider: Provider,
+    name: String,
+    #[serde(default)]
+    version: Option<String>,
+}
+
 /// Deserialize helper for [`ModelSpec`] — accepts BOTH the tagged post-Plan-
 /// 03-00 shape (`{"kind":"single"|"two_tier", ...}`) AND the pre-retrofit
 /// flat legacy shape (`{"provider":..., "name":..., "version":...}`). Legacy
 /// objects are routed to [`ModelSpec::Single`]; tagged objects dispatch by
-/// the `kind` discriminator. Ordering of the untagged variants is
-/// load-bearing: `Tagged` must come first so new-shape input cannot
-/// accidentally fall through to `Legacy`.
+/// the `kind` discriminator.
+///
+/// # Variant ordering (load-bearing)
+///
+/// `Tagged` must come first so new-shape input cannot accidentally fall
+/// through to `Legacy`.
+///
+/// # Variant-confusion mitigation (threat T-03-00-01)
+///
+/// `Legacy` uses [`LegacyModelSpec`], a struct with
+/// `#[serde(deny_unknown_fields)]`, so a hostile payload mixing a new-shape
+/// `kind` discriminator with legacy flat fields (e.g.
+/// `{"kind":"two_tier","provider":"anthropic","name":"x"}`) fails BOTH
+/// branches: Tagged fails on the missing `planner`/`executor` OR on an
+/// unknown `kind` value, and Legacy fails on the extra `kind` field.
+/// Without this attribute, serde's untagged fall-through silently
+/// degrades such inputs to `ModelSpec::Single`.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ModelSpecDe {
     Tagged(ModelSpecTagged),
-    Legacy {
-        provider: Provider,
-        name: String,
-        #[serde(default)]
-        version: Option<String>,
-    },
+    Legacy(LegacyModelSpec),
 }
 
 /// Internally-tagged mirror of [`ModelSpec`] used only by [`ModelSpecDe`].
@@ -95,11 +117,11 @@ impl From<ModelSpecDe> for ModelSpec {
                 name,
                 version,
             })
-            | ModelSpecDe::Legacy {
+            | ModelSpecDe::Legacy(LegacyModelSpec {
                 provider,
                 name,
                 version,
-            } => ModelSpec::Single {
+            }) => ModelSpec::Single {
                 provider,
                 name,
                 version,
@@ -218,7 +240,25 @@ pub enum Pricing {
     },
 }
 
-/// Deserialize helper for [`Pricing`] — see [`ModelSpecDe`] for the pattern.
+/// Pre-retrofit legacy shape for [`Pricing`]. Hoisted to a struct for the
+/// same reason as [`LegacyModelSpec`] — `#[serde(deny_unknown_fields)]` is
+/// only supported at the struct level.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(clippy::struct_field_names)] // `_per_million` suffix documents the unit.
+struct LegacyPricing {
+    prompt_per_million: f64,
+    completion_per_million: f64,
+    #[serde(default)]
+    cache_write_per_million: Option<f64>,
+    #[serde(default)]
+    cache_read_per_million: Option<f64>,
+}
+
+/// Deserialize helper for [`Pricing`] — see [`ModelSpecDe`] for the pattern,
+/// including the `deny_unknown_fields` variant-confusion mitigation on the
+/// `Legacy` branch (threat T-03-00-01).
+///
 /// Accepts both the tagged post-retrofit shape and the pre-retrofit flat
 /// `{prompt_per_million, ...}` shape. Legacy flat objects route to
 /// [`Pricing::Single`]; tagged objects dispatch by `kind`.
@@ -226,14 +266,7 @@ pub enum Pricing {
 #[serde(untagged)]
 enum PricingDe {
     Tagged(PricingTagged),
-    Legacy {
-        prompt_per_million: f64,
-        completion_per_million: f64,
-        #[serde(default)]
-        cache_write_per_million: Option<f64>,
-        #[serde(default)]
-        cache_read_per_million: Option<f64>,
-    },
+    Legacy(LegacyPricing),
 }
 
 /// Internally-tagged mirror of [`Pricing`] used only by [`PricingDe`].
@@ -263,12 +296,12 @@ impl From<PricingDe> for Pricing {
                 cache_write_per_million,
                 cache_read_per_million,
             })
-            | PricingDe::Legacy {
+            | PricingDe::Legacy(LegacyPricing {
                 prompt_per_million,
                 completion_per_million,
                 cache_write_per_million,
                 cache_read_per_million,
-            } => Pricing::Single {
+            }) => Pricing::Single {
                 prompt_per_million,
                 completion_per_million,
                 cache_write_per_million,
@@ -588,5 +621,50 @@ mod tests {
             },
             other => panic!("expected Single, got {other:?}"),
         }
+    }
+
+    // --- Plan 03-00 threat T-03-00-01 hardening: reject variant-confusion. ---
+    //
+    // Without `deny_unknown_fields` on the Legacy deserialize branch, a hostile
+    // or forward-compat payload like
+    // `{"kind":"two_tier","provider":"anthropic","name":"x"}` silently parses
+    // as `ModelSpec::Single { .. }` because the Tagged branch fails on missing
+    // `planner`/`executor` and serde falls through to Legacy (which ignores
+    // the `kind` field by default). These tests pin the mitigation.
+
+    #[test]
+    fn test_model_spec_rejects_unknown_kind_with_legacy_fields() {
+        // Hostile: new-shape `kind` discriminator mixed with legacy fields.
+        // Tagged branch must reject (`unknown_v2` is not a known variant);
+        // Legacy branch must reject (`kind` is an unknown field).
+        let hostile = r#"{"kind":"unknown_v2","provider":"anthropic","name":"x"}"#;
+        let r: Result<ModelSpec, _> = serde_json::from_str(hostile);
+        assert!(
+            r.is_err(),
+            "expected variant-confusion rejection, got {r:?}"
+        );
+    }
+
+    #[test]
+    fn test_model_spec_rejects_kind_two_tier_with_legacy_payload() {
+        // Hostile: `kind=two_tier` but payload is the legacy flat shape
+        // (no `planner`/`executor`). Must not degrade to `Single`.
+        let hostile = r#"{"kind":"two_tier","provider":"anthropic","name":"x"}"#;
+        let r: Result<ModelSpec, _> = serde_json::from_str(hostile);
+        assert!(
+            r.is_err(),
+            "hostile `kind=two_tier` + legacy fields must be rejected, got {r:?}"
+        );
+    }
+
+    #[test]
+    fn test_pricing_rejects_unknown_kind_with_legacy_fields() {
+        let hostile =
+            r#"{"kind":"unknown_v2","prompt_per_million":1.0,"completion_per_million":2.0}"#;
+        let r: Result<Pricing, _> = serde_json::from_str(hostile);
+        assert!(
+            r.is_err(),
+            "expected variant-confusion rejection, got {r:?}"
+        );
     }
 }
