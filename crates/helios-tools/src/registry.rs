@@ -49,9 +49,10 @@ impl ToolRegistry {
         if scratchpad_required {
             reg.register_builtin("Write", Arc::new(crate::tools::Write));
             reg.register_builtin("Edit", Arc::new(crate::tools::Edit));
+            reg.register_builtin("Grep", Arc::new(crate::tools::Grep));
         }
-        // Plan 04-04 adds Grep + Bash (Grep scratchpad-optional, Bash
-        // sandbox-required).
+        // Plan 04-04 adds Bash (sandbox-gated, registers in both profiles —
+        // subagents can still run verify commands with a sandbox handle).
         reg
     }
 
@@ -190,24 +191,22 @@ mod tests {
     }
 
     #[test]
-    fn test_registry_with_defaults_registers_read_write_edit_when_scratchpad_required() {
-        // Plan 04-03 filled in the builtin registrations. The
-        // scratchpad-required=true profile registers Read + Write + Edit.
-        // Grep + Bash land in Plan 04-04.
+    fn test_registry_with_defaults_registers_read_write_edit_grep_when_scratchpad_required() {
+        // Plan 04-04 T1 adds Grep. Bash lands in T2.
         let reg = ToolRegistry::with_defaults(true);
         assert!(reg.resolve("Read").is_some(), "Read must register");
         assert!(reg.resolve("Write").is_some(), "Write must register");
         assert!(reg.resolve("Edit").is_some(), "Edit must register");
-        // Plan 04-04 will flip these:
-        assert!(reg.resolve("Grep").is_none(), "Grep deferred to 04-04");
-        assert!(reg.resolve("Bash").is_none(), "Bash deferred to 04-04");
+        assert!(reg.resolve("Grep").is_some(), "Grep must register");
+        // Bash lands in T2.
+        assert!(reg.resolve("Bash").is_none(), "Bash deferred to 04-04 T2");
     }
 
     #[test]
     fn test_registry_with_defaults_omits_mutators_in_read_only_profile() {
         // Subagent / plan-mode profile: scratchpad_required = false. Read
         // still registers (FS-fallback handles the absent-scratchpad case);
-        // Write + Edit omit because they require a populated scratchpad.
+        // Write + Edit + Grep omit because they require a populated scratchpad.
         let reg = ToolRegistry::with_defaults(false);
         assert!(reg.resolve("Read").is_some(), "Read still registers");
         assert!(
@@ -215,5 +214,6 @@ mod tests {
             "Write omitted in ro profile"
         );
         assert!(reg.resolve("Edit").is_none(), "Edit omitted in ro profile");
+        assert!(reg.resolve("Grep").is_none(), "Grep omitted in ro profile");
     }
 }
