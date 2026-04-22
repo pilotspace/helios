@@ -534,7 +534,7 @@ mod tests {
                 assert_eq!(name, "claude-opus-4-7");
                 assert!(version.is_none(), "legacy null version → None");
             },
-            other => panic!("expected Single, got {other:?}"),
+            other @ ModelSpec::TwoTier { .. } => panic!("expected Single, got {other:?}"),
         }
     }
 
@@ -555,7 +555,7 @@ mod tests {
                 assert_eq!(name, "gpt-5");
                 assert_eq!(version.as_deref(), Some("2026-01-01-snapshot"));
             },
-            other => panic!("expected Single, got {other:?}"),
+            other @ ModelSpec::TwoTier { .. } => panic!("expected Single, got {other:?}"),
         }
     }
 
@@ -619,7 +619,7 @@ mod tests {
                 assert_eq!(cache_write_per_million, Some(18.75));
                 assert_eq!(cache_read_per_million, Some(1.5));
             },
-            other => panic!("expected Single, got {other:?}"),
+            other @ Pricing::TwoTier { .. } => panic!("expected Single, got {other:?}"),
         }
     }
 

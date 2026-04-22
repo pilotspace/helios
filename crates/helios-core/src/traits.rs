@@ -93,6 +93,45 @@ pub trait Model: Send + Sync + 'static {
     fn spec(&self) -> &ModelSpec;
 }
 
+// Blanket `impl<M: Model + ?Sized> Model for Arc<M>` per Phase 3 03-CONTEXT.md
+// D-05. Lives in helios-core (not helios-provider) because of the orphan rule —
+// `Model` is defined here and `Arc` lives in `std`, so the impl must be
+// co-located with the trait. Plan 03-01 originally placed this in
+// `helios-provider/src/arc_model.rs`; orphan-rule enforcement moved it here
+// without changing the impl body.
+//
+// # Why `?Sized`
+//
+// `Arc<dyn Model>` stores a fat pointer to an unsized type. Without
+// `M: ?Sized` the impl applies only to `Arc<ConcreteType>` and the
+// CLI-config-boundary case (`Arc<dyn Model>`) would not compile.
+//
+// # Why it exists
+//
+// `TwoTierModel<P: Model, E: Model>` is monomorphized at construction. The
+// CLI config boundary (Phase 8) resolves runtime `helios.toml` strings to
+// two factories that each return `Arc<dyn Model>` — the blanket is what
+// lets `TwoTierModel<Arc<dyn Model>, Arc<dyn Model>>` compose.
+#[async_trait]
+impl<M: Model + ?Sized> Model for std::sync::Arc<M> {
+    async fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
+        (**self).stream(req, cancel).await
+    }
+    fn context_window(&self) -> u32 {
+        (**self).context_window()
+    }
+    fn pricing(&self) -> Pricing {
+        (**self).pricing()
+    }
+    fn spec(&self) -> &ModelSpec {
+        (**self).spec()
+    }
+}
+
 // --- Dispatcher ------------------------------------------------------------
 
 /// Tool dispatcher — resolves a [`ToolCall`] to a streaming event sequence.
