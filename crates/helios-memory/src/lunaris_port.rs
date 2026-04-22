@@ -127,7 +127,6 @@ impl LunarisPort {
     /// prefix string), so lazy materialization is fine. The `DashMap::entry`
     /// API guarantees no `.await` is held across the lock — the clone after
     /// `or_insert_with` is a cheap `Arc<_>` + `String` copy.
-    #[allow(dead_code)] // scratchpad access pathway for Phase 4 tools
     fn scratchpad_for(&self, sid: &SessionId) -> lunaris::HeliosScratchpad {
         self.scratchpad
             .entry(*sid)
@@ -447,6 +446,119 @@ impl MemoryPort for LunarisPort {
             .await;
         Ok(hits.iter().map(hit_to_episode).collect())
     }
+
+    fn scratchpad(
+        &self,
+        session_id: SessionId,
+    ) -> std::sync::Arc<dyn helios_core::traits::ScratchpadPort> {
+        std::sync::Arc::new(LunarisScratchpadAdapter {
+            inner: self.scratchpad_for(&session_id),
+            session_id,
+        })
+    }
+}
+
+// ============================================================================
+// ScratchpadPort adapter
+// ============================================================================
+
+/// Adapter wrapping a per-session [`lunaris::HeliosScratchpad`] into the
+/// [`helios_core::traits::ScratchpadPort`] trait object.
+///
+/// Constructed on demand via [`LunarisPort::scratchpad`]. Holds `session_id`
+/// so `grep` can strip the `helios:fs/<sid>/` prefix from `Hit::source` to
+/// recover the caller-facing path (W3 mapping — see the `grep` impl).
+///
+/// The underlying `HeliosScratchpad` is owned by `LunarisPort`'s `DashMap`
+/// cache; the adapter holds a cheap clone (an `Arc<Lunaris>` pointer + a
+/// small prefix string + a `WorkingMemory` handle). The existing
+/// [`LunarisPort::drop_session`] lifecycle is unaffected — dropping the
+/// `DashMap` entry does not invalidate already-constructed adapter handles
+/// (they retain their own `Arc<Lunaris>` chain).
+struct LunarisScratchpadAdapter {
+    inner: lunaris::HeliosScratchpad,
+    session_id: SessionId,
+}
+
+#[async_trait]
+impl helios_core::traits::ScratchpadPort for LunarisScratchpadAdapter {
+    async fn read(&self, path: &str) -> HeliosResult<Option<String>> {
+        self.inner.read(path).await.map_err(map_lunaris)
+    }
+
+    async fn write(&self, path: &str, content: &str) -> HeliosResult<Lsn> {
+        let lsn = self.inner.write(path, content).await.map_err(map_lunaris)?;
+        Ok(Lsn {
+            wall_ms: lsn.wall_ms,
+            counter: lsn.counter,
+        })
+    }
+
+    async fn edit(&self, path: &str, old: &str, new: &str, replace_all: bool) -> HeliosResult<Lsn> {
+        // R-01: `HeliosScratchpad::edit` ignores `_old` (body is
+        // `self.write(path, new).await`). Both `replace_all` branches must
+        // emulate via read-modify-write. Single-LSN commit at the final
+        // `write`; concurrent session writes serialize through Lunaris MVCC.
+        let current =
+            self.inner
+                .read(path)
+                .await
+                .map_err(map_lunaris)?
+                .ok_or(HeliosError::Tool(
+                    helios_core::error::ToolError::EditOldStringNotFound,
+                ))?;
+        if !current.contains(old) {
+            return Err(HeliosError::Tool(
+                helios_core::error::ToolError::EditOldStringNotFound,
+            ));
+        }
+        let patched = if replace_all {
+            current.replace(old, new)
+        } else {
+            current.replacen(old, new, 1)
+        };
+        let lsn = self.inner.write(path, patched).await.map_err(map_lunaris)?;
+        Ok(Lsn {
+            wall_ms: lsn.wall_ms,
+            counter: lsn.counter,
+        })
+    }
+
+    async fn grep(
+        &self,
+        pattern: &str,
+        k: usize,
+    ) -> HeliosResult<Vec<helios_core::memory::ScratchpadHit>> {
+        // W3 verified mapping (2026-04-22): lunaris `Hit` carries
+        // {id, score, text, source, heading_path, valid_from, valid_to,
+        // degraded, rerank_applied, source_op}. No `path` / `line` / `excerpt`
+        // fields exist. Derive path from `source` (strip
+        // `helios:fs/<sid>/` prefix); map `text` -> excerpt; `line: None`
+        // (lunaris doesn't track line numbers at chunk granularity — future
+        // enhancement v0.2.0+).
+        let hits = self.inner.grep(pattern, k).await.map_err(map_lunaris)?;
+        let sid_prefix = format!("helios:fs/{}/", self.session_id);
+        Ok(hits
+            .into_iter()
+            .map(|h| {
+                let path = h
+                    .source
+                    .strip_prefix(sid_prefix.as_str())
+                    .unwrap_or(h.source.as_str())
+                    .to_string();
+                helios_core::memory::ScratchpadHit {
+                    path,
+                    score: h.score,
+                    line: None,
+                    excerpt: h.text,
+                }
+            })
+            .collect())
+    }
+
+    async fn ls(&self, prefix: Option<&str>) -> HeliosResult<Vec<String>> {
+        self.inner.ls(prefix).await.map_err(map_lunaris)
+    }
 }
 
 // ============================================================================
@@ -540,6 +652,14 @@ mod tests {
                     subs.iter().all(|s| Self::filter_matches(s, source_str))
                 },
                 LunarisFilter::Or(subs) => subs.iter().any(|s| Self::filter_matches(s, source_str)),
+                // Rule 3 (auto-fix / 2026-04-22): upstream `lunaris::Filter` gained a
+                // `ValidTimeRange { after, before }` variant (lunaris-core v0.0.1). The
+                // `source`-only test fixture is not a bi-temporal backend — honor the
+                // filter by accepting (no-op) so downstream tests that compose it with
+                // a `StartsWith` via `And` stay semantically equivalent to the pre-bump
+                // fixture. If a future test targets ValidTimeRange semantics, the
+                // fixture must be extended to carry episode HLCs alongside source_str.
+                LunarisFilter::ValidTimeRange { .. } => true,
             }
         }
     }
@@ -1255,5 +1375,96 @@ mod tests {
             },
             other => panic!("expected Or(...), got {other:?}"),
         }
+    }
+
+    // ---------------------------------------------------- ScratchpadPort tests
+    //
+    // The fixture's `RecordingStorage` does not implement the full
+    // `HeliosScratchpad` read/write round-trip — `HeliosScratchpad::read`
+    // delegates to `WorkingMemory` which depends on the chunker + recall path
+    // with semantics beyond what the in-process fixture models. Integration
+    // tests covering the full Lunaris-backed round trip are gated behind
+    // `HELIOS_LUNARIS_INTEGRATION=1` in `tests/integration_lunaris.rs` (Phase
+    // 2 convention). These unit tests cover the construction path + the
+    // cross-session adapter-boundary invariant (no episodes are projected,
+    // so both sessions see `None` — sufficient to assert the trait-object
+    // wiring doesn't swap session identities).
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn scratchpad_accessor_returns_distinct_adapters_per_session() {
+        // D-02 invariant surface check: the `scratchpad` accessor must not
+        // collapse two SessionIds onto the same adapter. Distinctness is
+        // observed via the underlying DashMap cache growth.
+        let (port, _sink) = new_test_port_and_sink();
+        let s1 = SessionId::new();
+        let s2 = SessionId::new();
+        let _a = port.scratchpad(s1);
+        let _b = port.scratchpad(s2);
+        assert_eq!(
+            port.scratchpad.len(),
+            2,
+            "scratchpad() must materialize one DashMap entry per SessionId; got {}",
+            port.scratchpad.len()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn scratchpad_accessor_reuses_existing_entry() {
+        // scratchpad_for uses DashMap::entry(...).or_insert_with; calling
+        // `scratchpad()` twice for the same SessionId must NOT grow the map.
+        let (port, _sink) = new_test_port_and_sink();
+        let sid = SessionId::new();
+        let _a = port.scratchpad(sid);
+        let _b = port.scratchpad(sid);
+        assert_eq!(
+            port.scratchpad.len(),
+            1,
+            "duplicate scratchpad(sid) must reuse the cached HeliosScratchpad"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn scratchpad_read_missing_path_returns_none_cross_session() {
+        // PH2-RETRO-P4-1 / D-02: reading an un-projected path from session B
+        // must return `Ok(None)` — never a leaked episode from session A.
+        // With the in-process fixture session A also has no projected
+        // scratchpad writes, so this test asserts the absence-of-data path
+        // behaves correctly through the trait object.
+        let (port, _sink) = new_test_port_and_sink();
+        let s_a = SessionId::new();
+        let s_b = SessionId::new();
+        let pad_a = port.scratchpad(s_a);
+        let pad_b = port.scratchpad(s_b);
+        // Both adapters return Ok(None) on unknown paths. The important
+        // invariant is that the call is routed through per-session prefixes
+        // (observable via the session_prefix embedded in the adapter's
+        // HeliosScratchpad); any cross-session leak would surface as a
+        // wrongly-populated Some(_).
+        let r_a = pad_a.read("never-written").await.expect("read a");
+        let r_b = pad_b.read("never-written").await.expect("read b");
+        assert!(r_a.is_none(), "session A read must be None; got {r_a:?}");
+        assert!(r_b.is_none(), "session B read must be None; got {r_b:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn scratchpad_edit_missing_path_surfaces_tool_error() {
+        // The read-modify-write emulation must surface
+        // `HeliosError::Tool(ToolError::EditOldStringNotFound)` when the path
+        // does not yet exist (read returns None). This keeps error taxonomy
+        // honest for Phase 4 tool callers.
+        let (port, _sink) = new_test_port_and_sink();
+        let sid = SessionId::new();
+        let pad = port.scratchpad(sid);
+        let err = pad
+            .edit("does-not-exist", "old", "new", false)
+            .await
+            .expect_err("edit of missing path must error");
+        assert!(
+            matches!(
+                err,
+                HeliosError::Tool(helios_core::error::ToolError::EditOldStringNotFound)
+            ),
+            "expected HeliosError::Tool(EditOldStringNotFound); got {err:?}"
+        );
     }
 }
