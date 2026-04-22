@@ -1,8 +1,12 @@
 //! `MockModel` — deterministic scripted `Model` implementation (CONTEXT.md D-06).
 //!
-//! **TDD RED stub — impl not yet populated.** This file ships the 11-test
-//! suite first (per task `tdd="true"`) so the following `feat` commit
-//! populates the impl driven by concrete compilable failures.
+//! # Locking discipline
+//!
+//! Uses `std::sync::Mutex<MockState>`. Workspace
+//! `#![deny(clippy::await_holding_lock)]` forbids `.await` inside the guard
+//! scope. `stream()` pops the script inside a scope-bound block, drops the
+//! guard, then returns a pre-built stream. Mirrors
+//! `helios-memory/src/in_memory.rs`'s lock discipline.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -18,46 +22,30 @@ use helios_core::{
 };
 
 /// Scripted internal state behind the `Arc<Mutex>`.
-///
-/// # RED phase
-///
-/// Type is fully defined but the impl is skeletal — all methods return a
-/// `not_yet_implemented` error so every Task 2 test fails red.
 struct MockState {
-    #[allow(dead_code)]
     scripts: VecDeque<Vec<StreamEvent>>,
-    #[allow(dead_code)]
     call_count: u32,
-    #[allow(dead_code)]
     last_request: Option<ModelRequest>,
 }
 
 /// Deterministic `Model` test double — scripts `Vec<StreamEvent>` turns
 /// popped per `.stream()` call.
 ///
-/// # RED stub — Task 2 GREEN populates
+/// Thread-safe: internal state is `Arc<Mutex<MockState>>` so the same
+/// `MockModel` (or `Arc<MockModel>`) can be shared across concurrent
+/// `tokio::spawn` tasks.
 pub struct MockModel {
-    #[allow(dead_code)]
     inner: Arc<Mutex<MockState>>,
-    #[allow(dead_code)]
     spec: ModelSpec,
-    #[allow(dead_code)]
     pricing: Pricing,
-    #[allow(dead_code)]
     context_window: u32,
 }
 
 /// Fluent builder for [`MockModel`].
-///
-/// # RED stub — Task 2 GREEN populates
 pub struct MockModelBuilder {
-    #[allow(dead_code)]
     scripts: VecDeque<Vec<StreamEvent>>,
-    #[allow(dead_code)]
     spec: ModelSpec,
-    #[allow(dead_code)]
     pricing: Pricing,
-    #[allow(dead_code)]
     context_window: u32,
 }
 
@@ -77,52 +65,69 @@ impl Default for MockModelBuilder {
 }
 
 impl MockModelBuilder {
-    /// Override the `ModelSpec` returned by [`MockModel::spec`]. RED stub.
+    /// Override the `ModelSpec` returned by [`MockModel::spec`].
     #[must_use]
-    #[allow(unused_mut)]
-    #[allow(clippy::missing_const_for_fn)]
-    pub fn spec(mut self, _spec: ModelSpec) -> Self {
-        unimplemented!("RED: MockModelBuilder::spec — GREEN phase populates")
+    pub fn spec(mut self, spec: ModelSpec) -> Self {
+        self.spec = spec;
+        self
     }
-    /// Override the `Pricing` returned by [`MockModel::pricing`]. RED stub.
+
+    /// Override the `Pricing` returned by [`MockModel::pricing`].
     #[must_use]
-    #[allow(unused_mut)]
-    pub fn pricing(mut self, _pricing: Pricing) -> Self {
-        unimplemented!("RED: MockModelBuilder::pricing — GREEN phase populates")
+    pub fn pricing(mut self, pricing: Pricing) -> Self {
+        self.pricing = pricing;
+        self
     }
+
     /// Override the context-window advertised by
-    /// [`MockModel::context_window`]. RED stub.
+    /// [`MockModel::context_window`].
     #[must_use]
-    #[allow(unused_mut)]
-    pub fn context_window(mut self, _n: u32) -> Self {
-        unimplemented!("RED: MockModelBuilder::context_window — GREEN phase populates")
+    pub const fn context_window(mut self, n: u32) -> Self {
+        self.context_window = n;
+        self
     }
-    /// Push a raw `Vec<StreamEvent>` turn onto the script queue. RED stub.
+
+    /// Push a raw `Vec<StreamEvent>` turn onto the script queue. Each
+    /// subsequent `.stream()` call pops the front-most turn.
     #[must_use]
-    #[allow(unused_mut)]
-    pub fn push_events(mut self, _events: Vec<StreamEvent>) -> Self {
-        unimplemented!("RED: MockModelBuilder::push_events — GREEN phase populates")
+    pub fn push_events(mut self, events: Vec<StreamEvent>) -> Self {
+        self.scripts.push_back(events);
+        self
     }
-    /// Push a text-turn (uses `helios_core::testing::text_turn`). RED stub.
+
+    /// Push a text-only turn built via `helios_core::testing::text_turn`.
     #[must_use]
-    pub fn push_text_turn(self, _text: &str) -> Self {
-        unimplemented!("RED: MockModelBuilder::push_text_turn — GREEN phase populates")
+    pub fn push_text_turn(self, text: &str) -> Self {
+        self.push_events(helios_core::testing::text_turn(text))
     }
+
     /// Push a tool-use turn (D-10 compliant: `ContentBlockStart` +
-    /// `ToolUseStart` pair). RED stub.
+    /// `ToolUseStart` pair) via `helios_core::testing::tool_use_turn`.
     #[must_use]
-    pub fn push_tool_use_turn(self, _id: ToolCallId, _name: &str, _json: &str) -> Self {
-        unimplemented!("RED: MockModelBuilder::push_tool_use_turn — GREEN phase populates")
+    pub fn push_tool_use_turn(self, id: ToolCallId, name: &str, json: &str) -> Self {
+        self.push_events(helios_core::testing::tool_use_turn(id, name, json))
     }
-    /// Push a thinking-turn (extended thinking mode). RED stub.
+
+    /// Push a thinking turn (extended thinking mode) via
+    /// `helios_core::testing::thinking_turn`.
     #[must_use]
-    pub fn push_thinking_turn(self, _text: &str) -> Self {
-        unimplemented!("RED: MockModelBuilder::push_thinking_turn — GREEN phase populates")
+    pub fn push_thinking_turn(self, text: &str) -> Self {
+        self.push_events(helios_core::testing::thinking_turn(text))
     }
-    /// Finalize the builder into a [`MockModel`]. RED stub.
+
+    /// Finalize the builder into a [`MockModel`].
     #[must_use]
     pub fn build(self) -> MockModel {
-        unimplemented!("RED: MockModelBuilder::build — GREEN phase populates")
+        MockModel {
+            inner: Arc::new(Mutex::new(MockState {
+                scripts: self.scripts,
+                call_count: 0,
+                last_request: None,
+            })),
+            spec: self.spec,
+            pricing: self.pricing,
+            context_window: self.context_window,
+        }
     }
 }
 
@@ -139,12 +144,12 @@ impl MockModel {
     ///
     /// Returns `HeliosError::Model` if the internal mutex is poisoned (a
     /// poisoned lock means a prior `.stream()` panicked while holding the
-    /// guard; recovery is caller-driven). RED phase always errors.
-    #[allow(clippy::unused_self)]
+    /// guard; recovery is caller-driven).
     pub fn call_count(&self) -> HeliosResult<u32> {
-        Err(HeliosError::Model(ModelError(
-            "RED: MockModel::call_count — GREEN phase populates".into(),
-        )))
+        let g = self.inner.lock().map_err(|e| {
+            HeliosError::Model(ModelError(format!("mutex poisoned (MockModel): {e}")))
+        })?;
+        Ok(g.call_count)
     }
 
     /// Test accessor — last `ModelRequest` passed to `.stream()`.
@@ -152,12 +157,11 @@ impl MockModel {
     /// # Errors
     ///
     /// Returns `HeliosError::Model` if the internal mutex is poisoned.
-    /// RED phase always errors.
-    #[allow(clippy::unused_self)]
     pub fn last_request(&self) -> HeliosResult<Option<ModelRequest>> {
-        Err(HeliosError::Model(ModelError(
-            "RED: MockModel::last_request — GREEN phase populates".into(),
-        )))
+        let g = self.inner.lock().map_err(|e| {
+            HeliosError::Model(ModelError(format!("mutex poisoned (MockModel): {e}")))
+        })?;
+        Ok(g.last_request.clone())
     }
 }
 
@@ -165,29 +169,38 @@ impl MockModel {
 impl Model for MockModel {
     async fn stream(
         &self,
-        _req: ModelRequest,
+        req: ModelRequest,
         _cancel: CancellationToken,
     ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
-        // RED — always errors; every behavior test fails until GREEN populates.
-        let _: BoxStream<'static, StreamEvent> = Box::pin(stream::iter(Vec::<StreamEvent>::new()));
-        Err(HeliosError::Model(ModelError(
-            "RED: MockModel::stream — GREEN phase populates".into(),
-        )))
+        // Scope-bound lock — drop BEFORE any .await. std::sync::Mutex keeps
+        // the guard-scope syntactically explicit; the `events` binding holds
+        // the popped turn AFTER the guard drops on block exit.
+        let events = {
+            let mut g = self.inner.lock().map_err(|e| {
+                HeliosError::Model(ModelError(format!("mutex poisoned (MockModel): {e}")))
+            })?;
+            g.call_count += 1;
+            g.last_request = Some(req);
+            let count = g.call_count;
+            g.scripts.pop_front().ok_or_else(|| {
+                HeliosError::Model(ModelError(format!(
+                    "NoScriptedResponse: MockModel script is exhausted (call_count={count})"
+                )))
+            })?
+        };
+        Ok(Box::pin(stream::iter(events)))
     }
+
     fn context_window(&self) -> u32 {
-        0
+        self.context_window
     }
+
     fn pricing(&self) -> Pricing {
-        crate::pricing::unknown()
+        self.pricing.clone()
     }
+
     fn spec(&self) -> &ModelSpec {
-        // RED — leak a static spec; GREEN returns &self.spec.
-        static RED_SPEC: std::sync::OnceLock<ModelSpec> = std::sync::OnceLock::new();
-        RED_SPEC.get_or_init(|| ModelSpec::Single {
-            provider: Provider::Mock,
-            name: "red-stub".into(),
-            version: None,
-        })
+        &self.spec
     }
 }
 
