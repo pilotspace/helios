@@ -1,6 +1,6 @@
 [package]
 name         = "helios-memory"
-description  = "Helios memory port — Lunaris adapter (default `MemoryPort`)."
+description  = "Helios memory port — Lunaris adapter (default `MemoryPort`) + dev-only InMemoryPort fallback."
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
@@ -8,4 +8,30 @@ license.workspace      = true
 authors.workspace      = true
 
 [dependencies]
-# populated by later plans
+async-trait  = { workspace = true }
+chrono       = { workspace = true }
+dashmap      = { workspace = true }
+futures      = { workspace = true }
+helios-core  = { path = "../helios-core" }
+lunaris      = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+thiserror    = { workspace = true }
+tokio        = { workspace = true }
+tokio-util   = { workspace = true }
+tracing      = { workspace = true }
+
+[features]
+default        = []
+# MEM-05 dev-only InMemoryPort fallback. Guarded by a top-level compile_error!
+# in `src/lib.rs` that fires on `--release`. Plan 02-03 adds the real impl.
+dev-no-lunaris = []
+
+[dev-dependencies]
+criterion = { workspace = true }
+rand      = { workspace = true }
+tokio     = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util"] }
+
+# Plan 02-04 adds the `[[bench]]` stanza for recall_latency alongside the
+# benches/recall_latency.rs source file. Leaving it out here keeps Plan 02-01's
+# green-build gate independent of downstream plans.

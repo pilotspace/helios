@@ -27,16 +27,25 @@ authors      = ["Tin Dang <tin.dang@trustifytechnology.com>"]
 # Do NOT copy blueprint §3 snapshot versions — those are stale (REFERENCES.md §1.4).
 async-trait = "0.1.89"
 chrono      = { version = "0.4.44", features = ["serde"] }
+dashmap     = "6.1.0"
 futures     = "0.3.32"
+# Phase 2 sibling-repo dep; default features on (candle reranker) — CI/low-resource
+# callers override by constructing `Arc<Lunaris>` with `NoopReranker` upstream.
+# Relative from this workspace root: `helios/../lunaris/crates/lunaris`.
+lunaris     = { path = "../lunaris/crates/lunaris" }
 serde       = { version = "1.0.228", features = ["derive"] }
 serde_json  = "1.0.149"
 thiserror   = "2.0.18"
+tokio       = { version = "1.48.0", features = ["macros", "rt-multi-thread", "sync"] }
 tokio-util  = { version = "0.7.18", features = ["rt"] }
+tracing     = "0.1.41"
 ulid        = { version = "1.2.1", features = ["serde"] }
 uuid        = { version = "1.23.1", features = ["v7", "serde"] }
 
 # Testing
+criterion   = { version = "0.5.1", features = ["html_reports"] }
 insta       = { version = "1.47.2", features = ["yaml"] }
+rand        = "0.8.5"
 trybuild    = "1.0.116"
 
 [profile.release]
