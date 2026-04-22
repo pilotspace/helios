@@ -25,11 +25,11 @@
 //! # Safety posture (load-bearing — D-14)
 //!
 //! State transitions **never** use raw byte-level reinterpretation and
-//! **never** use an `unsafe` block. The private [`rebuild`] helper copies
+//! **never** use an `unsafe` block. The private `rebuild` helper copies
 //! every field by value and swaps the zero-sized `PhantomData<S>` tag. Under
 //! `#![forbid(unsafe_code)]` (set on the crate root) this is the only legal
 //! implementation shape. See RESEARCH.md §7.4 for the historical blueprint's
-//! misleading helper name and why Helios uses [`rebuild`] here.
+//! misleading helper name and why Helios uses `rebuild` here.
 //!
 //! # Compile-fail coverage
 //!
