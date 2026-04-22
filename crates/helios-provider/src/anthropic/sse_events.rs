@@ -28,7 +28,7 @@
 //! # `ToolCallId` materialization
 //!
 //! Anthropic returns tool-use ids as opaque strings (e.g. `"toolu_01ABC…"`);
-//! [`ToolCallId`] wraps a [`uuid::Uuid`] so we cannot round-trip the
+//! [`ToolCallId`] wraps a `uuid::Uuid` so we cannot round-trip the
 //! upstream id through `FromStr` (not a UUID). The translator generates a
 //! fresh [`ToolCallId::new`] per tool block — this matches
 //! [`helios_core::testing::tool_use_turn`] which does the same. Phase 5's

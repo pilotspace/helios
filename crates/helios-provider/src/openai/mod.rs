@@ -17,8 +17,8 @@
 //! # Submodule layout
 //!
 //! - [`config`] — [`OpenAIConfig`] (Plan 03-01).
-//! - [`sse_events`] — stateful [`sse_events::OpenAITranslator`]
-//!   (Plan 03-03 Task 1).
+//! - [`sse_events`] — stateful `OpenAITranslator` (crate-private type,
+//!   Plan 03-03 Task 1).
 //! - [`tool_translate`] — [`tool_translate::translate_tools`] D-12 wrap
 //!   (Plan 03-03 Task 1).
 //! - [`request`] — [`request::build_request_body`] request-body builder
@@ -64,8 +64,8 @@ use crate::pricing;
 /// # Debug
 ///
 /// Manual `Debug` impl omits the API key + organization captured inside
-/// `config` (T-03-03-02 mitigation — same posture as
-/// [`OpenAIConfig::fmt`]).
+/// `config` (T-03-03-02 mitigation — same posture as [`OpenAIConfig`]'s
+/// own `Debug` impl).
 pub struct OpenAIModel {
     /// Adapter configuration (model id, key, organization, retry policy).
     config: OpenAIConfig,
@@ -128,7 +128,7 @@ fn context_window_for(model_id: &str) -> u32 {
 
 /// Manual [`Debug`] impl — omits the `client` handle (not useful in
 /// diagnostics) and the `pricing` card (redundant with `spec`). The API
-/// key is omitted transitively via [`OpenAIConfig::fmt`].
+/// key is omitted transitively via [`OpenAIConfig`]'s own `Debug` impl.
 #[allow(clippy::missing_fields_in_debug)]
 impl std::fmt::Debug for OpenAIModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
