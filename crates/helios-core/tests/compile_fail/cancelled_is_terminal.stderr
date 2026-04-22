@@ -1,0 +1,9 @@
+error[E0599]: no method named `finish` found for struct `Session<helios_core::session::state::Cancelled>` in the current scope
+  --> tests/compile_fail/cancelled_is_terminal.rs:19:15
+   |
+19 |     let _ = c.finish();
+   |               ^^^^^^ method not found in `Session<helios_core::session::state::Cancelled>`
+   |
+   = note: the method was found for
+           - `Session<Reflecting>`
+           - `Session<Streaming>`

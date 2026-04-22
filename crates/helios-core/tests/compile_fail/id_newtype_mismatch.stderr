@@ -1,0 +1,13 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/id_newtype_mismatch.rs:10:18
+   |
+10 |     take_session(TaskId::new());
+   |     ------------ ^^^^^^^^^^^^^ expected `SessionId`, found `TaskId`
+   |     |
+   |     arguments to this function are incorrect
+   |
+note: function defined here
+  --> tests/compile_fail/id_newtype_mismatch.rs:6:4
+   |
+ 6 | fn take_session(_: SessionId) {}
+   |    ^^^^^^^^^^^^ ------------
