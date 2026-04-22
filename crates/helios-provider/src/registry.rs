@@ -1,23 +1,30 @@
 //! Provider → factory lookup (CONTEXT.md D-07).
 //!
-//! **TDD RED stub — impl not yet populated.** The stub types compile so the
-//! test suite can reference them, but every method surfaces a
-//! `"RED: GREEN phase populates"` error. The following `feat` commit
-//! populates the impl driven by the concrete failures.
-//!
 //! Factory closure returns `HeliosResult` so missing API key / unknown
 //! model / bad config surfaces at registry-build time (before any model
 //! call), not mid-stream. Plan 03-04 adds `build_two_tier()`.
+//!
+//! # Anthropic / `OpenAI` factories in Plan 03-01
+//!
+//! The real `AnthropicModel::new()` / `OpenAIModel::new()` constructors
+//! land in Plans 03-02 and 03-03. Until then, `with_defaults()`
+//! registers stub factories that error with `code=not_implemented` —
+//! the keys are captured (via `Arc<SecretString>`, since `SecretString`
+//! is not `Clone` in secrecy 0.10) so Plans 03-02/03-03 only need to
+//! replace the closure bodies without editing construction order.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use helios_core::{
-    error::{HeliosError, HeliosResult, ModelError},
+    error::HeliosResult,
     model::{ModelSpec, Provider},
     traits::Model,
 };
 use secrecy::SecretString;
+
+use crate::error::shape_error;
+use crate::mock::MockModel;
 
 /// Closure-factory surface. Takes a `&ModelSpec` (so the factory sees the
 /// model name / version the caller wants), returns an `Arc<dyn Model>` or
@@ -26,20 +33,25 @@ pub type ProviderFactory =
     dyn Fn(&ModelSpec) -> HeliosResult<Arc<dyn Model>> + Send + Sync + 'static;
 
 /// Factory registry. Multi-tenant-safe: clone-via-`Arc` at the factory level.
-///
-/// # RED stub
-///
-/// Task 3 RED phase — `build()` always errors with a "GREEN populates"
-/// message so the 6 behavior tests fail. GREEN replaces with the real
-/// `HashMap<Provider, Arc<ProviderFactory>>` + routing.
 pub struct ProviderRegistry {
-    #[allow(dead_code)]
     factories: HashMap<Provider, Arc<ProviderFactory>>,
 }
 
 impl Default for ProviderRegistry {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Map a [`Provider`] enum to the lowercase wire name used in
+/// [`shape_error`]'s `provider=` prefix. Stays inside the crate so no
+/// extra public surface leaks through.
+const fn provider_wire_name(p: Provider) -> &'static str {
+    match p {
+        Provider::Anthropic => "anthropic",
+        Provider::OpenAI => "openai",
+        Provider::Mock => "mock",
+        Provider::Custom => "custom",
     }
 }
 
@@ -52,36 +64,91 @@ impl ProviderRegistry {
         }
     }
 
-    /// Pre-populate with Anthropic + `OpenAI` + Mock factories. RED stub.
+    /// Pre-populate with Anthropic + `OpenAI` + Mock factories.
+    ///
+    /// - Mock is always registered (backs [`MockModel`]).
+    /// - Anthropic is registered with a `not_implemented` stub factory
+    ///   (Plan 03-02 replaces the closure body with `AnthropicModel::new`).
+    /// - `OpenAI` is registered only when `openai_key` is `Some` with the
+    ///   same `not_implemented` stub (Plan 03-03 replaces the body).
+    ///
+    /// API keys are wrapped in `Arc<SecretString>` because
+    /// `secrecy::SecretString = SecretBox<str>` has no `Clone` impl in
+    /// secrecy 0.10 — `Arc::clone` inside the closure body gives each
+    /// `build()` call a cheap view without copying the secret material.
     #[must_use]
-    pub fn with_defaults(_anthropic_key: SecretString, _openai_key: Option<SecretString>) -> Self {
-        // RED — identical to `new()`. GREEN populates.
-        Self::new()
+    pub fn with_defaults(anthropic_key: SecretString, openai_key: Option<SecretString>) -> Self {
+        let mut r = Self::new();
+        // Mock — always available, no credentials needed.
+        r.register(Provider::Mock, |_spec| {
+            Ok(Arc::new(MockModel::builder().build()) as Arc<dyn Model>)
+        });
+        // Anthropic — stub factory until Plan 03-02.
+        let ak: Arc<SecretString> = Arc::new(anthropic_key);
+        r.register(Provider::Anthropic, move |spec| {
+            // Keep the key captured so Plan 03-02 only needs to replace
+            // the body with `AnthropicModel::new(AnthropicConfig::new((*ak).clone_secret(), ...))`.
+            let _key = Arc::clone(&ak);
+            Err(shape_error(
+                "anthropic",
+                "not_implemented",
+                format!("AnthropicModel::new pending Plan 03-02 (spec={spec:?})"),
+            ))
+        });
+        // OpenAI — only if key provided; stub factory until Plan 03-03.
+        if let Some(ok) = openai_key {
+            let ok: Arc<SecretString> = Arc::new(ok);
+            r.register(Provider::OpenAI, move |spec| {
+                let _key = Arc::clone(&ok);
+                Err(shape_error(
+                    "openai",
+                    "not_implemented",
+                    format!("OpenAIModel::new pending Plan 03-03 (spec={spec:?})"),
+                ))
+            });
+        }
+        r
     }
 
-    /// Register (or replace) a factory for `provider`. RED stub.
-    #[allow(clippy::missing_const_for_fn)]
-    #[allow(clippy::needless_pass_by_value)]
-    #[allow(clippy::unused_self)]
-    pub fn register<F>(&mut self, _provider: Provider, _factory: F)
+    /// Register (or replace) a factory for `provider`.
+    pub fn register<F>(&mut self, provider: Provider, factory: F)
     where
         F: Fn(&ModelSpec) -> HeliosResult<Arc<dyn Model>> + Send + Sync + 'static,
     {
-        // RED — no-op. GREEN populates.
+        self.factories.insert(provider, Arc::new(factory));
     }
 
-    /// Build a single model from its spec. RED stub.
+    /// Build a single model from its spec.
     ///
     /// # Errors
     ///
-    /// Always returns `HeliosError::Model` in RED phase. GREEN returns the
-    /// factory's result (or a `not_registered` error for unregistered
-    /// providers, or an `invalid_spec` error for `TwoTier` specs).
-    #[allow(clippy::unused_self)]
-    pub fn build(&self, _spec: &ModelSpec) -> HeliosResult<Arc<dyn Model>> {
-        Err(HeliosError::Model(ModelError(
-            "RED: ProviderRegistry::build — GREEN phase populates".into(),
-        )))
+    /// - `HeliosError::Model` with `code=not_registered` if the provider
+    ///   has no registered factory.
+    /// - Bubbles the factory's own error (e.g. `not_implemented` for the
+    ///   Plan 03-01 stubs, `no_api_key` for a custom factory, etc.)
+    ///   verbatim.
+    /// - `HeliosError::Model` with `code=invalid_spec` if the spec is
+    ///   `TwoTier` — Plan 03-04 lands a `build_two_tier()` method; this
+    ///   method refuses `TwoTier` explicitly rather than routing silently
+    ///   to the planner tier.
+    pub fn build(&self, spec: &ModelSpec) -> HeliosResult<Arc<dyn Model>> {
+        match spec {
+            ModelSpec::Single { provider, .. } => {
+                let factory = self.factories.get(provider).ok_or_else(|| {
+                    shape_error(
+                        provider_wire_name(*provider),
+                        "not_registered",
+                        format!("no factory for provider {provider:?}"),
+                    )
+                })?;
+                factory(spec)
+            },
+            ModelSpec::TwoTier { .. } => Err(shape_error(
+                "registry",
+                "invalid_spec",
+                "TwoTier spec — use build_two_tier (Plan 03-04 landing)",
+            )),
+        }
     }
 }
 
