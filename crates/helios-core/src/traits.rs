@@ -1,21 +1,460 @@
 //! Trait contracts — the 10 abstract-injection points the four-phase loop
 //! composes.
 //!
-//! Populated by **Plan 01-04** with:
-//! - `Model` — streaming LLM facade (async, `BoxStream<StreamEvent>`)
-//! - `Dispatcher` — tool dispatch (async, `BoxStream<ToolEvent>`)
-//! - `Policy` — permission cascade (sync, `Decision`)
-//! - `HookEngine` — command-type hook firing (async, `Vec<HookOutcome>`)
-//! - `MemoryPort` — canonical retrieval surface (`recall(query) -> Vec<Episode>`)
-//! - `Verifier` — mandatory per-step verify gate (`verify(step, artifacts) -> VerifyOutcome`)
-//! - `EventSink` — agent-event persistence / stream
-//! - `Spawner` — subagent spawning with depth cap
-//! - `Sandbox` — exec isolation (`CubeSandbox` / `LocalPty`)
-//! - `Tool` — individual tool contract
+//! # What lives here
 //!
-//! Every trait is `Send + Sync + 'static` and (where async) `#[async_trait]`-
-//! decorated to stay object-safe for registry use. Plan 01-04 also re-exports
-//! `tokio_util::sync::CancellationToken` for consumers.
+//! The ten object-safe async traits every downstream phase injects through
+//! `AgentContext`:
 //!
-//! This stub exists so `cargo build` stays green while Plan 01-04 executes;
-//! `lib.rs` pre-registers the module.
+//! - [`Model`] — streaming LLM facade (returns `BoxStream<StreamEvent>`).
+//! - [`Dispatcher`] — tool dispatch (returns `BoxStream<ToolEvent>`).
+//! - [`Policy`] — permission cascade (`deny > hook > allow > mode > ask`).
+//! - [`HookEngine`] — command-type hook firing.
+//! - [`MemoryPort`] — canonical retrieval surface
+//!   (`recall(query) -> Vec<Episode>` + `as_of` + `compact`).
+//! - [`Verifier`] — mandatory per-step verify gate
+//!   (`verify(step, artifacts) -> VerifyOutcome`).
+//! - [`EventSink`] — agent-event fan-out (TUI / SDK / NDJSON).
+//! - [`Spawner`] — subagent spawning with depth cap.
+//! - [`Sandbox`] — exec isolation (`CubeSandbox` / `LocalPtySandbox`).
+//! - [`Tool`] — individual-tool contract keyed into the
+//!   `HashMap<String, Arc<dyn Tool>>` registry.
+//!
+//! Supporting value types that only the trait surface needs are also defined
+//! here (see [`SubagentHandle`], [`SandboxCommand`], [`SandboxLimits`],
+//! [`SandboxEvent`], [`SnapshotHandle`]).
+//!
+//! # Posture — `Send + Sync + 'static`, `#[async_trait]`, object-safe
+//!
+//! Every trait is `Send + Sync + 'static`. Every `async` trait is decorated
+//! with [`async_trait::async_trait`] so it stays object-safe: `Arc<dyn Model>`,
+//! `Arc<dyn Tool>`, `Vec<Arc<dyn EventSink>>`, and similar registry patterns
+//! must all compile (D-19).
+//!
+//! Rust 1.75+ stabilized `async fn` in trait bodies (RPITIT), BUT the resulting
+//! trait is not object-safe. Phase 3's `ProviderRegistry` and Phase 4's
+//! `ToolRegistry` need `dyn` dispatch, so `#[async_trait]` is mandatory despite
+//! the one-heap-allocation-per-call overhead. Hot-path usage (`AgentContext`)
+//! is generic (`M: Model`), which works identically — `#[async_trait]` does
+//! not change the surface shape.
+//!
+//! # Cancellation
+//!
+//! [`CancellationToken`] is re-exported from [`tokio_util::sync`] so consumer
+//! crates (every tier-1 adapter + `helios-engine`) do not need to depend on
+//! `tokio-util` directly — this keeps the adapter blast radius small.
+//!
+//! All trait methods that perform I/O accept a [`CancellationToken`] or are
+//! invoked under one threaded through [`ToolCtx`]; implementations MUST
+//! observe `cancelled()` cooperatively.
+
+use std::path::PathBuf;
+
+use async_trait::async_trait;
+use futures::stream::BoxStream;
+use serde::{Deserialize, Serialize};
+pub use tokio_util::sync::CancellationToken;
+
+use crate::error::HeliosResult;
+use crate::event::{AgentEvent, StreamEvent};
+use crate::hook::{HookEnvelope, HookEvent, HookOutcome, SubagentSpec};
+use crate::id::{HlcStamp, SessionId};
+use crate::memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode};
+use crate::model::{ModelRequest, ModelSpec, Pricing, TokenUsage};
+use crate::permission::Decision;
+use crate::plan::PlanStep;
+use crate::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolSchema};
+use crate::verify::{VerifyArtifacts, VerifyOutcome};
+
+// --- Model -----------------------------------------------------------------
+
+/// Model provider — streams completions for a [`ModelRequest`].
+///
+/// Object-safe so a `ProviderRegistry` can store `Arc<dyn Model>` keyed by
+/// name. Hot-path usage is generic (`M: Model`) inside `AgentContext` to avoid
+/// vtable dispatch.
+#[async_trait]
+pub trait Model: Send + Sync + 'static {
+    /// Begin streaming. The returned stream yields [`StreamEvent`]s until end-
+    /// of-message or error. Cancellation is caller-driven via `cancel`.
+    async fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> HeliosResult<BoxStream<'static, StreamEvent>>;
+
+    /// Context window in tokens (advisory, used by compaction heuristics).
+    fn context_window(&self) -> u32;
+
+    /// Pricing metadata for this model.
+    fn pricing(&self) -> Pricing;
+
+    /// Identifying [`ModelSpec`] (provider + model name + optional version).
+    fn spec(&self) -> &ModelSpec;
+}
+
+// --- Dispatcher ------------------------------------------------------------
+
+/// Tool dispatcher — resolves a [`ToolCall`] to a streaming event sequence.
+///
+/// Owns the tool registry; a single `Dispatcher` implementation typically
+/// holds `HashMap<String, Arc<dyn Tool>>` internally.
+#[async_trait]
+pub trait Dispatcher: Send + Sync + 'static {
+    /// Dispatch `call`; yields [`ToolEvent`]s until completion. Cancellation is
+    /// threaded through [`ToolCtx::cancel`].
+    async fn dispatch(
+        &self,
+        call: ToolCall,
+        ctx: ToolCtx,
+    ) -> HeliosResult<BoxStream<'static, ToolEvent>>;
+
+    /// Return schemas for all registered tools (used for system-prompt
+    /// composition via [`ModelRequest::tools`]).
+    fn schemas(&self) -> Vec<ToolSchema>;
+
+    /// Fast existence check; used by the pre-dispatch permission gate.
+    fn has_tool(&self, name: &str) -> bool;
+}
+
+// --- Policy ----------------------------------------------------------------
+
+/// Permission policy — the five-layer cascade
+/// (`deny > hook > allow > mode > ask`).
+///
+/// The cascade is async because some policies (future MCP-sourced policies,
+/// Phase 7) may consult a remote decision service.
+#[async_trait]
+pub trait Policy: Send + Sync + 'static {
+    /// Evaluate the cascade for `call` against the current session context
+    /// and the hook outcomes from the `PreToolUse` fire.
+    async fn evaluate(
+        &self,
+        call: &ToolCall,
+        session_snapshot: &SessionSnapshot,
+        hook_outcomes: &[HookOutcome],
+    ) -> HeliosResult<Decision>;
+}
+
+// --- HookEngine ------------------------------------------------------------
+
+/// Fires hooks for an event and aggregates their outcomes.
+///
+/// Implementations are responsible for spawning configured handlers, capturing
+/// stdout/stderr, and short-circuiting on terminal outcomes
+/// (see [`HookOutcome::is_terminal`]).
+#[async_trait]
+pub trait HookEngine: Send + Sync + 'static {
+    /// Fire `event` with `envelope`. Returns the ordered sequence of outcomes,
+    /// one per matched handler. The loop uses this vector verbatim for
+    /// [`Policy::evaluate`].
+    async fn fire(
+        &self,
+        event: HookEvent,
+        envelope: HookEnvelope,
+    ) -> HeliosResult<Vec<HookOutcome>>;
+}
+
+// --- MemoryPort ------------------------------------------------------------
+
+/// Memory port — agent state lives here. The default implementation wraps
+/// `lunaris::Lunaris` + `lunaris::recipes::HeliosScratchpad` inside
+/// `helios-memory` (Phase 2).
+///
+/// Memory-first invariant: [`MemoryPort::recall`] is the canonical retrieval
+/// surface consumed by the Plan and Act phases.
+#[async_trait]
+pub trait MemoryPort: Send + Sync + 'static {
+    /// Ingest an [`AgentEvent`] as an `Episode`. Returns a monotonic [`Lsn`]
+    /// the caller can store for later `as_of` reads.
+    async fn project(
+        &self,
+        session_id: SessionId,
+        event: &AgentEvent,
+    ) -> HeliosResult<Lsn>;
+
+    /// Build a token-budgeted context window via hybrid recall
+    /// (Vector + BM25 + RRF + optional cross-encoder rerank).
+    async fn build_context(
+        &self,
+        session_id: SessionId,
+        budget_tokens: u32,
+    ) -> HeliosResult<Vec<RetrievedEpisode>>;
+
+    /// Canonical retrieval surface: return matching [`Episode`]s for `query`.
+    /// Scores are NOT returned here — consumers that need scoring call
+    /// [`MemoryPort::build_context`] instead.
+    async fn recall(&self, query: RecallQuery) -> HeliosResult<Vec<Episode>>;
+
+    /// Trigger a consolidate / compact pass and return the resulting
+    /// [`CompactionReport`].
+    async fn compact(
+        &self,
+        session_id: SessionId,
+    ) -> HeliosResult<CompactionReport>;
+
+    /// Bi-temporal replay: return the episodes visible at `hlc` for
+    /// `session_id`.
+    async fn as_of(
+        &self,
+        session_id: SessionId,
+        hlc: HlcStamp,
+    ) -> HeliosResult<Vec<Episode>>;
+}
+
+// --- Verifier --------------------------------------------------------------
+
+/// Mandatory loop component: runs after every Act phase step.
+///
+/// The default implementation (`TestRunnerVerifier`, Phase 6) executes tests
+/// inside [`Sandbox::exec`] and produces a structured [`VerifyOutcome`] whose
+/// failures feed the Reflect phase.
+#[async_trait]
+pub trait Verifier: Send + Sync + 'static {
+    /// Verify the artifacts produced by a plan step.
+    async fn verify(
+        &self,
+        step: &PlanStep,
+        artifacts: &VerifyArtifacts,
+    ) -> HeliosResult<VerifyOutcome>;
+}
+
+// --- EventSink -------------------------------------------------------------
+
+/// Stream events to listeners (TUI, SDK, SSE client, NDJSON stdout).
+///
+/// Implementations must be cheap to clone-via-`Arc`; the engine fans out by
+/// storing `Vec<Arc<dyn EventSink>>`. A failing sink must not break the loop —
+/// implementations swallow transient errors internally.
+#[async_trait]
+pub trait EventSink: Send + Sync + 'static {
+    /// Emit an agent event. Errors are swallowed internally.
+    async fn emit(&self, ev: AgentEvent);
+
+    /// Prompt the user for a permission decision. `false` defaults to "deny"
+    /// in non-interactive sinks (`StreamJsonSink`, `BufferedJsonSink`).
+    async fn ask_user(&self, call: &ToolCall) -> bool;
+}
+
+// --- Spawner ---------------------------------------------------------------
+
+/// Subagent spawner. The default implementation is `InProcessSpawner`
+/// (Phase 5).
+///
+/// The spawner is responsible for depth-cap enforcement — child sessions whose
+/// depth would exceed the configured cap must fail fast with
+/// [`crate::error::DepthCap`].
+#[async_trait]
+pub trait Spawner: Send + Sync + 'static {
+    /// Spawn a child session. Returns a [`SubagentHandle`] describing the
+    /// child's final state.
+    async fn spawn(
+        &self,
+        parent: SessionId,
+        spec: SubagentSpec,
+        cancel: CancellationToken,
+    ) -> HeliosResult<SubagentHandle>;
+}
+
+/// Handle returned by [`Spawner::spawn`] — the child's post-finish summary.
+///
+/// Minimal surface; Phase 5 may extend with additional telemetry fields
+/// without breaking downstream consumers that match on it by field.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SubagentHandle {
+    /// Identifier of the child session.
+    pub session_id: SessionId,
+    /// Final token usage summary, or `None` if the child was cancelled before
+    /// any model call.
+    pub final_usage: Option<TokenUsage>,
+}
+
+// --- Sandbox ---------------------------------------------------------------
+
+/// Execution sandbox. `CubeSandbox` is the Day-0 KVM-microVM backend;
+/// `LocalPtySandbox` is the `macOS` / non-KVM-Linux fallback (Phase 6).
+///
+/// All `Bash`-style tool execution MUST flow through [`Sandbox::exec`] — there
+/// is no direct-exec escape hatch in production builds.
+#[async_trait]
+pub trait Sandbox: Send + Sync + 'static {
+    /// Execute `cmd` with `limits`. The returned stream yields
+    /// [`SandboxEvent`]s (line output + `Finished` terminator). Cancellation
+    /// is driven by caller-side token threaded through the executing Tool.
+    async fn exec(
+        &self,
+        cmd: SandboxCommand,
+        limits: SandboxLimits,
+    ) -> HeliosResult<BoxStream<'static, SandboxEvent>>;
+
+    /// Snapshot the sandbox's state. Backends that do not support snapshot
+    /// (e.g., `CubeSandbox` v1) return
+    /// [`crate::error::SandboxError`] with a `SnapshotUnsupported` message.
+    async fn snapshot(&self) -> HeliosResult<SnapshotHandle>;
+
+    /// Restore a previously captured snapshot.
+    async fn restore(&self, handle: &SnapshotHandle) -> HeliosResult<()>;
+}
+
+/// Sandbox-exec command. Plain-old-data so trait consumers can construct it
+/// without depending on any provider-specific type.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SandboxCommand {
+    /// Command to execute (resolved against the sandbox's `PATH`).
+    pub cmd: String,
+    /// Arguments passed verbatim — no shell interpolation.
+    pub args: Vec<String>,
+    /// Environment variables layered on top of the sandbox's defaults.
+    pub env: Vec<(String, String)>,
+    /// Working directory inside the sandbox. `None` == sandbox default cwd.
+    pub cwd: Option<PathBuf>,
+}
+
+/// Resource limits for [`Sandbox::exec`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SandboxLimits {
+    /// Wall-clock timeout in milliseconds. `0` == backend default.
+    pub wall_timeout_ms: u64,
+    /// Memory cap in megabytes. `0` == backend default.
+    pub memory_mb: u64,
+}
+
+impl Default for SandboxLimits {
+    /// Default: 60 s wall-timeout, 512 MiB memory. Conservative so a
+    /// misconfigured tool cannot hang the loop or exhaust the host.
+    fn default() -> Self {
+        Self {
+            wall_timeout_ms: 60_000,
+            memory_mb: 512,
+        }
+    }
+}
+
+/// Streaming event emitted by [`Sandbox::exec`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SandboxEvent {
+    /// Sandbox process started.
+    Started,
+    /// One line of `stdout` / `stderr` was produced.
+    Line {
+        /// Which stream produced the line (`stdout` or `stderr`).
+        stream: crate::tool::OutputStream,
+        /// Line text (newline stripped).
+        text: String,
+    },
+    /// Sandbox process terminated.
+    Finished {
+        /// Exit code as reported by the sandbox backend.
+        exit_code: i32,
+        /// Wall-clock runtime in milliseconds.
+        wall_ms: u64,
+    },
+}
+
+/// Opaque snapshot handle. Backends choose the encoding (UUID, path,
+/// provider-specific id); Helios only uses it as a round-trip token.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SnapshotHandle(pub String);
+
+// --- Tool ------------------------------------------------------------------
+
+/// A single tool. Name + schema + streaming execution. `ToolRegistry` stores
+/// `HashMap<String, Arc<dyn Tool>>` — the registry is the canonical
+/// heterogeneous-`dyn` site in Helios.
+#[async_trait]
+pub trait Tool: Send + Sync + 'static {
+    /// Tool name (must match the model's `tool_use.name`).
+    fn name(&self) -> &str;
+
+    /// JSON Schema (draft-07) describing the tool's input.
+    fn schema(&self) -> ToolSchema;
+
+    /// Execute the tool. Streaming so the TUI can render progress live.
+    async fn run(
+        &self,
+        input: serde_json::Value,
+        ctx: ToolCtx,
+    ) -> HeliosResult<BoxStream<'static, ToolEvent>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CancellationToken, SandboxCommand, SandboxEvent, SandboxLimits, SnapshotHandle,
+        SubagentHandle,
+    };
+    use crate::id::SessionId;
+    use crate::tool::OutputStream;
+
+    #[test]
+    fn cancellation_token_is_re_exported() {
+        // Just construct one — proves the re-export compiles without an
+        // explicit `tokio_util` dep in the test crate.
+        let tok = CancellationToken::new();
+        assert!(!tok.is_cancelled());
+    }
+
+    #[test]
+    fn sandbox_limits_default_is_conservative() {
+        let l = SandboxLimits::default();
+        assert_eq!(l.wall_timeout_ms, 60_000);
+        assert_eq!(l.memory_mb, 512);
+    }
+
+    #[test]
+    fn sandbox_command_roundtrip() {
+        let cmd = SandboxCommand {
+            cmd: "cargo".into(),
+            args: vec!["test".into(), "--workspace".into()],
+            env: vec![("RUST_LOG".into(), "info".into())],
+            cwd: Some("/workspace".into()),
+        };
+        let j = serde_json::to_string(&cmd).expect("serialize SandboxCommand");
+        let back: SandboxCommand = serde_json::from_str(&j).expect("deserialize SandboxCommand");
+        assert_eq!(cmd, back);
+    }
+
+    #[test]
+    fn sandbox_event_line_variant_tagged() {
+        let ev = SandboxEvent::Line {
+            stream: OutputStream::Stdout,
+            text: "hello".into(),
+        };
+        let j = serde_json::to_string(&ev).expect("serialize SandboxEvent");
+        assert!(j.contains("\"type\":\"line\""), "tag missing: {j}");
+        assert!(j.contains("\"stream\":\"stdout\""), "stream missing: {j}");
+        let back: SandboxEvent = serde_json::from_str(&j).expect("deserialize SandboxEvent");
+        assert_eq!(ev, back);
+    }
+
+    #[test]
+    fn sandbox_event_finished_carries_exit_and_wall() {
+        let ev = SandboxEvent::Finished {
+            exit_code: 0,
+            wall_ms: 1_234,
+        };
+        let j = serde_json::to_string(&ev).expect("serialize Finished");
+        assert!(j.contains("\"exit_code\":0"));
+        assert!(j.contains("\"wall_ms\":1234"));
+    }
+
+    #[test]
+    fn snapshot_handle_is_opaque_string() {
+        let h = SnapshotHandle("snap-abc123".into());
+        let j = serde_json::to_string(&h).expect("serialize SnapshotHandle");
+        let back: SnapshotHandle = serde_json::from_str(&j).expect("deserialize SnapshotHandle");
+        assert_eq!(h, back);
+    }
+
+    #[test]
+    fn subagent_handle_roundtrip_without_usage() {
+        let h = SubagentHandle {
+            session_id: SessionId::new(),
+            final_usage: None,
+        };
+        let j = serde_json::to_string(&h).expect("serialize SubagentHandle");
+        let back: SubagentHandle = serde_json::from_str(&j).expect("deserialize SubagentHandle");
+        assert_eq!(h, back);
+    }
+}
