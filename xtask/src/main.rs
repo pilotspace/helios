@@ -115,7 +115,7 @@ fn check_layers(workspace_root: &Path) -> Result<ExitCode> {
                     // FUZZ SAFETY: malformed manifest -> soft violation.
                     violations.push(format!("parse {}: {e}", manifest_path.display()));
                     continue;
-                }
+                },
             };
             let Some(pkg) = &manifest.package else {
                 // Virtual manifests (no [package]) are legitimate; skip.
@@ -184,17 +184,17 @@ fn main() -> ExitCode {
             Err(e) => {
                 eprintln!("xtask error: {e:#}");
                 ExitCode::from(2)
-            }
+            },
         },
         Some(other) => {
             eprintln!("xtask: unknown subcommand `{other}`");
             eprintln!("available: check-layers");
             ExitCode::from(2)
-        }
+        },
         None => {
             eprintln!("xtask: no subcommand given; try `cargo xtask check-layers`");
             ExitCode::from(2)
-        }
+        },
     }
 }
 
@@ -205,7 +205,12 @@ mod tests {
     #[test]
     fn tier_map_matches_locked_decision_d20() {
         assert_eq!(tier_for("helios-core"), Some(0));
-        for c in ["helios-memory", "helios-provider", "helios-tools", "helios-sandbox"] {
+        for c in [
+            "helios-memory",
+            "helios-provider",
+            "helios-tools",
+            "helios-sandbox",
+        ] {
             assert_eq!(tier_for(c), Some(1), "expected tier 1 for {c}");
         }
         assert_eq!(tier_for("helios-engine"), Some(2));

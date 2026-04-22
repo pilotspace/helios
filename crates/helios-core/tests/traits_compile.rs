@@ -80,8 +80,7 @@ fn tool_registry_pattern_compiles() {
     // Heterogeneous registry pattern: `HashMap<String, Arc<dyn Tool>>` is the
     // canonical `ToolRegistry` shape (Phase 4). If `Tool` lost object-safety,
     // this line would fail to compile.
-    let _m: std::collections::HashMap<String, Arc<dyn Tool>> =
-        std::collections::HashMap::new();
+    let _m: std::collections::HashMap<String, Arc<dyn Tool>> = std::collections::HashMap::new();
 
     // Also exercise the `Vec<Arc<dyn EventSink>>` fan-out pattern the engine
     // uses to broadcast AgentEvents.

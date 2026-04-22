@@ -167,11 +167,7 @@ pub trait HookEngine: Send + Sync + 'static {
 pub trait MemoryPort: Send + Sync + 'static {
     /// Ingest an [`AgentEvent`] as an `Episode`. Returns a monotonic [`Lsn`]
     /// the caller can store for later `as_of` reads.
-    async fn project(
-        &self,
-        session_id: SessionId,
-        event: &AgentEvent,
-    ) -> HeliosResult<Lsn>;
+    async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn>;
 
     /// Build a token-budgeted context window via hybrid recall
     /// (Vector + BM25 + RRF + optional cross-encoder rerank).
@@ -188,18 +184,11 @@ pub trait MemoryPort: Send + Sync + 'static {
 
     /// Trigger a consolidate / compact pass and return the resulting
     /// [`CompactionReport`].
-    async fn compact(
-        &self,
-        session_id: SessionId,
-    ) -> HeliosResult<CompactionReport>;
+    async fn compact(&self, session_id: SessionId) -> HeliosResult<CompactionReport>;
 
     /// Bi-temporal replay: return the episodes visible at `hlc` for
     /// `session_id`.
-    async fn as_of(
-        &self,
-        session_id: SessionId,
-        hlc: HlcStamp,
-    ) -> HeliosResult<Vec<Episode>>;
+    async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>>;
 }
 
 // --- Verifier --------------------------------------------------------------

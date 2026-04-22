@@ -71,7 +71,10 @@ fn write_clean_fixture(root: &Path) {
 
     for (name, extra_deps) in [
         ("helios-core", ""),
-        ("helios-memory", "helios-core = { path = \"../helios-core\" }\n"),
+        (
+            "helios-memory",
+            "helios-core = { path = \"../helios-core\" }\n",
+        ),
         (
             "helios-engine",
             "helios-core = { path = \"../helios-core\" }\n\

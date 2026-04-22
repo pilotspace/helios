@@ -39,7 +39,10 @@ fn missing_package_section_is_tolerated() {
         result.err()
     );
     let manifest = result.expect("parsed");
-    assert!(manifest.package.is_none(), "virtual manifest has no package");
+    assert!(
+        manifest.package.is_none(),
+        "virtual manifest has no package"
+    );
     assert!(
         manifest.workspace.is_some(),
         "virtual manifest must have workspace"
