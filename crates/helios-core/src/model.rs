@@ -12,15 +12,112 @@ use serde::{Deserialize, Serialize};
 
 use crate::tool::ToolSchema;
 
-/// Concrete provider + model name pair.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ModelSpec {
-    /// Backing provider enum.
-    pub provider: Provider,
-    /// Provider-specific model name, e.g. `"claude-opus-4-7"`.
-    pub name: String,
-    /// Optional pinned version / snapshot id.
-    pub version: Option<String>,
+/// Concrete provider + model name pair, OR a two-tier composition of those.
+///
+/// # Variants
+///
+/// - [`ModelSpec::Single`] — one provider-model pair. Pre-retrofit callers
+///   previously constructed this as a plain struct `ModelSpec { provider,
+///   name, version }`; post-Plan-03-00 they use `ModelSpec::Single { .. }`.
+/// - [`ModelSpec::TwoTier`] — planner + executor composition used by
+///   `TwoTierModel::spec()` (Plan 03-04). Boxed to keep the enum `Sized`.
+///
+/// # Wire format
+///
+/// Serialization emits an internally-tagged JSON object with a `kind` field
+/// (`"single"` or `"two_tier"`), per CONTEXT.md D-05. Deserialization accepts
+/// BOTH the new tagged shape AND the pre-retrofit flat `{provider, name,
+/// version}` object (routed to [`ModelSpec::Single`]), so scorecards /
+/// settings.json files written before Plan 03-00 continue to parse. See
+/// `test_model_spec_legacy_wire_deserializes_into_single`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ModelSpec {
+    /// Single provider-model pair.
+    Single {
+        /// Backing provider enum.
+        provider: Provider,
+        /// Provider-specific model name, e.g. `"claude-opus-4-7"`.
+        name: String,
+        /// Optional pinned version / snapshot id.
+        version: Option<String>,
+    },
+    /// Planner + executor composition (used by `TwoTierModel` in Plan 03-04).
+    TwoTier {
+        /// Planner tier — runs `Phase::Plan` + `Phase::Reflect`.
+        planner: Box<ModelSpec>,
+        /// Executor tier — runs `Phase::Act`.
+        executor: Box<ModelSpec>,
+    },
+}
+
+/// Deserialize helper for [`ModelSpec`] — accepts BOTH the tagged post-Plan-
+/// 03-00 shape (`{"kind":"single"|"two_tier", ...}`) AND the pre-retrofit
+/// flat legacy shape (`{"provider":..., "name":..., "version":...}`). Legacy
+/// objects are routed to [`ModelSpec::Single`]; tagged objects dispatch by
+/// the `kind` discriminator. Ordering of the untagged variants is
+/// load-bearing: `Tagged` must come first so new-shape input cannot
+/// accidentally fall through to `Legacy`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ModelSpecDe {
+    Tagged(ModelSpecTagged),
+    Legacy {
+        provider: Provider,
+        name: String,
+        #[serde(default)]
+        version: Option<String>,
+    },
+}
+
+/// Internally-tagged mirror of [`ModelSpec`] used only by [`ModelSpecDe`].
+/// Kept in lock-step with the public enum's variant set.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ModelSpecTagged {
+    Single {
+        provider: Provider,
+        name: String,
+        #[serde(default)]
+        version: Option<String>,
+    },
+    TwoTier {
+        planner: Box<ModelSpec>,
+        executor: Box<ModelSpec>,
+    },
+}
+
+impl From<ModelSpecDe> for ModelSpec {
+    fn from(de: ModelSpecDe) -> Self {
+        match de {
+            ModelSpecDe::Tagged(ModelSpecTagged::Single {
+                provider,
+                name,
+                version,
+            })
+            | ModelSpecDe::Legacy {
+                provider,
+                name,
+                version,
+            } => ModelSpec::Single {
+                provider,
+                name,
+                version,
+            },
+            ModelSpecDe::Tagged(ModelSpecTagged::TwoTier { planner, executor }) => {
+                ModelSpec::TwoTier { planner, executor }
+            },
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ModelSpec {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        ModelSpecDe::deserialize(deserializer).map(Into::into)
+    }
 }
 
 /// Model provider identity.
@@ -70,18 +167,127 @@ pub struct TokenUsage {
     pub cache_creation_tokens: u32,
 }
 
-/// Provider price card, USD per million tokens.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[allow(clippy::struct_field_names)] // `_per_million` suffix documents the unit; removing it muddies the shape.
-pub struct Pricing {
-    /// USD per million prompt tokens.
-    pub prompt_per_million: f64,
-    /// USD per million completion tokens.
-    pub completion_per_million: f64,
-    /// USD per million cache-write tokens (if provider exposes).
-    pub cache_write_per_million: Option<f64>,
-    /// USD per million cache-read tokens (if provider exposes).
-    pub cache_read_per_million: Option<f64>,
+/// Provider price card, USD per million tokens — OR a two-tier composition.
+///
+/// # Variants
+///
+/// - [`Pricing::Single`] — one rate card. Pre-retrofit callers previously
+///   constructed this as a plain struct `Pricing { prompt_per_million, .. }`;
+///   post-Plan-03-00 they use `Pricing::Single { .. }`.
+/// - [`Pricing::TwoTier`] — planner + executor rate cards consumed by
+///   `TwoTierModel::pricing()` (Plan 03-04) so Phase 7 cost tracking and
+///   Phase 9 TUI cost display can surface per-tier costs.
+///
+/// # `Copy` dropped
+///
+/// The pre-retrofit struct was `Copy`; [`Box<Pricing>`] in the [`TwoTier`]
+/// variant makes the enum non-`Copy`. Survey at Plan-03-00 authoring time
+/// showed zero callers in-tree depend on `Pricing: Copy` (only the by-value
+/// `Model::pricing(&self) -> Pricing` trait method).
+///
+/// # Wire format
+///
+/// Serialization emits an internally-tagged JSON object with a `kind` field
+/// (`"single"` or `"two_tier"`). Deserialization accepts BOTH the new tagged
+/// shape AND the pre-retrofit flat `{prompt_per_million, completion_per_
+/// million, cache_write_per_million, cache_read_per_million}` object (routed
+/// to [`Pricing::Single`]).
+///
+/// [`TwoTier`]: Pricing::TwoTier
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Pricing {
+    /// Single rate card.
+    #[allow(clippy::struct_field_names)] // `_per_million` suffix documents the unit.
+    Single {
+        /// USD per million prompt tokens.
+        prompt_per_million: f64,
+        /// USD per million completion tokens.
+        completion_per_million: f64,
+        /// USD per million cache-write tokens (if provider exposes).
+        cache_write_per_million: Option<f64>,
+        /// USD per million cache-read tokens (if provider exposes).
+        cache_read_per_million: Option<f64>,
+    },
+    /// Planner + executor rate cards (used by `TwoTierModel` in Plan 03-04).
+    TwoTier {
+        /// Planner tier rate card.
+        planner: Box<Pricing>,
+        /// Executor tier rate card.
+        executor: Box<Pricing>,
+    },
+}
+
+/// Deserialize helper for [`Pricing`] — see [`ModelSpecDe`] for the pattern.
+/// Accepts both the tagged post-retrofit shape and the pre-retrofit flat
+/// `{prompt_per_million, ...}` shape. Legacy flat objects route to
+/// [`Pricing::Single`]; tagged objects dispatch by `kind`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PricingDe {
+    Tagged(PricingTagged),
+    Legacy {
+        prompt_per_million: f64,
+        completion_per_million: f64,
+        #[serde(default)]
+        cache_write_per_million: Option<f64>,
+        #[serde(default)]
+        cache_read_per_million: Option<f64>,
+    },
+}
+
+/// Internally-tagged mirror of [`Pricing`] used only by [`PricingDe`].
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum PricingTagged {
+    Single {
+        prompt_per_million: f64,
+        completion_per_million: f64,
+        #[serde(default)]
+        cache_write_per_million: Option<f64>,
+        #[serde(default)]
+        cache_read_per_million: Option<f64>,
+    },
+    TwoTier {
+        planner: Box<Pricing>,
+        executor: Box<Pricing>,
+    },
+}
+
+impl From<PricingDe> for Pricing {
+    fn from(de: PricingDe) -> Self {
+        match de {
+            PricingDe::Tagged(PricingTagged::Single {
+                prompt_per_million,
+                completion_per_million,
+                cache_write_per_million,
+                cache_read_per_million,
+            })
+            | PricingDe::Legacy {
+                prompt_per_million,
+                completion_per_million,
+                cache_write_per_million,
+                cache_read_per_million,
+            } => Pricing::Single {
+                prompt_per_million,
+                completion_per_million,
+                cache_write_per_million,
+                cache_read_per_million,
+            },
+            PricingDe::Tagged(PricingTagged::TwoTier { planner, executor }) => {
+                Pricing::TwoTier { planner, executor }
+            },
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Pricing {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        PricingDe::deserialize(deserializer).map(Into::into)
+    }
 }
 
 /// Loop phase — carried inside [`ModelRequest`] so `TwoTierModel` can route
@@ -173,7 +379,9 @@ pub enum ContentBlock {
 
 #[cfg(test)]
 mod tests {
-    use super::{ContentBlock, Message, Phase, Role, StopReason, TokenUsage};
+    use super::{
+        ContentBlock, Message, ModelSpec, Phase, Pricing, Provider, Role, StopReason, TokenUsage,
+    };
 
     #[test]
     fn test_phase_enum_serde_lowercase() {
@@ -229,5 +437,156 @@ mod tests {
         assert_eq!(u.completion_tokens, 0);
         assert_eq!(u.cache_read_tokens, 0);
         assert_eq!(u.cache_creation_tokens, 0);
+    }
+
+    // --- Plan 03-00: ModelSpec + Pricing enum-promotion coverage ---
+
+    #[test]
+    fn test_model_spec_single_variant_roundtrip() {
+        let spec = ModelSpec::Single {
+            provider: Provider::Anthropic,
+            name: "claude-opus-4-7".into(),
+            version: None,
+        };
+        let j = serde_json::to_string(&spec).expect("serialize ModelSpec::Single");
+        // Tagged with `"kind":"single"` per D-05 locked discriminator.
+        assert!(
+            j.contains("\"kind\":\"single\""),
+            "missing kind discriminator: {j}"
+        );
+        let back: ModelSpec = serde_json::from_str(&j).expect("deserialize ModelSpec::Single");
+        assert_eq!(spec, back);
+    }
+
+    #[test]
+    fn test_model_spec_two_tier_variant_roundtrip() {
+        let spec = ModelSpec::TwoTier {
+            planner: Box::new(ModelSpec::Single {
+                provider: Provider::Anthropic,
+                name: "claude-opus-4-7".into(),
+                version: None,
+            }),
+            executor: Box::new(ModelSpec::Single {
+                provider: Provider::Anthropic,
+                name: "claude-haiku-4-5-20251001".into(),
+                version: None,
+            }),
+        };
+        let j = serde_json::to_string(&spec).expect("serialize ModelSpec::TwoTier");
+        assert!(
+            j.contains("\"kind\":\"two_tier\""),
+            "missing kind discriminator: {j}"
+        );
+        let back: ModelSpec = serde_json::from_str(&j).expect("deserialize ModelSpec::TwoTier");
+        assert_eq!(spec, back);
+    }
+
+    #[test]
+    fn test_model_spec_legacy_wire_deserializes_into_single() {
+        // Back-compat: pre-retrofit wire JSON (no `kind` field, flat shape)
+        // MUST still deserialize into `ModelSpec::Single { ... }`.
+        // Any external scorecard / settings.json snapshot written before
+        // Plan 03-00 carries this shape. Breaking it would silently invalidate
+        // Phase 7 evaluation scorecards + Phase 8 config files on upgrade.
+        let legacy = r#"{"provider":"anthropic","name":"claude-opus-4-7","version":null}"#;
+        let back: ModelSpec =
+            serde_json::from_str(legacy).expect("legacy wire JSON must deserialize");
+        match back {
+            ModelSpec::Single {
+                provider,
+                name,
+                version,
+            } => {
+                assert_eq!(provider, Provider::Anthropic);
+                assert_eq!(name, "claude-opus-4-7");
+                assert!(version.is_none(), "legacy null version → None");
+            },
+            other => panic!("expected Single, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_model_spec_legacy_wire_with_version_deserializes() {
+        // Same back-compat check but exercising the populated `version` field,
+        // so we don't overfit the deserializer to the null branch.
+        let legacy = r#"{"provider":"openai","name":"gpt-5","version":"2026-01-01-snapshot"}"#;
+        let back: ModelSpec =
+            serde_json::from_str(legacy).expect("legacy wire JSON with version must deserialize");
+        match back {
+            ModelSpec::Single {
+                provider,
+                name,
+                version,
+            } => {
+                assert_eq!(provider, Provider::OpenAI);
+                assert_eq!(name, "gpt-5");
+                assert_eq!(version.as_deref(), Some("2026-01-01-snapshot"));
+            },
+            other => panic!("expected Single, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_pricing_single_variant_roundtrip() {
+        let pricing = Pricing::Single {
+            prompt_per_million: 15.0,
+            completion_per_million: 75.0,
+            cache_write_per_million: Some(18.75),
+            cache_read_per_million: Some(1.5),
+        };
+        let j = serde_json::to_string(&pricing).expect("serialize Pricing::Single");
+        assert!(
+            j.contains("\"kind\":\"single\""),
+            "missing kind discriminator: {j}"
+        );
+        let back: Pricing = serde_json::from_str(&j).expect("deserialize Pricing::Single");
+        assert_eq!(pricing, back);
+    }
+
+    #[test]
+    fn test_pricing_two_tier_variant_roundtrip() {
+        let pricing = Pricing::TwoTier {
+            planner: Box::new(Pricing::Single {
+                prompt_per_million: 15.0,
+                completion_per_million: 75.0,
+                cache_write_per_million: Some(18.75),
+                cache_read_per_million: Some(1.5),
+            }),
+            executor: Box::new(Pricing::Single {
+                prompt_per_million: 1.0,
+                completion_per_million: 5.0,
+                cache_write_per_million: Some(1.25),
+                cache_read_per_million: Some(0.1),
+            }),
+        };
+        let j = serde_json::to_string(&pricing).expect("serialize Pricing::TwoTier");
+        assert!(
+            j.contains("\"kind\":\"two_tier\""),
+            "missing kind discriminator: {j}"
+        );
+        let back: Pricing = serde_json::from_str(&j).expect("deserialize Pricing::TwoTier");
+        assert_eq!(pricing, back);
+    }
+
+    #[test]
+    fn test_pricing_legacy_wire_deserializes_into_single() {
+        // Back-compat twin of the ModelSpec legacy test: flat pre-retrofit
+        // shape must still parse into `Pricing::Single`.
+        let legacy = r#"{"prompt_per_million":15.0,"completion_per_million":75.0,"cache_write_per_million":18.75,"cache_read_per_million":1.5}"#;
+        let back: Pricing = serde_json::from_str(legacy).expect("legacy Pricing must deserialize");
+        match back {
+            Pricing::Single {
+                prompt_per_million,
+                completion_per_million,
+                cache_write_per_million,
+                cache_read_per_million,
+            } => {
+                assert!((prompt_per_million - 15.0).abs() < f64::EPSILON);
+                assert!((completion_per_million - 75.0).abs() < f64::EPSILON);
+                assert_eq!(cache_write_per_million, Some(18.75));
+                assert_eq!(cache_read_per_million, Some(1.5));
+            },
+            other => panic!("expected Single, got {other:?}"),
+        }
     }
 }

@@ -6,7 +6,7 @@ use helios_core::session::{Session, state};
 use std::path::PathBuf;
 
 fn main() {
-    let spec = ModelSpec {
+    let spec = ModelSpec::Single {
         provider: Provider::Mock,
         name: "m".into(),
         version: None,

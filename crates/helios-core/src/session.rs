@@ -386,7 +386,7 @@ mod tests {
 
     /// Shared constructor for tests.
     fn mk_session() -> Session<Idle> {
-        let spec = ModelSpec {
+        let spec = ModelSpec::Single {
             provider: Provider::Mock,
             name: "test-model".into(),
             version: None,
