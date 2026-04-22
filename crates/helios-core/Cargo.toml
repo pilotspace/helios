@@ -7,6 +7,15 @@ rust-version.workspace = true
 license.workspace      = true
 authors.workspace      = true
 
+[features]
+default = []
+# Plan 03-00 — exposes `helios_core::testing` canonical `StreamEvent` turn
+# builders to downstream crates (notably `helios-provider::MockModel` in
+# Plan 03-01 and `helios-engine` tests in Phase 5). Do NOT enable in
+# production: the module fabricates deterministic fixtures that have no
+# place outside a test harness.
+testing = []
+
 [dependencies]
 async-trait = { workspace = true }
 chrono      = { workspace = true }

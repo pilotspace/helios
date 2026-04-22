@@ -43,6 +43,13 @@ pub mod tool;
 pub mod traits;
 pub mod verify;
 
+/// Test-only canonical `StreamEvent` turn builders. Gated behind the
+/// `testing` Cargo feature; see [`testing`] for the public API. Downstream
+/// crates opt in via `helios-core = { path = "...", features = ["testing"] }`
+/// (notably Plan 03-01's `helios-provider::MockModel`).
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
 pub use error::{HeliosError, HeliosResult};
 pub use id::{
     AgentId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId, TaskId, ToolCallId,
