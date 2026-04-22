@@ -38,6 +38,12 @@ pub use registry::ToolRegistry;
 // Errors live in helios-core per layering constraint N6 — re-export canonical
 // names so helios-tools consumers don't need to reach into helios-core.
 pub use helios_core::error::{PathEscapeReason, ToolError};
+// Tool builtins — Phase 5 engine wires these via ToolRegistry::with_defaults,
+// but direct re-export lets SDK / integration tests reach them by short path.
+pub use tools::{Bash, Edit, Grep, Read, Write};
+// Verifier surface — Phase 5 / 7 consumers construct TestRunnerVerifier at
+// session start from helios.toml's [verifier] section.
+pub use verifier::{TestRunnerVerifier, VerifyStrategy};
 
 #[cfg(test)]
 mod lib_tests {

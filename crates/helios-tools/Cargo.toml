@@ -30,9 +30,17 @@ tracing       = { workspace = true }
 which         = "8.0"
 
 [dev-dependencies]
-helios-core   = { path = "../helios-core", features = ["testing"] }
-proptest      = "1.5"
-tempfile      = "3.13"
-tokio         = { version = "1.48", features = ["fs", "process", "time", "sync", "macros", "rt", "rt-multi-thread"] }
-tokio-test    = "0.4"
-tracing-test  = { version = "0.2", features = ["no-env-filter"] }
+helios-core    = { path = "../helios-core", features = ["testing"] }
+# Dev-deps only — used by tests/integration_scratchpad.rs to drive the
+# memory-first tools against a live LunarisPort. Layering-compatible: the
+# library crate still depends only on helios-core traits; integration tests
+# reach into helios-memory / lunaris via dev-deps to exercise the trait-
+# object wiring against a real backend.
+helios-memory  = { path = "../helios-memory" }
+lunaris        = { workspace = true }
+async-trait    = { workspace = true }
+proptest       = "1.5"
+tempfile       = "3.13"
+tokio          = { version = "1.48", features = ["fs", "process", "time", "sync", "macros", "rt", "rt-multi-thread"] }
+tokio-test     = "0.4"
+tracing-test   = { version = "0.2", features = ["no-env-filter"] }
