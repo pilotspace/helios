@@ -35,6 +35,27 @@ pub struct RetrievedEpisode {
     pub rerank_applied: bool,
 }
 
+/// File-shaped hit returned by
+/// [`crate::traits::ScratchpadPort::grep`].
+///
+/// `score` is a 0..=1 confidence value (the `LunarisPort` adapter populates it
+/// from the cross-encoder rerank; the `InMemoryPort` adapter populates a
+/// degraded `1.0`). `line` is `Option<u32>` because the `InMemoryPort` adapter
+/// performs substring matching without line tracking — the `LunarisPort`
+/// adapter populates it from `lunaris::Hit`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScratchpadHit {
+    /// Scratchpad path (relative to session cwd).
+    pub path: String,
+    /// Match score in 0..=1.
+    pub score: f32,
+    /// Line number (1-based) when available; `None` in degraded adapters.
+    #[serde(default)]
+    pub line: Option<u32>,
+    /// Context excerpt around the match.
+    pub excerpt: String,
+}
+
 /// Retrieval query. Fed into `MemoryPort::recall` in Plan 04.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RecallQuery {
@@ -77,8 +98,51 @@ pub struct Lsn {
 
 #[cfg(test)]
 mod tests {
-    use super::{CompactionReport, Episode, Lsn, RecallQuery};
+    use super::{CompactionReport, Episode, Lsn, RecallQuery, ScratchpadHit};
     use crate::id::{EpisodeId, HlcStamp, SessionId};
+
+    #[test]
+    fn scratchpad_hit_serde_roundtrip_with_line_some() {
+        let hit = ScratchpadHit {
+            path: "src/main.rs".into(),
+            score: 0.87,
+            line: Some(42),
+            excerpt: "fn main() {".into(),
+        };
+        let j = serde_json::to_string(&hit).expect("serialize ScratchpadHit");
+        let back: ScratchpadHit = serde_json::from_str(&j).expect("deserialize ScratchpadHit");
+        assert_eq!(hit, back);
+    }
+
+    #[test]
+    fn scratchpad_hit_serde_roundtrip_with_line_none() {
+        let hit = ScratchpadHit {
+            path: "notes.md".into(),
+            score: 1.0,
+            line: None,
+            excerpt: "TODO".into(),
+        };
+        let j = serde_json::to_string(&hit).expect("serialize ScratchpadHit");
+        let back: ScratchpadHit = serde_json::from_str(&j).expect("deserialize ScratchpadHit");
+        assert_eq!(hit, back);
+    }
+
+    #[test]
+    fn scratchpad_hit_partial_eq() {
+        let a = ScratchpadHit {
+            path: "f".into(),
+            score: 0.5,
+            line: Some(1),
+            excerpt: "x".into(),
+        };
+        let b = a.clone();
+        assert_eq!(a, b);
+        let c = ScratchpadHit {
+            score: 0.6,
+            ..a.clone()
+        };
+        assert_ne!(a, c);
+    }
 
     #[test]
     fn test_episode_serde_metadata_default_empty() {

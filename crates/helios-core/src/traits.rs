@@ -59,7 +59,7 @@ use crate::error::HeliosResult;
 use crate::event::{AgentEvent, StreamEvent};
 use crate::hook::{HookEnvelope, HookEvent, HookOutcome, SubagentSpec};
 use crate::id::{HlcStamp, SessionId};
-use crate::memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode};
+use crate::memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode, ScratchpadHit};
 use crate::model::{ModelRequest, ModelSpec, Pricing, TokenUsage};
 use crate::permission::Decision;
 use crate::plan::PlanStep;
@@ -228,6 +228,67 @@ pub trait MemoryPort: Send + Sync + 'static {
     /// Bi-temporal replay: return the episodes visible at `hlc` for
     /// `session_id`.
     async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>>;
+
+    /// Return a session-scoped scratchpad handle. Cheap (`Arc` clone).
+    ///
+    /// Downstream Phase 4 tools receive this via `ToolCtx.scratchpad`
+    /// constructed by the Phase 5 engine. Per Phase 4 CONTEXT §D-01 this
+    /// getter is sync — construction on the default adapter (`LunarisPort`)
+    /// is an `Arc` clone plus `String` allocation; async pollution would buy
+    /// nothing.
+    ///
+    /// Plan 04-01 lands the impls on `LunarisPort` / `InMemoryPort` /
+    /// `MockMemoryPort`; until then this method is a breaking addition
+    /// at the trait surface and any existing `impl MemoryPort` in the
+    /// workspace will fail to compile (expected — addressed by 04-01).
+    fn scratchpad(&self, session_id: SessionId) -> std::sync::Arc<dyn ScratchpadPort>;
+}
+
+// --- ScratchpadPort --------------------------------------------------------
+
+/// File-addressable MVCC surface backed by `lunaris::recipes::HeliosScratchpad`.
+///
+/// Tools consume this via `ToolCtx.scratchpad: Option<Arc<dyn ScratchpadPort>>`
+/// — see Plan 04-00 + Phase 4 CONTEXT §D-01 / §D-02.
+///
+/// Memory-first invariant: `Read` / `Write` / `Edit` / `Grep` dispatch through
+/// this trait BEFORE any filesystem fallback. Session-scope auto-AND applies
+/// transitively (Phase 2 D-02).
+///
+/// Per-impl fidelity gap: the `LunarisPort` adapter populates
+/// `ScratchpadHit.line` from `lunaris::Hit`; the `InMemoryPort` adapter
+/// performs substring matching and leaves `line = None` with `score = 1.0`.
+#[async_trait]
+pub trait ScratchpadPort: Send + Sync + 'static {
+    /// Read the latest content of `path`. `Ok(None)` means the scratchpad has
+    /// no entry for this path — the caller may fall through to the filesystem.
+    async fn read(&self, path: &str) -> HeliosResult<Option<String>>;
+
+    /// Project `content` as the new authoritative contents of `path`.
+    /// Returns the commit [`Lsn`] for downstream replay / `as_of` reads.
+    async fn write(&self, path: &str, content: &str) -> HeliosResult<Lsn>;
+
+    /// Replace occurrence(s) of `old` with `new` in `path`'s latest content.
+    ///
+    /// When `replace_all = false`, replaces the first occurrence only; when
+    /// `replace_all = true`, replaces every occurrence. Returns
+    /// [`crate::error::ToolError::EditOldStringNotFound`] (wrapped in
+    /// [`crate::error::HeliosError::Tool`]) when `old` is absent. The port
+    /// emulates both branches atomically via read-modify-write when the
+    /// backend (e.g., `lunaris::HeliosScratchpad::edit` which ignores `_old`)
+    /// does not natively honor `replace_all` — single-LSN commit regardless
+    /// of branch (see Plan 04-00 CONTEXT Revisions R-01 for the primary-source
+    /// verification).
+    async fn edit(&self, path: &str, old: &str, new: &str, replace_all: bool) -> HeliosResult<Lsn>;
+
+    /// Hybrid (Vector + BM25 + RRF + rerank) search on `pattern`. Returns the
+    /// top-`k` matches. The `LunarisPort` adapter returns scored hits; the
+    /// `InMemoryPort` adapter returns degraded-score substring matches
+    /// (`score = 1.0`, `line = None`).
+    async fn grep(&self, pattern: &str, k: usize) -> HeliosResult<Vec<ScratchpadHit>>;
+
+    /// Enumerate scratchpad paths. `prefix = None` returns all distinct paths.
+    async fn ls(&self, prefix: Option<&str>) -> HeliosResult<Vec<String>>;
 }
 
 // --- Verifier --------------------------------------------------------------
@@ -398,6 +459,31 @@ pub trait Tool: Send + Sync + 'static {
     /// JSON Schema (draft-07) describing the tool's input.
     fn schema(&self) -> ToolSchema;
 
+    /// Tool can execute in parallel with other concurrency-safe tools.
+    ///
+    /// Phase 5 `dispatch_parallel` respects this flag. Default: `false`
+    /// (conservative — callers opt in).
+    ///
+    /// Based on claude-code `Tool.isConcurrencySafe`
+    /// (`claude-code/Tool.ts:402`), consumed by `StreamingToolExecutor`
+    /// (`claude-code/services/tools/StreamingToolExecutor.ts:104-133`). See
+    /// Phase 4 CONTEXT Revisions R-04.
+    fn is_concurrency_safe(&self, _input: &serde_json::Value) -> bool {
+        false
+    }
+
+    /// Tool does NOT mutate external state (filesystem, network, scratchpad).
+    ///
+    /// `PermissionMode::Plan` rejects non-read-only tools. Default: `false`
+    /// (conservative — callers opt in).
+    ///
+    /// Based on claude-code `Tool.isReadOnly` (`claude-code/Tool.ts:404`):
+    /// `Read` + `Grep` = `true`; `Write` / `Edit` / `Bash` = `false`. See
+    /// Phase 4 CONTEXT Revisions R-04.
+    fn is_read_only(&self, _input: &serde_json::Value) -> bool {
+        false
+    }
+
     /// Execute the tool. Streaming so the TUI can render progress live.
     async fn run(
         &self,
@@ -408,12 +494,19 @@ pub trait Tool: Send + Sync + 'static {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+    use futures::stream::{self, BoxStream};
+
     use super::{
-        CancellationToken, SandboxCommand, SandboxEvent, SandboxLimits, SnapshotHandle,
-        SubagentHandle,
+        CancellationToken, SandboxCommand, SandboxEvent, SandboxLimits, ScratchpadPort,
+        SnapshotHandle, SubagentHandle, Tool,
     };
+    use crate::error::HeliosResult;
     use crate::id::SessionId;
-    use crate::tool::OutputStream;
+    use crate::memory::{Lsn, ScratchpadHit};
+    use crate::tool::{OutputStream, ToolCtx, ToolEvent, ToolSchema};
 
     #[test]
     fn cancellation_token_is_re_exported() {
@@ -484,5 +577,194 @@ mod tests {
         let j = serde_json::to_string(&h).expect("serialize SubagentHandle");
         let back: SubagentHandle = serde_json::from_str(&j).expect("deserialize SubagentHandle");
         assert_eq!(h, back);
+    }
+
+    // --- ScratchpadPort trait-object dispatch test ----------------------
+
+    struct TestScratchpad;
+
+    #[async_trait]
+    impl ScratchpadPort for TestScratchpad {
+        async fn read(&self, _path: &str) -> HeliosResult<Option<String>> {
+            Ok(Some("content".into()))
+        }
+        async fn write(&self, _path: &str, _content: &str) -> HeliosResult<Lsn> {
+            Ok(Lsn {
+                wall_ms: 1,
+                counter: 0,
+            })
+        }
+        async fn edit(
+            &self,
+            _path: &str,
+            _old: &str,
+            _new: &str,
+            replace_all: bool,
+        ) -> HeliosResult<Lsn> {
+            // Exercise both branches of the test impl — Plan 04-00 Task 1
+            // behavior item asserts we cover replace_all=false and
+            // replace_all=true.
+            let counter = u32::from(replace_all);
+            Ok(Lsn {
+                wall_ms: 2,
+                counter,
+            })
+        }
+        async fn grep(&self, _pattern: &str, _k: usize) -> HeliosResult<Vec<ScratchpadHit>> {
+            Ok(vec![ScratchpadHit {
+                path: "p".into(),
+                score: 1.0,
+                line: None,
+                excerpt: "e".into(),
+            }])
+        }
+        async fn ls(&self, _prefix: Option<&str>) -> HeliosResult<Vec<String>> {
+            Ok(vec!["a".into(), "b".into()])
+        }
+    }
+
+    #[tokio::test]
+    async fn trait_object_dispatch_compiles() {
+        let p: Arc<dyn ScratchpadPort> = Arc::new(TestScratchpad);
+        // All five methods dispatch through the trait object.
+        assert_eq!(p.read("x").await.expect("read"), Some("content".into()));
+        let lsn = p.write("x", "y").await.expect("write");
+        assert_eq!(lsn.wall_ms, 1);
+        let lsn_first = p.edit("x", "o", "n", false).await.expect("edit first");
+        assert_eq!(lsn_first.counter, 0);
+        let lsn_all = p.edit("x", "o", "n", true).await.expect("edit all");
+        assert_eq!(lsn_all.counter, 1);
+        let hits = p.grep("q", 10).await.expect("grep");
+        assert_eq!(hits.len(), 1);
+        let ls = p.ls(None).await.expect("ls");
+        assert_eq!(ls, vec!["a".to_owned(), "b".to_owned()]);
+    }
+
+    // --- MemoryPort::scratchpad accessor test ---------------------------
+
+    struct TestMemoryPort;
+
+    #[async_trait]
+    impl super::MemoryPort for TestMemoryPort {
+        async fn project(
+            &self,
+            _session_id: SessionId,
+            _event: &crate::event::AgentEvent,
+        ) -> HeliosResult<Lsn> {
+            Ok(Lsn::default())
+        }
+        async fn build_context(
+            &self,
+            _session_id: SessionId,
+            _budget_tokens: u32,
+        ) -> HeliosResult<Vec<crate::memory::RetrievedEpisode>> {
+            Ok(vec![])
+        }
+        async fn recall(
+            &self,
+            _query: crate::memory::RecallQuery,
+        ) -> HeliosResult<Vec<crate::memory::Episode>> {
+            Ok(vec![])
+        }
+        async fn compact(
+            &self,
+            _session_id: SessionId,
+        ) -> HeliosResult<crate::memory::CompactionReport> {
+            Ok(crate::memory::CompactionReport::default())
+        }
+        async fn as_of(
+            &self,
+            _session_id: SessionId,
+            _hlc: crate::id::HlcStamp,
+        ) -> HeliosResult<Vec<crate::memory::Episode>> {
+            Ok(vec![])
+        }
+        fn scratchpad(&self, _session_id: SessionId) -> Arc<dyn ScratchpadPort> {
+            Arc::new(TestScratchpad) as Arc<dyn ScratchpadPort>
+        }
+    }
+
+    #[tokio::test]
+    async fn memory_port_scratchpad_accessor_returns_arc_dyn() {
+        use super::MemoryPort;
+        let mp = TestMemoryPort;
+        let sp: Arc<dyn ScratchpadPort> = mp.scratchpad(SessionId::new());
+        let v = sp.read("foo").await.expect("read via Arc<dyn>");
+        assert_eq!(v, Some("content".into()));
+    }
+
+    // --- R-04: Tool trait concurrency / readonly profile defaults ------
+
+    struct StubTool;
+
+    #[async_trait]
+    impl Tool for StubTool {
+        #[allow(clippy::unnecessary_literal_bound)]
+        fn name(&self) -> &str {
+            "stub"
+        }
+        fn schema(&self) -> ToolSchema {
+            ToolSchema {
+                name: "stub".into(),
+                description: "test".into(),
+                input_schema: serde_json::json!({}),
+            }
+        }
+        async fn run(
+            &self,
+            _input: serde_json::Value,
+            _ctx: ToolCtx,
+        ) -> HeliosResult<BoxStream<'static, ToolEvent>> {
+            Ok(Box::pin(stream::empty()))
+        }
+    }
+
+    struct OverrideTool;
+
+    #[async_trait]
+    impl Tool for OverrideTool {
+        #[allow(clippy::unnecessary_literal_bound)]
+        fn name(&self) -> &str {
+            "override"
+        }
+        fn schema(&self) -> ToolSchema {
+            ToolSchema {
+                name: "override".into(),
+                description: "test".into(),
+                input_schema: serde_json::json!({}),
+            }
+        }
+        fn is_concurrency_safe(&self, _input: &serde_json::Value) -> bool {
+            true
+        }
+        fn is_read_only(&self, _input: &serde_json::Value) -> bool {
+            true
+        }
+        async fn run(
+            &self,
+            _input: serde_json::Value,
+            _ctx: ToolCtx,
+        ) -> HeliosResult<BoxStream<'static, ToolEvent>> {
+            Ok(Box::pin(stream::empty()))
+        }
+    }
+
+    #[test]
+    fn test_tool_trait_default_is_concurrency_safe_false() {
+        let t = StubTool;
+        assert!(!t.is_concurrency_safe(&serde_json::Value::Null));
+    }
+
+    #[test]
+    fn test_tool_trait_default_is_read_only_false() {
+        let t = StubTool;
+        assert!(!t.is_read_only(&serde_json::Value::Null));
+    }
+
+    #[test]
+    fn test_tool_trait_overrides_concurrency_and_readonly() {
+        let t = OverrideTool;
+        assert!(t.is_concurrency_safe(&serde_json::Value::Null));
+        assert!(t.is_read_only(&serde_json::Value::Null));
     }
 }

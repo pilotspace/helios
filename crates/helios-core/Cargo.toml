@@ -29,4 +29,5 @@ uuid        = { workspace = true }
 
 [dev-dependencies]
 insta       = { workspace = true }
+tokio       = { workspace = true }
 trybuild    = { workspace = true }

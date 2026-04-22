@@ -55,12 +55,14 @@ pub use id::{
     AgentId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId, TaskId, ToolCallId,
     VerifyReportId,
 };
+pub use memory::ScratchpadHit;
 pub use model::{
     ContentBlock, Message, ModelRequest, ModelSpec, Phase, Pricing, Provider, Role, StopReason,
     TokenUsage,
 };
 pub use permission::{Decision, DenyReason, PermissionMode, Rule, RuleSet};
 pub use plan::{PlanStep, PlanStepStatus};
+pub use traits::ScratchpadPort;
 pub use verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
 /// Placeholder — preserved so `cargo build` never surfaces an empty-lib warning
