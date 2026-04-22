@@ -39,9 +39,12 @@ helios-memory = { path = "../helios-memory", features = ["dev-no-lunaris"] }
 trybuild      = { workspace = true }
 
 [features]
+default = ["wave5-green"]
 # Flips the integration tests + loop_overhead bench to their GREEN form.
 # Off in 05-06a (RED state: run() / helios_md() / verify_phase() don't
-# exist yet). 05-06b enables this by default once the implementations land.
+# exist yet). 05-06b enables this by default via the `default` feature set
+# above so `cargo test -p helios-engine` (no flags) runs the full GREEN
+# suite; `--no-default-features` recovers the RED-state subset.
 wave5-green = []
 
 [[bench]]

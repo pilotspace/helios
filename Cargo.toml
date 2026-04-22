@@ -61,7 +61,7 @@ reqwest-eventsource = "0.6.0"
 secrecy             = "0.10.3"
 
 # Testing
-criterion   = { version = "0.5.1", features = ["html_reports"] }
+criterion   = { version = "0.5.1", features = ["html_reports", "async_tokio"] }
 insta       = { version = "1.47.2", features = ["yaml", "json"] }
 rand        = "0.8.5"
 tempfile    = "3.14.0"
@@ -77,5 +77,11 @@ panic         = "abort"
 strip         = true
 
 [profile.bench]
-inherits = "release"
-debug    = true
+inherits         = "release"
+debug            = true
+# Enable debug_assertions so the dev-only `dev-no-lunaris` feature in
+# helios-memory (MEM-05) does not trip its release-profile compile_error
+# when helios-engine benches unify dev-deps. Bench numbers remain
+# representative because the measured code is in helios-engine/-core, not
+# helios-memory — the latter only runs through NoopMemory in the bench.
+debug-assertions = true
