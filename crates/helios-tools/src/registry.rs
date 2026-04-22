@@ -31,13 +31,28 @@ impl ToolRegistry {
         Self::default()
     }
 
-    /// Stubbed entry-point — real impl (registering `Read`/`Write`/`Edit`/`Grep`/
-    /// `Bash`) lands when Plans 04-03 and 04-04 ship the tool bodies. The
-    /// `_scratchpad_required` flag will be honored by Plan 04-05 when subagent
-    /// registries need to omit scratchpad-requiring tools.
+    /// Register the default builtin tool set.
+    ///
+    /// Plan 04-03 wires `Read`, `Write`, `Edit`. Plan 04-04 will add `Grep`
+    /// and `Bash`.
+    ///
+    /// When `scratchpad_required = true` (production / default parent agent
+    /// context), all memory-first tools register. When `false` (e.g., a
+    /// read-only subagent registry), only scratchpad-free tools register —
+    /// currently `Read` (which gracefully falls through to the filesystem
+    /// when `ctx.scratchpad = None`). Write + Edit require a populated
+    /// scratchpad and are therefore omitted in the read-only profile.
     #[must_use]
-    pub fn with_defaults(_scratchpad_required: bool) -> Self {
-        Self::default()
+    pub fn with_defaults(scratchpad_required: bool) -> Self {
+        let mut reg = Self::default();
+        reg.register_builtin("Read", Arc::new(crate::tools::Read));
+        if scratchpad_required {
+            reg.register_builtin("Write", Arc::new(crate::tools::Write));
+            reg.register_builtin("Edit", Arc::new(crate::tools::Edit));
+        }
+        // Plan 04-04 adds Grep + Bash (Grep scratchpad-optional, Bash
+        // sandbox-required).
+        reg
     }
 
     /// Register a builtin tool. Collision within tier logs WARN and
@@ -175,14 +190,30 @@ mod tests {
     }
 
     #[test]
-    fn test_registry_with_defaults_scaffold_is_empty_until_04_03() {
-        // Plan 04-02 ships empty `with_defaults` — Plans 04-03 / 04-04 fill it
-        // in. This test pins the current behavior so future changes land
-        // deliberately (removing it must go through a plan that knows the
-        // downstream expectations).
+    fn test_registry_with_defaults_registers_read_write_edit_when_scratchpad_required() {
+        // Plan 04-03 filled in the builtin registrations. The
+        // scratchpad-required=true profile registers Read + Write + Edit.
+        // Grep + Bash land in Plan 04-04.
         let reg = ToolRegistry::with_defaults(true);
-        assert!(reg.resolve("Read").is_none());
-        assert!(reg.resolve("Bash").is_none());
-        assert!(reg.all_schemas().is_empty());
+        assert!(reg.resolve("Read").is_some(), "Read must register");
+        assert!(reg.resolve("Write").is_some(), "Write must register");
+        assert!(reg.resolve("Edit").is_some(), "Edit must register");
+        // Plan 04-04 will flip these:
+        assert!(reg.resolve("Grep").is_none(), "Grep deferred to 04-04");
+        assert!(reg.resolve("Bash").is_none(), "Bash deferred to 04-04");
+    }
+
+    #[test]
+    fn test_registry_with_defaults_omits_mutators_in_read_only_profile() {
+        // Subagent / plan-mode profile: scratchpad_required = false. Read
+        // still registers (FS-fallback handles the absent-scratchpad case);
+        // Write + Edit omit because they require a populated scratchpad.
+        let reg = ToolRegistry::with_defaults(false);
+        assert!(reg.resolve("Read").is_some(), "Read still registers");
+        assert!(
+            reg.resolve("Write").is_none(),
+            "Write omitted in ro profile"
+        );
+        assert!(reg.resolve("Edit").is_none(), "Edit omitted in ro profile");
     }
 }
