@@ -206,6 +206,191 @@ impl EventSink for NullSinkLocal {
     }
 }
 
+// --- Mock model -----------------------------------------------------------
+
+/// Scripted `Model` for end-to-end engine tests (plan 05-06).
+///
+/// Accepts a closure that produces the sequence of [`StreamEvent`]s for each
+/// call to [`Model::stream`]. Each invocation yields the sequence produced by
+/// the closure (stateful — capturing an `Arc<Mutex<_>>` inside the closure
+/// lets a test script multi-turn scenarios).
+pub struct MockModel {
+    script: Arc<dyn Fn() -> Vec<StreamEvent> + Send + Sync + 'static>,
+}
+
+impl MockModel {
+    /// Construct from an arbitrary closure. Each `stream` call invokes it once.
+    #[must_use]
+    pub fn from_script<F>(f: F) -> Self
+    where
+        F: Fn() -> Vec<StreamEvent> + Send + Sync + 'static,
+    {
+        Self { script: Arc::new(f) }
+    }
+
+    /// Shortcut: a single `MessageStop` with no tool use — model immediately ends.
+    /// Used by `loop_overhead` bench (05-06b).
+    #[must_use]
+    pub fn end_turn_immediately() -> Self {
+        Self::from_script(|| {
+            vec![
+                StreamEvent::MessageDelta {
+                    stop_reason: Some(helios_core::model::StopReason::EndTurn),
+                    usage: None,
+                },
+                StreamEvent::MessageStop,
+            ]
+        })
+    }
+}
+
+#[async_trait]
+impl Model for MockModel {
+    async fn stream(
+        &self,
+        _req: ModelRequest,
+        _cancel: CancellationToken,
+    ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
+        let events = (self.script)();
+        Ok(stream::iter(events).boxed())
+    }
+    fn context_window(&self) -> u32 {
+        200_000
+    }
+    fn pricing(&self) -> Pricing {
+        Pricing::Single {
+            prompt_per_million: 0.0,
+            completion_per_million: 0.0,
+            cache_write_per_million: None,
+            cache_read_per_million: None,
+        }
+    }
+    fn spec(&self) -> &ModelSpec {
+        static SPEC: std::sync::OnceLock<ModelSpec> = std::sync::OnceLock::new();
+        SPEC.get_or_init(|| ModelSpec::Single {
+            provider: Provider::Mock,
+            name: "mock".into(),
+            version: None,
+        })
+    }
+}
+
+// --- Mock verifier --------------------------------------------------------
+
+/// Scripted `Verifier` — cycles through a pre-set sequence of `VerifyOutcome`s.
+///
+/// When the script is exhausted, subsequent calls reuse the last element
+/// (sticky). This matches the Reflect-phase branching needs of
+/// `test_verify_failure_triggers_reflect` (Fail then Pass on the next turn).
+pub struct MockVerifier {
+    outcomes: Arc<Mutex<std::collections::VecDeque<VerifyOutcome>>>,
+    default: VerifyOutcome,
+}
+
+impl MockVerifier {
+    /// Construct from an ordered list of outcomes.
+    #[must_use]
+    pub fn scripted(outcomes: Vec<VerifyOutcome>) -> Self {
+        let default = outcomes
+            .last()
+            .cloned()
+            .unwrap_or_else(|| VerifyOutcome::Pass(sample_pass_report()));
+        Self {
+            outcomes: Arc::new(Mutex::new(outcomes.into())),
+            default,
+        }
+    }
+
+    /// Always returns `Pass` — used by the bench harness.
+    #[must_use]
+    pub fn always_pass() -> Self {
+        Self::scripted(vec![VerifyOutcome::Pass(sample_pass_report())])
+    }
+}
+
+fn sample_pass_report() -> VerifyReport {
+    VerifyReport {
+        id: VerifyReportId::new(),
+        step_id: PlanNodeId::new(),
+        passed: true,
+        passed_count: 0,
+        failed_count: 0,
+        skipped_count: 0,
+        failure_excerpts: Vec::new(),
+        duration_ms: 0,
+        hlc: HlcStamp::from_parts(0, 0, 0),
+    }
+}
+
+#[async_trait]
+impl Verifier for MockVerifier {
+    async fn verify(
+        &self,
+        _step: &PlanStep,
+        _artifacts: &VerifyArtifacts,
+    ) -> HeliosResult<VerifyOutcome> {
+        let next = match self.outcomes.lock() {
+            Ok(mut q) => q.pop_front(),
+            Err(_) => None,
+        };
+        Ok(next.unwrap_or_else(|| self.default.clone()))
+    }
+}
+
+// --- Mock sandbox ---------------------------------------------------------
+
+/// Minimal `Sandbox` that accepts every command and emits an empty event
+/// stream. Distinct from [`NoopSandbox`] only in that it records every
+/// `exec` call in a log so tests can assert "sandbox was invoked".
+pub struct MockSandbox {
+    exec_log: Arc<Mutex<Vec<String>>>,
+}
+
+impl Default for MockSandbox {
+    fn default() -> Self {
+        Self {
+            exec_log: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+}
+
+impl MockSandbox {
+    /// Convenience constructor matching the bench harness naming.
+    #[must_use]
+    pub fn noop() -> Self {
+        Self::default()
+    }
+
+    /// Snapshot of the log of exec argv-head calls.
+    #[must_use]
+    pub fn exec_log(&self) -> Vec<String> {
+        self.exec_log
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl Sandbox for MockSandbox {
+    async fn exec(
+        &self,
+        cmd: SandboxCommand,
+        _limits: SandboxLimits,
+    ) -> HeliosResult<BoxStream<'static, SandboxEvent>> {
+        if let Ok(mut log) = self.exec_log.lock() {
+            log.push(cmd.cmd.clone());
+        }
+        Ok(Box::pin(stream::empty()))
+    }
+    async fn snapshot(&self) -> HeliosResult<SnapshotHandle> {
+        Ok(SnapshotHandle("mock".into()))
+    }
+    async fn restore(&self, _h: &SnapshotHandle) -> HeliosResult<()> {
+        Ok(())
+    }
+}
+
 // --- Noop sandbox ---------------------------------------------------------
 
 /// Sandbox that never actually runs anything — returns an empty event stream.
