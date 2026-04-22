@@ -11,4 +11,7 @@ anyhow = "1.0.102"
 cargo_toml = "0.22.3"
 glob = "0.3.3"
 toml = "1.1.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"
 # Real impl deps (cargo_toml, toml, anyhow) are added by Plan 04.
