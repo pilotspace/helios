@@ -28,8 +28,8 @@ use super::{ChaosRunReport, write_report};
 // rlimit is a Linux-only dev-dep (Cargo.toml uses
 // `[target.'cfg(target_os = "linux")'.dev-dependencies]`). Import is
 // cfg-gated so the macOS compile graph never pulls it.
-#[cfg(target_os = "linux")]
 #[allow(unused_imports)]
+#[cfg(target_os = "linux")]
 use rlimit::{Resource, setrlimit};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
