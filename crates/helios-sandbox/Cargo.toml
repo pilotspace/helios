@@ -22,7 +22,10 @@ e2b-cloud      = []
 dangerous-test-helpers = []
 
 [dependencies]
-# microsandbox dep lands in 06-01-01. Do NOT add it here.
+# microsandbox dep pinned 0.3 per CONTEXT D-04; upstream beta — every SDK
+# call site carries a `TODO(microsandbox-upstream-beta: 0.3)` marker.
+# Resolved 0.3.14 at add-time; lockfile pins the exact patch.
+microsandbox = "0.3"
 helios-core  = { path = "../helios-core" }
 async-trait  = { workspace = true }
 futures      = { workspace = true }
@@ -30,6 +33,7 @@ thiserror    = { workspace = true }
 serde        = { workspace = true, features = ["derive"] }
 serde_json   = { workspace = true }
 tokio        = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio-stream = { workspace = true }
 tokio-util   = { workspace = true }
 tracing      = { workspace = true }
 once_cell    = { workspace = true }
