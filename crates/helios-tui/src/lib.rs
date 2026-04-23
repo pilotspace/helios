@@ -13,11 +13,17 @@
 
 mod terminal;
 
+pub mod app;
 pub mod commands;
 pub mod event;
 pub mod keymap;
+pub mod modal;
 pub mod panes;
 pub mod render;
+
+/// Alias kept at the crate root as the single choke point for the
+/// `helios_core::ApprovalResponse` swap (plan 09-04).
+pub use modal::ApprovalResponse;
 
 pub use terminal::{TerminalGuard, init_terminal, install_panic_hook, restore_terminal};
 
