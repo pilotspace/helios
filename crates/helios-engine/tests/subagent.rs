@@ -30,8 +30,9 @@ use helios_core::permission::Decision;
 use helios_core::plan::PlanStep;
 use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolSchema};
 use helios_core::traits::{
-    CancellationToken, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox,
-    SandboxCommand, SandboxEvent, SandboxLimits, SnapshotHandle, Spawner, Verifier,
+    ApprovalPrompt, ApprovalResponse, CancellationToken, Dispatcher, EventSink, HookEngine,
+    MemoryPort, Model, Policy, Sandbox, SandboxCommand, SandboxEvent, SandboxLimits,
+    SnapshotHandle, Spawner, Verifier,
 };
 use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
@@ -275,7 +276,10 @@ async fn test_null_sink() {
         name: "Read".into(),
         input: serde_json::json!({}),
     };
-    assert!(!sink.ask_user(&call).await);
+    assert_eq!(
+        sink.ask_user(ApprovalPrompt::ToolUse { call: &call }).await,
+        ApprovalResponse::Deny
+    );
     let _copy = sink;
 }
 

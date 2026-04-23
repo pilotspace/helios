@@ -7,8 +7,7 @@ use std::sync::Arc;
 use helios_core::event::{AgentEvent, AssistantMessage};
 use helios_core::id::{MessageId, SessionId};
 use helios_core::model::{ModelSpec, Provider, StopReason, TokenUsage};
-use helios_core::tool::ToolCall;
-use helios_core::traits::EventSink;
+use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 use helios_eval::{CostTracker, CostTrackerSink};
 
 fn anth_opus() -> ModelSpec {
@@ -104,8 +103,8 @@ impl EventSink for RecordingSink {
     async fn emit(&self, ev: AgentEvent) {
         self.events.lock().push(ev);
     }
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

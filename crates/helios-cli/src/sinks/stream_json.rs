@@ -11,8 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use helios_core::event::AgentEvent;
 use helios_core::id::SessionId;
-use helios_core::tool::ToolCall;
-use helios_core::traits::EventSink;
+use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 use tokio::io::{AsyncWrite, AsyncWriteExt, stdout};
 use tokio::sync::Mutex;
 
@@ -71,9 +70,9 @@ impl EventSink for StreamJsonSink {
         }
     }
 
-    /// Non-interactive NDJSON sink — deny every permission prompt.
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    /// Non-interactive NDJSON sink — deny every approval prompt.
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

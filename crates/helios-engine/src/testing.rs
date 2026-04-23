@@ -31,8 +31,9 @@ use helios_core::permission::Decision;
 use helios_core::plan::PlanStep;
 use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::{
-    CancellationToken, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox,
-    SandboxCommand, SandboxEvent, SandboxLimits, ScratchpadPort, SnapshotHandle, Verifier,
+    ApprovalPrompt, ApprovalResponse, CancellationToken, Dispatcher, EventSink, HookEngine,
+    MemoryPort, Model, Policy, Sandbox, SandboxCommand, SandboxEvent, SandboxLimits,
+    ScratchpadPort, SnapshotHandle, Verifier,
 };
 use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
@@ -193,8 +194,8 @@ pub struct NullSinkLocal;
 #[async_trait]
 impl EventSink for NullSinkLocal {
     async fn emit(&self, _ev: AgentEvent) {}
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

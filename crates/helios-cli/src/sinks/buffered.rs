@@ -8,8 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use helios_core::error::{HeliosError, HeliosResult, ModelError};
 use helios_core::event::AgentEvent;
-use helios_core::tool::ToolCall;
-use helios_core::traits::EventSink;
+use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::Mutex;
 
@@ -79,8 +78,8 @@ impl EventSink for BufferedJsonSink {
         self.events.lock().await.push(ev);
     }
 
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

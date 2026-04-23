@@ -586,7 +586,7 @@ mod tests {
         event::AgentEvent,
         id::{PlanNodeId, SessionId},
         memory::RecallQuery,
-        tool::ToolCall,
+        traits::{ApprovalPrompt, ApprovalResponse},
     };
     use lunaris::storage::keyword::{KeywordHit, KeywordPort};
     use lunaris::storage::types::{
@@ -854,8 +854,8 @@ mod tests {
         async fn emit(&self, ev: AgentEvent) {
             self.events.lock().await.push(ev);
         }
-        async fn ask_user(&self, _call: &ToolCall) -> bool {
-            false
+        async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+            ApprovalResponse::Deny
         }
     }
 

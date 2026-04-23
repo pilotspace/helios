@@ -15,8 +15,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::future::join_all;
 use helios_core::event::AgentEvent;
-use helios_core::tool::ToolCall;
-use helios_core::traits::EventSink;
+use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 
 /// Fan-out sink — dispatches every `emit` / `ask_user` to a vector of
 /// child sinks concurrently.
@@ -69,10 +68,10 @@ impl EventSink for FanOutSink {
         join_all(futs).await;
     }
 
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
         // Deny-by-default. Interactive prompts are handled by a dedicated
         // sink outside the fan-out in the interactive runner.
-        false
+        ApprovalResponse::Deny
     }
 }
 
@@ -81,8 +80,7 @@ mod tests {
     use super::FanOutSink;
     use async_trait::async_trait;
     use helios_core::event::AgentEvent;
-    use helios_core::tool::ToolCall;
-    use helios_core::traits::EventSink;
+    use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -95,8 +93,8 @@ mod tests {
         async fn emit(&self, _ev: AgentEvent) {
             self.count.fetch_add(1, Ordering::SeqCst);
         }
-        async fn ask_user(&self, _call: &ToolCall) -> bool {
-            false
+        async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+            ApprovalResponse::Deny
         }
     }
 

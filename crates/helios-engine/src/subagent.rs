@@ -46,10 +46,9 @@ use helios_core::error::{DepthCap, HeliosError, HeliosResult};
 use helios_core::event::AgentEvent;
 use helios_core::hook::SubagentSpec;
 use helios_core::id::SessionId;
-use helios_core::tool::ToolCall;
 use helios_core::traits::{
-    Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox, Spawner,
-    SubagentHandle, Verifier,
+    ApprovalPrompt, ApprovalResponse, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy,
+    Sandbox, Spawner, SubagentHandle, Verifier,
 };
 
 use crate::context::AgentContext;
@@ -74,8 +73,9 @@ use crate::dispatch::FilteredDispatcher;
 /// Every method on the [`EventSink`] trait is implemented as a no-op. The
 /// trait currently exposes exactly two methods (see
 /// `helios_core::traits::EventSink`): `emit` returns `()`, `ask_user`
-/// returns `false`. If the trait grows a new method, this impl must grow
-/// with it — the compiler will flag `not all trait items implemented`.
+/// returns [`ApprovalResponse::Deny`]. If the trait grows a new method,
+/// this impl must grow with it — the compiler will flag `not all trait
+/// items implemented`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NullSink;
 
@@ -85,10 +85,10 @@ impl EventSink for NullSink {
         // D-20 — drop on the floor.
     }
 
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
         // Non-interactive sink defaults to deny (matches
         // `StreamJsonSink` / `BufferedJsonSink` convention, D-20).
-        false
+        ApprovalResponse::Deny
     }
 }
 
@@ -266,7 +266,7 @@ mod tests {
     use super::NullSink;
     use helios_core::event::AgentEvent;
     use helios_core::model::TokenUsage;
-    use helios_core::traits::EventSink;
+    use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 
     #[tokio::test]
     async fn null_sink_emit_is_unit() {
@@ -287,6 +287,9 @@ mod tests {
             name: "Read".into(),
             input: serde_json::json!({}),
         };
-        assert!(!sink.ask_user(&call).await);
+        assert_eq!(
+            sink.ask_user(ApprovalPrompt::ToolUse { call: &call }).await,
+            ApprovalResponse::Deny
+        );
     }
 }

@@ -24,8 +24,11 @@ use futures::StreamExt;
 use helios_core::event::AgentEvent;
 use helios_core::id::SessionId;
 use helios_core::permission::PermissionMode;
-use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent};
-use helios_core::traits::{CancellationToken, EventSink, MemoryPort, ScratchpadPort, Tool};
+use helios_core::tool::{SessionSnapshot, ToolCtx, ToolEvent};
+use helios_core::traits::{
+    ApprovalPrompt, ApprovalResponse, CancellationToken, EventSink, MemoryPort, ScratchpadPort,
+    Tool,
+};
 use helios_memory::{ConsolidatorConfig, LunarisPort, LunarisPortConfig};
 use helios_tools::tools::{Edit, Grep, Read, Write};
 use serde_json::json;
@@ -52,8 +55,8 @@ struct NullSink;
 #[async_trait]
 impl EventSink for NullSink {
     async fn emit(&self, _ev: AgentEvent) {}
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

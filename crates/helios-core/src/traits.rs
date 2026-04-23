@@ -323,6 +323,40 @@ pub trait Verifier: Send + Sync + 'static {
 
 // --- EventSink -------------------------------------------------------------
 
+/// Structured approval request (Phase 9 D-37).
+///
+/// The alpha loop only emits [`ApprovalPrompt::ToolUse`] — it surfaces the
+/// incoming [`ToolCall`] by reference so the sink can render name + input
+/// without cloning. The [`ApprovalPrompt::Question`] variant is reserved for
+/// v0.2.0 AI-driven structured questions; the alpha never constructs it.
+#[derive(Debug)]
+pub enum ApprovalPrompt<'a> {
+    /// Tool-use approval prompt — the policy cascade asked for user consent.
+    ToolUse {
+        /// The tool call awaiting approval. Sinks render `call.name` +
+        /// `call.input` to produce a human-readable summary.
+        call: &'a ToolCall,
+    },
+    /// AI-driven structured question (v0.2.0; alpha never emits this).
+    Question {
+        /// The question text rendered to the user.
+        prompt: &'a str,
+        /// Multiple-choice options; `Selected(i)` indexes into this slice.
+        options: &'a [&'a str],
+    },
+}
+
+/// User response to an [`ApprovalPrompt`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalResponse {
+    /// User approved the tool-use or accepted the question.
+    Approve,
+    /// User denied / cancelled. Non-interactive sinks default to this.
+    Deny,
+    /// User picked option `n` (v0.2.0; alpha never returns this).
+    Selected(usize),
+}
+
 /// Stream events to listeners (TUI, SDK, SSE client, NDJSON stdout).
 ///
 /// Implementations must be cheap to clone-via-`Arc`; the engine fans out by
@@ -333,9 +367,10 @@ pub trait EventSink: Send + Sync + 'static {
     /// Emit an agent event. Errors are swallowed internally.
     async fn emit(&self, ev: AgentEvent);
 
-    /// Prompt the user for a permission decision. `false` defaults to "deny"
-    /// in non-interactive sinks (`StreamJsonSink`, `BufferedJsonSink`).
-    async fn ask_user(&self, call: &ToolCall) -> bool;
+    /// Prompt the user for an approval decision (D-37). Non-interactive sinks
+    /// (`StreamJsonSink`, `BufferedJsonSink`, …) return
+    /// [`ApprovalResponse::Deny`] as a safe default.
+    async fn ask_user(&self, prompt: ApprovalPrompt<'_>) -> ApprovalResponse;
 }
 
 // --- Spawner ---------------------------------------------------------------

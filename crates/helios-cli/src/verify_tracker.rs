@@ -12,8 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use helios_core::event::AgentEvent;
-use helios_core::tool::ToolCall;
-use helios_core::traits::EventSink;
+use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 
 use crate::exit::VerifyTrackerSnapshot;
 
@@ -61,10 +60,10 @@ impl EventSink for VerifyTrackerSink {
         }
     }
 
-    /// Non-interactive sink: deny every permission prompt. Matches the
+    /// Non-interactive sink: deny every approval prompt. Matches the
     /// `StreamJsonSink` / `BufferedJsonSink` posture per `EventSink` docs.
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

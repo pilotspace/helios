@@ -30,8 +30,7 @@ use tokio_util::sync::CancellationToken;
 use helios_core::error::HeliosError;
 use helios_core::event::{AgentEvent, StreamEvent};
 use helios_core::id::{MessageId, ToolCallId};
-use helios_core::tool::ToolCall;
-use helios_core::traits::EventSink;
+use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 use helios_engine::stream::consume_stream_with_watchdog;
 
 use super::{ChaosRunReport, write_report};
@@ -47,8 +46,8 @@ struct NullSink;
 #[async_trait]
 impl EventSink for NullSink {
     async fn emit(&self, _ev: AgentEvent) {}
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

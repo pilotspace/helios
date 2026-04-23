@@ -282,6 +282,93 @@ async fn test_serial_fallback_on_nonconcurrent() {
     );
 }
 
+// --- Decision::Ask → ask_user routing (plan 09-04 Task 1) -----------------
+
+/// Policy that always returns [`Decision::Ask`] — exercises the ask_user wire.
+struct AlwaysAskPolicy;
+#[async_trait]
+impl helios_core::traits::Policy for AlwaysAskPolicy {
+    async fn evaluate(
+        &self,
+        _call: &ToolCall,
+        _snapshot: &helios_core::tool::SessionSnapshot,
+        _pre_outcomes: &[HookOutcome],
+    ) -> HeliosResult<helios_core::permission::Decision> {
+        Ok(helios_core::permission::Decision::Ask)
+    }
+}
+
+/// Scripted sink — `ask_user` returns a configured [`ApprovalResponse`].
+struct ScriptedSink {
+    response: helios_core::traits::ApprovalResponse,
+}
+#[async_trait]
+impl helios_core::traits::EventSink for ScriptedSink {
+    async fn emit(&self, _ev: helios_core::event::AgentEvent) {}
+    async fn ask_user(
+        &self,
+        _prompt: helios_core::traits::ApprovalPrompt<'_>,
+    ) -> helios_core::traits::ApprovalResponse {
+        self.response
+    }
+}
+
+type AskCtx = helios_engine::AgentContext<
+    NoopModel,
+    MockDispatcher,
+    AlwaysAskPolicy,
+    NoopHookEngine,
+    NoopMemory,
+    NoopVerifier,
+    ScriptedSink,
+    NoopSandbox,
+>;
+
+fn build_ask_ctx(disp: MockDispatcher, response: helios_core::traits::ApprovalResponse) -> AskCtx {
+    helios_engine::AgentContext::new(
+        Arc::new(NoopModel),
+        Arc::new(disp),
+        Arc::new(AlwaysAskPolicy),
+        Arc::new(NoopHookEngine),
+        Arc::new(NoopMemory),
+        Arc::new(NoopVerifier),
+        Arc::new(ScriptedSink { response }),
+        Arc::new(NoopSandbox),
+        CancellationToken::new(),
+    )
+}
+
+#[tokio::test]
+async fn decision_ask_approved_runs_tool() {
+    use helios_core::traits::ApprovalResponse;
+    let disp = MockDispatcher::new(MockDispatcherConfig::default().with_concurrency_safe(true));
+    let ctx = build_ask_ctx(disp, ApprovalResponse::Approve);
+    let calls = vec![make_call("tool_a")];
+    let results = dispatch_parallel(calls, &ctx).await.expect("dispatch");
+    assert_eq!(results.len(), 1);
+    assert!(
+        !results[0].is_error,
+        "Approve should let the tool run to Finished, got is_error=true: {:?}",
+        results[0]
+    );
+}
+
+#[tokio::test]
+async fn decision_ask_denied_returns_policy_denied() {
+    use helios_core::traits::ApprovalResponse;
+    let disp = MockDispatcher::new(MockDispatcherConfig::default().with_concurrency_safe(true));
+    let ctx = build_ask_ctx(disp, ApprovalResponse::Deny);
+    let calls = vec![make_call("tool_b")];
+    // dispatch_parallel wraps per-call errors into tool_result_from_error
+    let results = dispatch_parallel(calls, &ctx).await.expect("dispatch");
+    assert_eq!(results.len(), 1);
+    assert!(
+        results[0].is_error,
+        "Deny should surface as is_error=true ToolResult, got: {:?}",
+        results[0]
+    );
+}
+
 // --- Shape checks (compile-only helpers) ----------------------------------
 
 // Verify ToolEvent and core ToolEvent are the same re-export.

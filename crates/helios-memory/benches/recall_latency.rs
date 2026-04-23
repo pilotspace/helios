@@ -45,8 +45,7 @@ use helios_core::{
     event::AgentEvent,
     id::{PlanNodeId, SessionId},
     memory::RecallQuery,
-    tool::ToolCall,
-    traits::{EventSink, MemoryPort},
+    traits::{ApprovalPrompt, ApprovalResponse, EventSink, MemoryPort},
 };
 use helios_memory::{ConsolidatorConfig, LunarisPort, LunarisPortConfig};
 use rand::{Rng, SeedableRng};
@@ -69,8 +68,8 @@ struct NullSink;
 #[async_trait]
 impl EventSink for NullSink {
     async fn emit(&self, _ev: AgentEvent) {}
-    async fn ask_user(&self, _call: &ToolCall) -> bool {
-        false
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
     }
 }
 

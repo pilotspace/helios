@@ -30,8 +30,7 @@ use async_trait::async_trait;
 use helios_core::event::AgentEvent;
 use helios_core::id::SessionId;
 use helios_core::model::{ModelSpec, Pricing, TokenUsage};
-use helios_core::tool::ToolCall;
-use helios_core::traits::EventSink;
+use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
 use helios_provider::pricing::{PricingOverride, free_override, lookup};
 use parking_lot::Mutex;
 
@@ -295,8 +294,8 @@ impl<Inner: EventSink> EventSink for CostTrackerSink<Inner> {
         self.inner.emit(ev).await;
     }
 
-    async fn ask_user(&self, call: &ToolCall) -> bool {
-        self.inner.ask_user(call).await
+    async fn ask_user(&self, prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        self.inner.ask_user(prompt).await
     }
 }
 
