@@ -1,0 +1,2 @@
+{"id":"gaia_l1_01","input":{"question":"What is 17 * 23?","files":[]},"expected":{"final_answer":"391"},"metadata":{"suite":"gaia-l1","source_revision":"fixture-v1","repo_cutoff_date":null}}
+{"id":"gaia_l1_02","input":{"question":"Sum the numbers in attached.txt","files":["attached.txt"]},"expected":{"final_answer":"42"},"metadata":{"suite":"gaia-l1","source_revision":"fixture-v1","repo_cutoff_date":null}}
