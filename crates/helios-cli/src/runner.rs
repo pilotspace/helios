@@ -70,6 +70,10 @@ pub struct CliFlags {
     pub permission_mode: Option<Mode>,
     /// Working directory override (falls back to `current_dir()`).
     pub cwd: Option<PathBuf>,
+    /// RNG seed (Wave 3 — plumbed into `EvalRunner::new`). `None` →
+    /// `EvalRunner` falls back to wall-clock-ms at construction time (see
+    /// `Reproducibility::capture`).
+    pub seed: Option<u64>,
 }
 
 /// Build-time finished session + verify tracker returned from
@@ -200,6 +204,71 @@ impl CliRunnerBuilder {
             session: finished,
             verify_tracker,
         })
+    }
+
+    /// Wave-3 shared entrypoint for `helios eval` / `helios replay` /
+    /// `helios-eval-bin`.
+    ///
+    /// Mirrors [`CliRunnerBuilder::build_and_run_prompt`]'s precheck surface
+    /// (OpenRouter gate, Anthropic-key precheck, mock-path wiring) and
+    /// assembles a [`helios_eval::runner::MockEvalRunner`] together with the
+    /// [`VerifyTrackerSink`] observer. Wave 3 ships the mock stack only —
+    /// live-Anthropic / Lunaris-backed assembly lands in Phase 9 (see
+    /// `08-02-SUMMARY.md §Drifts D-build-eval-mock-only`).
+    ///
+    /// # Errors
+    ///
+    /// - `HeliosError::Model("OpenRouter live wiring is Phase 9 — …")` when
+    ///   any of `--model` / `--planner` / `--executor` is an
+    ///   `openrouter:*` spec.
+    /// - `HeliosError::Model("set ANTHROPIC_API_KEY to use the Anthropic provider")`
+    ///   when the resolved provider is Anthropic and the env var is unset.
+    /// - `HeliosError::Model("anthropic live wiring not available in Wave 3 — …")`
+    ///   when a valid Anthropic key is present but the live stack is not yet
+    ///   assembled (parity with the `-p` path).
+    pub async fn build_eval_context(
+        flags: CliFlags,
+    ) -> HeliosResult<(helios_eval::runner::MockEvalRunner, Arc<VerifyTrackerSink>)> {
+        // OpenRouter precheck (R-3) — before any other resolution.
+        for candidate in [&flags.model, &flags.planner, &flags.executor] {
+            if candidate
+                .as_deref()
+                .map(|s| s.starts_with("openrouter:"))
+                .unwrap_or(false)
+            {
+                return Err(HeliosError::Model(ModelError(
+                    "OpenRouter live wiring is Phase 9 — see REQUIREMENTS.md".into(),
+                )));
+            }
+        }
+
+        let (model_spec, is_mock) = resolve_model_spec(&flags)?;
+        if !is_mock {
+            require_anthropic_key()?;
+            return Err(HeliosError::Model(ModelError(
+                "anthropic live wiring not available in Wave 3 — pass `--model \
+                 mock:canned` for eval smoke, or wait for Phase 9"
+                    .into(),
+            )));
+        }
+
+        let cwd = match flags.cwd.clone() {
+            Some(c) => c,
+            None => std::env::current_dir().map_err(HeliosError::from)?,
+        };
+
+        // Per-run workspace_root lives under the effective cwd so per-task
+        // subdirs don't escape the user's intended tree.
+        let workspace_root = cwd.join(format!(".helios-eval-run-{}", std::process::id()));
+        std::fs::create_dir_all(&workspace_root).map_err(HeliosError::from)?;
+
+        let runner = helios_eval::runner::MockEvalRunner::with_mocks_for_bin(
+            model_spec,
+            flags.seed,
+            workspace_root,
+        );
+        let verify_tracker = Arc::new(VerifyTrackerSink::new());
+        Ok((runner, verify_tracker))
     }
 }
 

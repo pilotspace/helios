@@ -73,6 +73,7 @@ async fn dispatch(
             max_turns: None,
             permission_mode: None,
             cwd: None,
+            seed: None,
         };
         let run = CliRunnerBuilder::build_and_run_prompt(prompt, flags).await?;
         if let Ok(mut g) = tracker_slot.lock() {
@@ -82,14 +83,33 @@ async fn dispatch(
         return Ok(());
     }
 
+    // Shared `CliFlags` derived from the top-level `Cli` struct — forwarded
+    // to every Wave-3 subcommand body so `--model` / `--bare` /
+    // `--dangerously-skip-permissions` / etc. take effect uniformly
+    // regardless of which subcommand was dispatched.
+    let shared_flags = CliFlags {
+        model: cli.model.clone(),
+        planner: cli.planner.clone(),
+        executor: cli.executor.clone(),
+        output_format: cli.output_format,
+        bare: cli.bare,
+        dangerously_skip_permissions: cli.dangerously_skip_permissions,
+        max_turns: None,
+        permission_mode: None,
+        cwd: None,
+        seed: None,
+    };
+
     match cli.command {
         Some(Commands::Eval {
             suite,
             subset,
             seed,
-        }) => cli::eval::run(suite, subset, seed).await,
-        Some(Commands::Replay { session, as_of }) => cli::replay::run(session, as_of).await,
-        Some(Commands::Session { action }) => cli::session::run(action).await,
+        }) => cli::eval::run_benchmark(suite, subset, seed, shared_flags).await,
+        Some(Commands::Replay { session, as_of }) => {
+            cli::replay::run_replay(session, as_of, shared_flags).await
+        },
+        Some(Commands::Session { action }) => cli::session::run_action(action, shared_flags).await,
         Some(Commands::Completion { shell: _ }) => Err(HeliosError::Model(ModelError(
             "completion emission not yet wired — Wave 3 (plan 08-02)".into(),
         ))),
