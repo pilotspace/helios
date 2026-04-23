@@ -1,4 +1,4 @@
-//! `BypassConsent` trait + impl placeholders — populated by 06-00-03.
+//! `BypassConsent` placeholder — RED tests for 06-00-03.
 
 use async_trait::async_trait;
 
@@ -45,5 +45,40 @@ pub struct StaticAllow {
 impl BypassConsent for StaticAllow {
     async fn ask(&self, _reason: &SandboxUnavailable) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AlwaysAllow, AlwaysDeny, BypassConsent, StaticAllow};
+    use crate::unavailable::SandboxUnavailable;
+
+    fn reason() -> SandboxUnavailable {
+        SandboxUnavailable::new("kvm-unavailable", "linux-x86_64", Some(false))
+    }
+
+    #[tokio::test]
+    async fn always_deny_returns_false() {
+        let r = reason();
+        assert!(!AlwaysDeny.ask(&r).await);
+    }
+
+    #[tokio::test]
+    async fn always_allow_returns_true_in_test_config() {
+        let r = reason();
+        assert!(AlwaysAllow.ask(&r).await);
+    }
+
+    #[tokio::test]
+    async fn static_allow_carries_reason() {
+        let sa = StaticAllow::new("--yes-bypass");
+        let r = reason();
+        assert!(sa.ask(&r).await);
+        assert_eq!(sa.reason(), "--yes-bypass");
+    }
+
+    #[test]
+    fn trait_is_object_safe() {
+        let _: Box<dyn BypassConsent> = Box::new(AlwaysDeny);
     }
 }
