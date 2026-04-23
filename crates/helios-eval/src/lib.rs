@@ -1,34 +1,35 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![deny(clippy::await_holding_lock)]
-#![warn(clippy::pedantic)]
-#![allow(clippy::module_name_repetitions)]
 
-//! `helios-eval` — placeholder. The SWE-Bench Pro, τ-Bench, and GAIA benchmark
-//! runners land in Phase 7.
+//! `helios-eval` — Helios benchmark harness.
+//!
+//! Wraps the Helios agent loop (Plan → Act → Verify → Reflect) as a
+//! reproducible benchmark runner for Scale SEAL's standardized methodology.
+//! Ships four [`suite::BenchmarkSuite`] impls (SWE-Bench Pro, τ-Bench
+//! Retail, τ-Bench Airline, GAIA Level 1), session-scoped recall isolation,
+//! bi-temporal replay via Lunaris, per-session cost tracking, and
+//! reproducibility metadata.
+//!
+//! Plan 07-00 lands the crate skeleton + core types. Downstream plans
+//! (07-01 suites, 07-02 runner + session scope, 07-03 replay + binary +
+//! OpenRouter evidence run) populate the remaining modules.
 
-/// Placeholder — prevents `cargo build --workspace` from yielding an empty-lib warning.
-#[must_use]
-pub const fn placeholder() -> &'static str {
-    "helios-eval"
-}
+pub mod contamination;
+pub mod cost;
+pub mod error;
+pub mod replay;
+pub mod repro;
+pub mod runner;
+pub mod scorecard;
+pub mod session_scope;
+pub mod suite;
+pub mod task;
 
-#[cfg(test)]
-mod tests {
-    use super::placeholder;
-
-    #[test]
-    fn placeholder_returns_crate_name() {
-        assert_eq!(placeholder(), "helios-eval");
-    }
-
-    #[test]
-    fn placeholder_not_empty() {
-        assert!(!placeholder().is_empty());
-    }
-
-    #[test]
-    fn placeholder_is_stable() {
-        assert_eq!(placeholder(), placeholder());
-    }
-}
+pub use contamination::{Contamination, Risk};
+pub use cost::{CostTracker, CostTrackerSink};
+pub use error::{EvalError, EvalResult};
+pub use repro::Reproducibility;
+pub use scorecard::{AggregateScore, CostBreakdown, Scorecard};
+pub use suite::BenchmarkSuite;
+pub use task::{BenchmarkTask, TaskMetadata, TaskOutcome, TaskScore};

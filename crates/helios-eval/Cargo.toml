@@ -7,5 +7,37 @@ rust-version.workspace = true
 license.workspace      = true
 authors.workspace      = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "helios-eval-bin"
+path = "src/bin/helios-eval-bin.rs"
+
 [dependencies]
-# populated by later plans
+helios-core     = { path = "../helios-core" }
+helios-engine   = { path = "../helios-engine" }
+helios-memory   = { path = "../helios-memory" }
+helios-provider = { path = "../helios-provider" }
+helios-sandbox  = { path = "../helios-sandbox" }
+helios-tools    = { path = "../helios-tools" }
+tokio       = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+async-trait = { workspace = true }
+serde       = { workspace = true, features = ["derive"] }
+serde_json  = { workspace = true }
+thiserror   = { workspace = true }
+tracing     = { workspace = true }
+futures     = { workspace = true }
+rand        = { workspace = true }
+parking_lot = { workspace = true }
+uuid        = { workspace = true, features = ["v7", "serde"] }
+chrono      = { workspace = true }
+hf-hub      = { workspace = true }
+tokio-util  = { workspace = true }
+
+[dev-dependencies]
+insta         = { workspace = true, features = ["json"] }
+tempfile      = { workspace = true }
+helios-memory = { path = "../helios-memory", features = ["dev-no-lunaris"] }
+helios-engine = { path = "../helios-engine" }
+tokio         = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
