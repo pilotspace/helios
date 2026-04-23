@@ -130,9 +130,16 @@ async fn sink_records_and_forwards_token_events() {
     .await;
 
     let c = tracker.snapshot_for_session(sid);
-    assert_eq!(c.prompt_tokens, 110, "sink must sum AssistantMessage + SessionFinished");
+    assert_eq!(
+        c.prompt_tokens, 110,
+        "sink must sum AssistantMessage + SessionFinished"
+    );
     assert_eq!(c.completion_tokens, 55);
 
     // Forwards to inner.
-    assert_eq!(inner.events.lock().len(), 2, "sink must forward every event");
+    assert_eq!(
+        inner.events.lock().len(),
+        2,
+        "sink must forward every event"
+    );
 }
