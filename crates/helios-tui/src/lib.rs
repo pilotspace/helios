@@ -13,6 +13,8 @@
 
 mod terminal;
 
+pub mod panes;
+
 pub use terminal::{TerminalGuard, init_terminal, install_panic_hook, restore_terminal};
 
 /// Enters the interactive TUI. Wired in plan 09-04; this stub keeps the
