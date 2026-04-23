@@ -254,6 +254,14 @@ async fn post_with_retry(
             req = req.header("OpenAI-Organization", org.as_str());
         }
 
+        // D-31 — fold `config.extra_headers` (default empty) onto every
+        // outbound request. OpenRouter uses this to inject `HTTP-Referer`
+        // + `X-Title` identification. Per-attempt injection keeps semantics
+        // identical across the retry loop.
+        for (name, value) in &config.extra_headers {
+            req = req.header(name.clone(), value.clone());
+        }
+
         let send_fut = req.send();
         let resp = tokio::select! {
             biased;

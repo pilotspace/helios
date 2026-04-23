@@ -11,6 +11,7 @@
 //! Plan 03-03 request builder; they are NOT config knobs here (opt-in
 //! usage would silently zero Phase 7 cost tracking).
 
+use reqwest::header::{HeaderName, HeaderValue};
 use secrecy::SecretString;
 
 use crate::retry::RetryPolicy;
@@ -41,6 +42,14 @@ pub struct OpenAIConfig {
     pub model_id: String,
     /// Retry policy for transient failures.
     pub retry_policy: RetryPolicy,
+    /// Extra HTTP headers injected on every outbound request.
+    ///
+    /// Empty by default. Used by the `helios_provider::openrouter` wrapper
+    /// to inject `HTTP-Referer` + `X-Title` identification headers (D-31 —
+    /// `OpenRouter` is OpenAI-API-compatible, reuses this adapter by
+    /// constructing an `OpenAIConfig` with `base_url` pointed at
+    /// `OpenRouter` and these two extra headers).
+    pub extra_headers: Vec<(HeaderName, HeaderValue)>,
 }
 
 impl OpenAIConfig {
@@ -55,7 +64,17 @@ impl OpenAIConfig {
             organization: None,
             model_id: model_id.into(),
             retry_policy: RetryPolicy::default(),
+            extra_headers: Vec::new(),
         }
+    }
+
+    /// Append an extra HTTP header to the outbound request. Chainable
+    /// builder form — default empty vector so existing call sites compile
+    /// unchanged.
+    #[must_use]
+    pub fn with_extra_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.extra_headers.push((name, value));
+        self
     }
 }
 

@@ -201,6 +201,7 @@ async fn test_heterogeneous_arc_dyn_model_pair_routes_per_phase() {
             organization: None,
             model_id,
             retry_policy: fast_retry(),
+            extra_headers: Vec::new(),
         };
         Ok(Arc::new(OpenAIModel::new(config)?) as Arc<dyn Model>)
     });

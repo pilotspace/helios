@@ -77,6 +77,7 @@ fn test_config(base_url: String) -> OpenAIConfig {
             multiplier: 2.0,
             randomization_factor: 0.1,
         },
+        extra_headers: Vec::new(),
     }
 }
 
