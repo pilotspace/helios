@@ -1,0 +1,46 @@
+---
+source: crates/helios-eval/tests/aggregator_snapshot.rs
+expression: md
+---
+# Helios v0.1.0-alpha Ship-Gate Scorecard
+
+## Summary / Verdict
+
+**GREEN** — all gates passed
+
+- timestamp: 2026-04-23T12:00:00Z
+- helios_git_sha: deadbeef
+
+## Benchmark Suites
+
+| suite | pass_rate | total | passed | cost_usd | notes |
+|---|---|---|---|---|---|
+| tb2 | 0.620 | 89 | 55 | $0.0000 |  |
+| swe-pro | 0.480 | 100 | 48 | $0.0000 |  |
+| tau-retail | 0.550 | 20 | 11 | $0.0000 |  |
+| tau-airline | 0.550 | 20 | 11 | $0.0000 |  |
+| gaia-l1 | 0.700 | 20 | 14 | $0.0000 |  |
+
+## Performance Gates
+
+| gate | target | actual | status | notes |
+|---|---|---|---|---|
+| perf.loop_overhead_p50_ms | ≤ 15.0 ms | 8.00 ms | ✓ |  |
+| perf.loop_overhead_p99_ms | ≤ 40.0 ms | 30.00 ms | ✓ |  |
+| perf.recall_p99_ms | ≤ 200.0 ms | 150.00 ms | ✓ |  |
+| perf.consolidation_freshness_s | ≤ 60.0 s | 40.00 s | ✓ |  |
+| perf.sandbox_cold_start_p95_ms | ≤ 100.0 ms | 80.00 ms | ✓ |  |
+
+## Chaos Gates
+
+| gate | target | actual | status | notes |
+|---|---|---|---|---|
+| chaos.watchdog_accuracy_percent | ≥ 100.0% | 100.0% | ✓ |  |
+| chaos.subagent_isolation_accuracy_percent | ≥ 100.0% | 100.0% | ✓ |  |
+
+## Reproducibility
+
+- seed: 1729
+- model: Single { provider: Anthropic, name: "claude-opus-4-7", version: None }
+- lunaris_fingerprint: lunaris-0.0.1+sha:test
+- helios_git_sha: deadbeef
