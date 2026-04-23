@@ -278,6 +278,7 @@ where
             passed,
             cost,
             contamination,
+            tb2_image_digest: None,
         })
     }
 

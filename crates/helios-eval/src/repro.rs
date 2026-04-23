@@ -45,6 +45,15 @@ pub struct Reproducibility {
     /// with the real HLC when it constructs `Reproducibility` at task
     /// start.
     pub timestamp: HlcStamp,
+    /// TB-2 harness git SHA (captured from `tb --version` output or
+    /// `pip show terminal-bench`). `None` for non-TB-2 runs. Serialized
+    /// only when `Some` so existing scorecard snapshots remain stable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tb2_harness_sha: Option<String>,
+    /// TB-2 dataset version (read from upstream `dataset-version.json`).
+    /// `None` for non-TB-2 runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tb2_dataset_version: Option<String>,
 }
 
 impl Reproducibility {
@@ -79,6 +88,8 @@ impl Reproducibility {
                 .to_owned(),
             cargo_version: env!("CARGO_PKG_RUST_VERSION").to_owned(),
             timestamp: HlcStamp::ZERO,
+            tb2_harness_sha: None,
+            tb2_dataset_version: None,
         }
     }
 
@@ -95,6 +106,8 @@ impl Reproducibility {
             helios_git_sha: "test-sha".to_owned(),
             cargo_version: "1.94.0".to_owned(),
             timestamp: HlcStamp::ZERO,
+            tb2_harness_sha: None,
+            tb2_dataset_version: None,
         }
     }
 }

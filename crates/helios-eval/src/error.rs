@@ -71,6 +71,37 @@ pub enum EvalError {
         /// Underlying `serde_json::Error`.
         source: serde_json::Error,
     },
+
+    /// TB-2 submission rules forbid overriding resource / timeout flags. The
+    /// `TerminalBenchTwo::build_tb_command` guard surfaces this variant when
+    /// the caller attempts a flag outside the D-18 whitelist.
+    #[error(
+        "TB-2 forbidden override flag: {flag} (TB-2 submission rules prohibit \
+         resource/timeout overrides)"
+    )]
+    TB2ForbiddenOverride {
+        /// The forbidden flag that triggered the guard (e.g. `"--timeout"`).
+        flag: String,
+    },
+
+    /// Spawning / waiting on the upstream `tb run` subprocess failed.
+    #[error("TB-2 subprocess failed: {source}")]
+    TB2Subprocess {
+        /// Underlying I/O error from `tokio::process::Command`.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// The on-disk `result.json` emitted by `tb run` did not match the D-14
+    /// schema. Parser falls back to exit-code inspection; this variant is
+    /// returned when even the fallback cannot produce a valid result.
+    #[error("TB-2 result schema drift in {path}: {reason}")]
+    TB2SchemaDrift {
+        /// Path of the malformed `result.json`.
+        path: String,
+        /// Human-readable reason (missing field, type mismatch, ...).
+        reason: String,
+    },
 }
 
 #[cfg(test)]

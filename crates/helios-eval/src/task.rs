@@ -90,6 +90,11 @@ pub struct TaskScore {
     pub cost: CostBreakdown,
     /// Per-task contamination-risk classification.
     pub contamination: Contamination,
+    /// Docker image digest recorded by the TB-2 upstream runner for this
+    /// task (from `result.json`). `None` for non-TB-2 suites. Serialized
+    /// only when `Some` so existing scorecard snapshots stay stable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tb2_image_digest: Option<String>,
 }
 
 #[cfg(test)]

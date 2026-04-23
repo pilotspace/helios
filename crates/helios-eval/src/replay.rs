@@ -195,6 +195,7 @@ mod tests {
                 passed: true,
                 cost: CostBreakdown::zero(),
                 contamination: Contamination::low("synthetic"),
+                tb2_image_digest: None,
             }],
         }
     }

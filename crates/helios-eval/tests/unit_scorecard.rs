@@ -39,6 +39,7 @@ fn fixture() -> Scorecard {
                 passed: true,
                 cost: CostBreakdown::zero(),
                 contamination: Contamination::low("synthetic test"),
+                tb2_image_digest: None,
             },
             TaskScore {
                 task_id: "flask__2".into(),
@@ -48,6 +49,7 @@ fn fixture() -> Scorecard {
                 passed: false,
                 cost: CostBreakdown::zero(),
                 contamination: Contamination::high("repo cutoff < model cutoff"),
+                tb2_image_digest: None,
             },
         ],
     }
