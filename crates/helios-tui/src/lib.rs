@@ -13,6 +13,9 @@
 
 mod terminal;
 
+pub mod commands;
+pub mod event;
+pub mod keymap;
 pub mod panes;
 pub mod render;
 
