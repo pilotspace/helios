@@ -10,7 +10,6 @@
 //! so warm calls are sub-millisecond. The cache guard is never held across
 //! `.await` (clippy `await_holding_lock = "deny"`).
 
-use std::future::Future;
 use std::time::Duration;
 
 use futures::future::BoxFuture;

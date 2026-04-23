@@ -23,11 +23,14 @@ pub mod tau_airline;
 pub mod tau_retail;
 /// Shared helpers for the two τ-Bench suites.
 pub mod tau_shared;
+/// `TerminalBenchTwo` impl module — primary benchmark, Plan 08-5-02 populates.
+pub mod tb2;
 
 pub use gaia_l1::GaiaLevel1;
 pub use swe_pro::SweBenchPro;
 pub use tau_airline::TauBenchAirline;
 pub use tau_retail::TauBenchRetail;
+pub use tb2::TerminalBenchTwo;
 
 /// Common surface every benchmark suite implements.
 ///
