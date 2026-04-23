@@ -27,6 +27,7 @@ pub mod suite;
 pub mod task;
 
 pub use contamination::{Contamination, Risk};
+pub use replay::{ReplayReport, from_scorecard};
 pub use cost::{CostTracker, CostTrackerSink};
 pub use error::{EvalError, EvalResult};
 pub use repro::Reproducibility;

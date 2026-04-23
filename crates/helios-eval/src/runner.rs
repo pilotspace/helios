@@ -168,6 +168,17 @@ where
         }
     }
 
+    /// Expose the memory `Arc<Mem>` for in-crate consumers (e.g. the
+    /// [`crate::replay`] module's [`MemoryPort::as_of`] read path).
+    ///
+    /// Kept `pub(crate)` to avoid leaking the runner's internal
+    /// representation — the binary and the `replay` module are the only
+    /// legitimate callers.
+    #[must_use]
+    pub(crate) fn memory_arc(&self) -> Arc<Mem> {
+        self.memory.clone()
+    }
+
     /// Build a per-task [`AgentContext`] whose `Mem` parameter is
     /// [`SessionScopedMemory<Mem>`] and whose `E` parameter is
     /// [`CostTrackerSink<E>`].
