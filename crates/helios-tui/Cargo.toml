@@ -1,6 +1,6 @@
 [package]
 name         = "helios-tui"
-description  = "Helios ratatui interactive mode — transcript + plan-tree + approval modal."
+description  = "Helios interactive TUI (ratatui + crossterm) — transcript + plan-tree + approval modal."
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
@@ -8,4 +8,25 @@ license.workspace      = true
 authors.workspace      = true
 
 [dependencies]
-# populated by later plans
+# --- sibling helios crates (path form — workspace root lacks helios-* in
+#     workspace.dependencies; matches helios-cli/Cargo.toml convention).
+helios-core   = { path = "../helios-core" }
+helios-engine = { path = "../helios-engine" }
+
+# --- ratatui / terminal (D-01; D-02 — prefer ratatui::crossterm::* over direct crossterm).
+ratatui      = { workspace = true }
+crossterm    = { workspace = true }
+tui-textarea = { workspace = true }
+
+# --- async runtime & primitives
+tokio       = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-util  = { workspace = true }
+async-trait = { workspace = true }
+
+# --- error / trace
+thiserror = { workspace = true }
+tracing   = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true, features = ["yaml"] }
+tokio = { workspace = true, features = ["macros", "rt", "time", "test-util"] }

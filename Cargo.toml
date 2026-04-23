@@ -81,6 +81,16 @@ wiremock    = "0.6.5"
 # `ureq` feature avoids OpenSSL per CLAUDE.md toolchain posture.
 hf-hub      = { version = "0.5", default-features = false, features = ["ureq"] }
 
+# Phase 9 TUI — ratatui + crossterm pinned per D-01 (TRACE-ratatui-api §1).
+# ratatui 0.30 re-exports crossterm; crate-level code prefers `ratatui::crossterm::*`
+# to avoid version skew (D-02). `event-stream` enables async EventStream; `bracketed-paste`
+# enables Event::Paste for REQUIREMENTS TUI-04. Mouse capture feature intentionally
+# NOT listed (D-17 / TUI-04 "mouse off by default"). `throbber-widgets-tui` deliberately
+# OMITTED per D-39 — the Helios Phase Wheel spinner is inlined in plan 09-02.
+ratatui      = { version = "0.30", default-features = false, features = ["crossterm"] }
+crossterm    = { version = "0.29", features = ["event-stream", "bracketed-paste"] }
+tui-textarea = "0.7"
+
 [profile.release]
 opt-level     = 3
 lto           = "fat"
