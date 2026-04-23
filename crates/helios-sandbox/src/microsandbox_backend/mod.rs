@@ -40,16 +40,39 @@
 //! layer translator, streaming exec, cancel/timeout, network mapping,
 //! `secret_env` seam, and Drop chain on top.
 
-// 06-01-01 landed the real constructor. 06-01-02/04 populate the submodules;
-// the empty stubs below keep the crate compiling at this commit.
-pub(crate) mod network;
-pub(crate) mod translate;
+// Internal submodules — `pub` so the integration-tests binary (which is a
+// separate crate target) can drive the translator seam without a real
+// microVM. Consumers of the public `helios-sandbox` API should NOT depend on
+// these paths — they are crate-internal plumbing.
+#[doc(hidden)]
+pub mod network;
+#[doc(hidden)]
+pub mod translate;
 
+use helios_core::traits::SandboxEvent;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::config::MicrosandboxConfig;
 use crate::error::SandboxError;
+
+/// Synthesize `SandboxEvent::Started` — the upstream SDK emits its own
+/// `ExecEvent::Started { pid }` but our canonical
+/// [`helios_core::traits::SandboxEvent`] has no `pid` field, so 06-01-02
+/// synthesizes the Helios `Started` BEFORE the drain task spawns. The
+/// SDK's `Started` then falls into the translator's `_ => {}` default arm.
+///
+/// 06-01-03 replaces the standalone helper with inline synthesis inside
+/// the `Sandbox::exec` trait impl; this helper exists so 06-01-02 can
+/// ship the synthesis site without depending on 06-01-03's trait landing.
+#[allow(dead_code)] // consumed by the `Sandbox` trait impl landing in 06-01-03.
+pub(crate) async fn send_started(tx: &mpsc::Sender<SandboxEvent>) -> bool {
+    // TODO(microsandbox-upstream-beta: 0.3): SDK emits ExecEvent::Started
+    // { pid }; we synthesize SandboxEvent::Started (no pid) separately and
+    // ignore the SDK variant in translate::drain_handle.
+    tx.send(SandboxEvent::Started).await.is_ok()
+}
 
 /// Microsandbox-backed sandbox wrapper.
 ///
@@ -170,11 +193,11 @@ mod tests {
     use super::MicrosandboxSandbox;
 
     #[test]
-    fn type_is_constructable_in_theory() {
-        // Compile-only assertion — proves the struct / constructor signatures
-        // resolve at the crate root. Actual creation requires a microVM host
-        // and lives in the gated integration test (06-01-07).
-        let _: fn(
+    fn constructor_signatures_resolve() {
+        // Compile-only assertion — proves the struct and constructor
+        // signatures exist at the expected paths. Actual creation requires
+        // a microVM host and lives in the gated integration test (06-01-07).
+        fn assert_create_sig(_: impl Fn(
             crate::config::MicrosandboxConfig,
         )
             -> std::pin::Pin<
@@ -183,6 +206,8 @@ mod tests {
                             Output = Result<MicrosandboxSandbox, crate::error::SandboxError>,
                         >,
                 >,
-            > = |cfg| Box::pin(MicrosandboxSandbox::create(cfg));
+            >) {
+        }
+        assert_create_sig(|cfg| Box::pin(MicrosandboxSandbox::create(cfg)));
     }
 }

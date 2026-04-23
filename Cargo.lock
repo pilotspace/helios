@@ -2334,6 +2334,7 @@ name = "helios-sandbox"
 version = "0.1.0-alpha.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "futures",
  "helios-core",
  "microsandbox",
