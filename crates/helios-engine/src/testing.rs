@@ -186,6 +186,7 @@ impl Verifier for NoopVerifier {
             failure_excerpts: Vec::new(),
             duration_ms: 0,
             hlc: HlcStamp::from_parts(0, 0, 0),
+            signals: Vec::new(),
         }))
     }
 }
@@ -302,9 +303,32 @@ impl MockVerifier {
     }
 
     /// Always returns `Pass` — used by the bench harness.
+    ///
+    /// Emits the sentinel signal `mock:always_pass` (per 08-5 CONTEXT D-05)
+    /// so tests that accidentally leave signals empty are caught by the
+    /// regression gate rather than silently pass.
     #[must_use]
     pub fn always_pass() -> Self {
         Self::scripted(vec![VerifyOutcome::Pass(sample_pass_report())])
+    }
+
+    /// Always returns `Fail` — companion to [`MockVerifier::always_pass`].
+    ///
+    /// Emits the sentinel signal `mock:always_fail` so `TaskOutcome::Failed`
+    /// callers see a non-empty signals vector.
+    #[must_use]
+    pub fn always_fail() -> Self {
+        Self::scripted(vec![VerifyOutcome::Fail(sample_fail_report())])
+    }
+
+    /// Construct a [`MockVerifier`] that yields a single `Pass` whose
+    /// `VerifyReport.signals` equals the supplied vector. Used by
+    /// 08-5-00 regression tests to pin the runner→scorer wiring.
+    #[must_use]
+    pub fn with_signals(signals: Vec<String>) -> Self {
+        let mut report = sample_pass_report();
+        report.signals = signals;
+        Self::scripted(vec![VerifyOutcome::Pass(report)])
     }
 }
 
@@ -319,6 +343,22 @@ fn sample_pass_report() -> VerifyReport {
         failure_excerpts: Vec::new(),
         duration_ms: 0,
         hlc: HlcStamp::from_parts(0, 0, 0),
+        signals: vec!["mock:always_pass".to_string()],
+    }
+}
+
+fn sample_fail_report() -> VerifyReport {
+    VerifyReport {
+        id: VerifyReportId::new(),
+        step_id: PlanNodeId::new(),
+        passed: false,
+        passed_count: 0,
+        failed_count: 1,
+        skipped_count: 0,
+        failure_excerpts: Vec::new(),
+        duration_ms: 0,
+        hlc: HlcStamp::from_parts(0, 0, 0),
+        signals: vec!["mock:always_fail".to_string()],
     }
 }
 

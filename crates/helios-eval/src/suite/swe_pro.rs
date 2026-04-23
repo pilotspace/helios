@@ -181,7 +181,10 @@ mod tests {
         };
         assert!(!SweBenchPro.score(&task, &missing_pass).expect("score"));
 
-        let failed = TaskOutcome::Failed { reason: "x".into() };
+        let failed = TaskOutcome::Failed {
+            signals: vec![],
+            reason: "x".into(),
+        };
         assert!(!SweBenchPro.score(&task, &failed).expect("score"));
     }
 }

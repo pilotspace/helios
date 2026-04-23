@@ -87,6 +87,7 @@ mod tests {
             failure_excerpts: vec![],
             duration_ms: 10,
             hlc: HlcStamp::from_parts(1, 0, 0),
+            signals: vec![],
         }
     }
 

@@ -206,6 +206,7 @@ async fn test_verify_failure_triggers_reflect() {
             failure_excerpts: vec!["boom".into()],
             duration_ms: 0,
             hlc: helios_core::id::HlcStamp::from_parts(0, 0, 0),
+            signals: Vec::new(),
         }),
         VerifyOutcome::Pass(VerifyReport {
             id: helios_core::id::VerifyReportId::new(),
@@ -217,6 +218,7 @@ async fn test_verify_failure_triggers_reflect() {
             failure_excerpts: Vec::new(),
             duration_ms: 0,
             hlc: helios_core::id::HlcStamp::from_parts(0, 0, 0),
+            signals: Vec::new(),
         }),
     ];
     let ctx = AgentContext::new(

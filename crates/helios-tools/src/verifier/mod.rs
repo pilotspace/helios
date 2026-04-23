@@ -324,6 +324,11 @@ impl Verifier for TestRunnerVerifier {
             failure_excerpts,
             duration_ms,
             hlc: HlcStamp::ZERO,
+            // Per-test signal extraction (e.g. `pass:tests::foo` /
+            // `fail:tests::bar`) requires parser extension; tracked
+            // separately. Empty here keeps wire-compat for production
+            // verifiers that do not yet emit per-test names.
+            signals: Vec::new(),
         };
 
         Ok(if is_fail {

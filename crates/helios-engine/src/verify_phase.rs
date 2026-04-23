@@ -109,6 +109,7 @@ mod tests {
             failure_excerpts: vec!["boom".into()],
             duration_ms: 1,
             hlc: HlcStamp::from_parts(0, 0, 0),
+            signals: vec![],
         });
         let v = MockVerifier::scripted(vec![fail]);
         let mem = NoopMemory;

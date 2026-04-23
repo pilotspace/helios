@@ -97,6 +97,7 @@ mod tests {
     #[test]
     fn failed_outcome_never_passes() {
         let out = TaskOutcome::Failed {
+            signals: vec![],
             reason: "timeout".into(),
         };
         assert!(!score_tau(&fixture(), &out).expect("score"));

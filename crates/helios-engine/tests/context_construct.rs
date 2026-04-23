@@ -134,6 +134,7 @@ impl Verifier for NoopVerifier {
             failure_excerpts: Vec::new(),
             duration_ms: 0,
             hlc: HlcStamp::from_parts(0, 0, 0),
+            signals: Vec::new(),
         }))
     }
 }

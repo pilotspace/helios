@@ -20,6 +20,7 @@ fn verify_report(passed: bool) -> VerifyReport {
         failure_excerpts: vec![],
         duration_ms: 7,
         hlc: HlcStamp::from_parts(1, 0, 0),
+        signals: vec![],
     }
 }
 

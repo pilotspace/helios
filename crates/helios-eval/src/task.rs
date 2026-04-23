@@ -53,8 +53,13 @@ pub enum TaskOutcome {
         /// Verifier signals (e.g. `["tests_passed", "lint_clean"]`).
         signals: Vec<String>,
     },
-    /// Task failed.
+    /// Task failed; `signals` carries whatever verifier evidence the
+    /// engine produced (so scorers + audit logs see the truth, not a
+    /// `vec![]` lie). `reason` is a short human-readable summary.
     Failed {
+        /// Verifier signals emitted on the failing run (empty only on
+        /// the `--skip-verify` short-circuit).
+        signals: Vec<String>,
         /// Human-readable reason.
         reason: String,
     },

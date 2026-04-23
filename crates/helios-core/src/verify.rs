@@ -45,6 +45,13 @@ pub struct VerifyReport {
     pub duration_ms: u32,
     /// HLC stamp at which the report was sealed.
     pub hlc: HlcStamp,
+    /// Verifier-emitted signals consumed by downstream scorers
+    /// (SWE-Bench Pro's FAIL_TO_PASS/PASS_TO_PASS matcher, τ-bench's
+    /// tool-call / final-state predicates, etc.). Empty for verifiers
+    /// that do not produce structured signals. `#[serde(default)]` so
+    /// older wire payloads keep deserializing after this field lands.
+    #[serde(default)]
+    pub signals: Vec<String>,
 }
 
 /// Verifier outcome — the Reflect phase branches on this.
@@ -78,6 +85,7 @@ mod tests {
             failure_excerpts: vec![],
             duration_ms: 42,
             hlc: HlcStamp::from_parts(1, 0, 0),
+            signals: vec![],
         }
     }
 
