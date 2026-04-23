@@ -49,6 +49,28 @@ pub enum EvalError {
     /// Wrapped Helios engine error (runner / sandbox / model / memory).
     #[error("engine: {0}")]
     Engine(#[from] HeliosError),
+
+    /// `PerfCollector` I/O failure while reading criterion `estimates.json`.
+    /// Wraps `std::io::Error` with the offending path so the scorecard
+    /// emitter can surface which bench file went bad.
+    #[error("perf collector io: {path}: {source}")]
+    PerfCollectorIo {
+        /// Absolute / relative path to the `estimates.json` file.
+        path: std::path::PathBuf,
+        /// Underlying `std::io::Error`.
+        source: std::io::Error,
+    },
+
+    /// `PerfCollector` JSON-parse failure. `estimates.json` exists but
+    /// does not match the criterion schema (missing `mean.point_estimate`,
+    /// malformed JSON, …).
+    #[error("perf collector parse: {path}: {source}")]
+    PerfCollectorParse {
+        /// Absolute / relative path to the `estimates.json` file.
+        path: std::path::PathBuf,
+        /// Underlying `serde_json::Error`.
+        source: serde_json::Error,
+    },
 }
 
 #[cfg(test)]
