@@ -52,6 +52,12 @@ pub struct MicrosandboxConfig {
 
 /// microsandbox 0.3 scoped-secret binding — a `name` + `value` pair that is
 /// only visible in the sandbox when the process dials `host`.
+///
+/// Propagated to the microVM via the
+/// [`MicrosandboxBuilderLike::secret_env`](crate::microsandbox_backend::network::MicrosandboxBuilderLike::secret_env)
+/// seam (Plan 06-01-05, D-32). The seam's `RecordingBuilder` unit test
+/// (`micro_wrapper::secret_env_builds`) asserts each binding reaches the
+/// builder with exact (name, value, host) bytes in insertion order.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SecretEnvBinding {
     /// Environment-variable name (e.g. `"OPENAI_API_KEY"`).
