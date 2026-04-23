@@ -38,10 +38,12 @@ glob        = "0.3.3"
 lunaris     = { path = "../lunaris/crates/lunaris" }
 serde       = { version = "1.0.228", features = ["derive"] }
 serde_json  = "1.0.149"
+once_cell   = "1.21.4"
 thiserror   = "2.0.18"
 tokio       = { version = "1.48.0", features = ["macros", "rt-multi-thread", "sync"] }
 tokio-util  = { version = "0.7.18", features = ["rt"] }
 tracing     = "0.1.41"
+tracing-test = "0.2.6"
 ulid        = { version = "1.2.1", features = ["serde"] }
 uuid        = { version = "1.23.1", features = ["v7", "serde"] }
 

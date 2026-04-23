@@ -1,11 +1,41 @@
 [package]
 name         = "helios-sandbox"
-description  = "Helios sandbox — CubeSandbox (Day-0) + LocalPty fallback."
+description  = "Helios sandbox — microsandbox Day-0 + HostExec bypass. CubeSandbox deferred to v0.2.0."
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
 license.workspace      = true
 authors.workspace      = true
 
+[features]
+default                   = []
+# v0.2.0 placeholder — CubeSandbox HTTP-client backend lives behind this
+# feature and is NOT built in v0.1.0-alpha CI.
+cube-sandbox-experimental = []
+# Reserved enum-variant feature gates — backends deferred to v0.2.0+.
+firecracker    = []
+docker-backend = []
+e2b-cloud      = []
+# Test-only helper visibility. Gates `AlwaysAllow` in consent.rs for
+# consumers that need to wire an always-allow bypass in their own test
+# harnesses (never enable in production).
+dangerous-test-helpers = []
+
 [dependencies]
-# populated by later plans
+# microsandbox dep lands in 06-01-01. Do NOT add it here.
+helios-core  = { path = "../helios-core" }
+async-trait  = { workspace = true }
+futures      = { workspace = true }
+thiserror    = { workspace = true }
+serde        = { workspace = true, features = ["derive"] }
+serde_json   = { workspace = true }
+tokio        = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio-util   = { workspace = true }
+tracing      = { workspace = true }
+once_cell    = { workspace = true }
+uuid         = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tokio        = { workspace = true, features = ["rt-multi-thread", "macros", "time", "test-util"] }
+tracing-test = { workspace = true }
+serde_json   = { workspace = true }

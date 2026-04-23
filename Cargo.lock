@@ -1554,6 +1554,20 @@ dependencies = [
 [[package]]
 name = "helios-sandbox"
 version = "0.1.0-alpha.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "helios-core",
+ "once_cell",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-test",
+ "uuid",
+]
 
 [[package]]
 name = "helios-sdk-py"
