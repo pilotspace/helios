@@ -1,0 +1,79 @@
+//! Input pane — wraps `tui_textarea::TextArea`.
+//!
+//! Plan 09-02 scope: struct + `height_rows()` + `render()`. The bracketed-
+//! paste / event wiring belongs to 09-03.
+//!
+//! # Rendering adaptation
+//!
+//! `tui-textarea 0.7` is pinned to `ratatui 0.29`, whose `Widget` trait lives
+//! in `ratatui_widgets 0.1`. Our crate uses `ratatui 0.30`, whose `Widget`
+//! trait lives in `ratatui_core 0.1`. The two traits are nominally identical
+//! but not interchangeable — `TextArea::widget()` cannot be passed to the
+//! 0.30 `Frame::render_widget`. Until tui-textarea ships a 0.30-compatible
+//! release (or we adopt a forked shim), `render` renders the textarea's
+//! text content as a bordered `Paragraph`. 09-03 will reassess once event
+//! wiring is in place; the `textarea()` / `textarea_mut()` accessors keep
+//! the real textarea state available for event-driven edits.
+
+#![allow(dead_code, missing_docs)]
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::widgets::{Block, Borders, Paragraph};
+use tui_textarea::TextArea;
+
+pub struct InputPane {
+    textarea: TextArea<'static>,
+}
+
+impl Default for InputPane {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InputPane {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            textarea: TextArea::default(),
+        }
+    }
+
+    /// Underlying textarea (read-only access for 09-03 event loop).
+    #[must_use]
+    pub fn textarea(&self) -> &TextArea<'static> {
+        &self.textarea
+    }
+
+    /// Mutable access — 09-03 drives input events through this.
+    pub fn textarea_mut(&mut self) -> &mut TextArea<'static> {
+        &mut self.textarea
+    }
+
+    /// Pane height in rows, clamped to `3..=8` (grows with content).
+    #[must_use]
+    pub fn height_rows(&self) -> u16 {
+        let lines = u16::try_from(self.textarea.lines().len()).unwrap_or(u16::MAX);
+        lines.clamp(3, 8)
+    }
+
+    /// Insert a paste blob verbatim, including embedded newlines.
+    /// 09-03 wires this to `Event::Paste` from crossterm.
+    pub fn insert_paste(&mut self, s: &str) {
+        for c in s.chars() {
+            if c == '\n' {
+                self.textarea.insert_newline();
+            } else {
+                self.textarea.insert_char(c);
+            }
+        }
+    }
+
+    pub fn render(&self, area: Rect, frame: &mut Frame) {
+        // ratatui-0.30 ↔ ratatui-0.29 Widget-trait split — see module docs.
+        let body: String = self.textarea.lines().join("\n");
+        let block = Block::default().borders(Borders::ALL).title("INPUT");
+        frame.render_widget(Paragraph::new(body).block(block), area);
+    }
+}

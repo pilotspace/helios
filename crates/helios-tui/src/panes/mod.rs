@@ -1,9 +1,15 @@
 //! Five-pane ratatui widgets. Each pane is a pure function of its state.
-//!
-//! Plan 09-02 `Task 1` declares the spinner module; `Task 2` fills in the five
-//! pane submodules (`transcript` / `plan_tree` / `todo` / `input` / `status`) and
-//! extends the re-export list.
 
+pub mod input;
+pub mod plan_tree;
 pub mod spinner;
+pub mod status;
+pub mod todo;
+pub mod transcript;
 
+pub use input::InputPane;
+pub use plan_tree::{PlanTreePane, PlanTreeState, VerifyStatus};
 pub use spinner::{Spinner, SpinnerKind};
+pub use status::{StatusPane, StatusState};
+pub use todo::{TodoPane, TodoState};
+pub use transcript::{ToolCardStatus, TranscriptPane, TranscriptState};

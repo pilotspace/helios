@@ -1,0 +1,147 @@
+//! Transcript pane — scrollable list of user / assistant / tool-card lines.
+//!
+//! RED-gate stub. Real rendering lands in the GREEN gate.
+
+#![allow(dead_code, missing_docs)]
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::widgets::{Block, Borders};
+
+/// Status glyph for a tool card (UI-SPEC §4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolCardStatus {
+    Pending,
+    Running,
+    Ok,
+    Err,
+}
+
+impl ToolCardStatus {
+    pub const fn glyph(self) -> char {
+        match self {
+            Self::Pending => '⏳',
+            Self::Running => '⏳',
+            Self::Ok => '✓',
+            Self::Err => '✗',
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum TranscriptLine {
+    User(String),
+    AssistantChunk(String),
+    ToolCard {
+        name: String,
+        input_summary: String,
+        status: ToolCardStatus,
+        output_snippet: Option<String>,
+    },
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct TranscriptState {
+    pub lines: Vec<TranscriptLine>,
+    pub user_scrolled_up: bool,
+}
+
+impl TranscriptState {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push_user(&mut self, text: impl Into<String>) {
+        self.lines.push(TranscriptLine::User(text.into()));
+    }
+
+    pub fn push_assistant_chunk(&mut self, text: impl Into<String>) {
+        self.lines
+            .push(TranscriptLine::AssistantChunk(text.into()));
+    }
+
+    pub fn push_tool_call(
+        &mut self,
+        name: impl Into<String>,
+        input_summary: impl Into<String>,
+        status: ToolCardStatus,
+    ) {
+        self.lines.push(TranscriptLine::ToolCard {
+            name: name.into(),
+            input_summary: input_summary.into(),
+            status,
+            output_snippet: None,
+        });
+    }
+}
+
+pub struct TranscriptPane;
+
+impl TranscriptPane {
+    pub fn render(_state: &mut TranscriptState, area: Rect, frame: &mut Frame) {
+        // STUB: only the border renders in RED gate. GREEN wires the List.
+        let block = Block::default().borders(Borders::ALL).title("TRANSCRIPT");
+        frame.render_widget(block, area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::layout::Position;
+
+    use super::*;
+
+    /// UI-SPEC §11 #3: tool card renders on 2 lines with status glyph present.
+    #[test]
+    fn transcript_renders_tool_card_2_lines_with_glyph() {
+        let mut state = TranscriptState::new();
+        state.push_tool_call("Bash", "echo hi", ToolCardStatus::Ok);
+
+        let backend = TestBackend::new(40, 10);
+        let mut term = Terminal::new(backend).expect("TestBackend terminal");
+        term.draw(|f| TranscriptPane::render(&mut state, f.area(), f))
+            .expect("draw");
+
+        let buf = term.backend().buffer();
+        // Assert the ✓ glyph appears somewhere in the pane (any row).
+        let mut found_glyph = false;
+        let mut lines_with_bash = 0_usize;
+        for y in 0..buf.area.height {
+            let mut row = String::new();
+            for x in 0..buf.area.width {
+                if let Some(cell) = buf.cell(Position::new(x, y)) {
+                    row.push_str(cell.symbol());
+                }
+            }
+            if row.contains('✓') {
+                found_glyph = true;
+            }
+            if row.contains("Bash") {
+                lines_with_bash += 1;
+            }
+        }
+        assert!(found_glyph, "tool card must render the ✓ status glyph");
+        assert!(
+            lines_with_bash >= 1,
+            "tool card must name the tool somewhere in the 2-line card"
+        );
+        // The card is 2 lines: name+input_summary on line 1, status+output on line 2.
+        // Flexible: require at least 2 non-blank content rows inside the pane.
+        let non_blank_rows = (0..buf.area.height)
+            .filter(|y| {
+                (0..buf.area.width).any(|x| {
+                    buf.cell(Position::new(x, *y))
+                        .map(|c| c.symbol().trim())
+                        .is_some_and(|s| !s.is_empty() && s != "│" && s != "─")
+                })
+            })
+            .count();
+        assert!(
+            non_blank_rows >= 2,
+            "tool card should occupy ≥ 2 content rows (got {non_blank_rows})"
+        );
+    }
+}

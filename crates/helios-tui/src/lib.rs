@@ -14,6 +14,7 @@
 mod terminal;
 
 pub mod panes;
+pub mod render;
 
 pub use terminal::{TerminalGuard, init_terminal, install_panic_hook, restore_terminal};
 
