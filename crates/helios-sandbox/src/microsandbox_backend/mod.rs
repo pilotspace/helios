@@ -35,9 +35,13 @@
 //! `secret_env` seam, and Drop chain on top.
 
 #[doc(hidden)]
+pub mod lifecycle;
+#[doc(hidden)]
 pub mod network;
 #[doc(hidden)]
 pub mod translate;
+
+pub use lifecycle::{SandboxLifecycleLike, drop_chain};
 
 use std::time::Duration;
 
@@ -331,6 +335,32 @@ impl Sandbox for MicrosandboxSandbox {
 
     async fn restore(&self, _handle: &SnapshotHandle) -> HeliosResult<()> {
         Err(SandboxError::SnapshotUnsupported.into())
+    }
+}
+
+impl Drop for MicrosandboxSandbox {
+    /// D-33 graceful-shutdown drop chain.
+    ///
+    /// `.create()` is attached mode — the VM is already torn down on
+    /// parent-process exit, so this is about clean exit codes + DB-record
+    /// cleanup, not leak prevention. We `take()` the inner sandbox out of
+    /// the `Option` and hand it to [`lifecycle::drop_chain`] on a spawned
+    /// task so `Drop` never blocks the caller and never panics.
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.take() {
+            let name = self.name.clone();
+            // Spawn only if a tokio runtime is available; silently skip if
+            // the sandbox is being dropped outside a runtime (test cleanup,
+            // panic unwind). The attached-mode auto-stop is our safety net.
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(lifecycle::drop_chain(inner, name));
+            } else {
+                tracing::debug!(
+                    name = %name,
+                    "Drop outside tokio runtime — relying on attached-mode auto-stop"
+                );
+            }
+        }
     }
 }
 

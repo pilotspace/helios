@@ -366,6 +366,123 @@ mod micro_wrapper {
         assert_eq!(j_full, "\"full\"");
     }
 
+    // ------------------------------------------------------------------
+    // 06-01-06: Drop chain — stop_and_wait then remove_persisted then WARN.
+    // Driven via the `SandboxLifecycleLike` seam + the free `drop_chain`
+    // helper so we never need a real microVM.
+    // ------------------------------------------------------------------
+
+    use std::sync::Mutex;
+    use std::future::Future;
+    use std::pin::Pin;
+
+    struct MockLifecycle {
+        stop_err: Option<String>,
+        remove_err: Option<String>,
+        stop_count: Arc<AtomicUsize>,
+        remove_count: Arc<AtomicUsize>,
+        order: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl helios_sandbox::microsandbox_backend::SandboxLifecycleLike for MockLifecycle {
+        fn stop_and_wait(
+            &self,
+        ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
+            let c = self.stop_count.clone();
+            let order = self.order.clone();
+            let err = self.stop_err.clone();
+            Box::pin(async move {
+                c.fetch_add(1, Ordering::SeqCst);
+                order.lock().unwrap().push("stop");
+                match err {
+                    Some(e) => Err(e),
+                    None => Ok(()),
+                }
+            })
+        }
+        fn remove_persisted(
+            self,
+        ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> {
+            Box::pin(async move {
+                self.remove_count.fetch_add(1, Ordering::SeqCst);
+                self.order.lock().unwrap().push("remove");
+                match self.remove_err {
+                    Some(e) => Err(e),
+                    None => Ok(()),
+                }
+            })
+        }
+    }
+
+    /// 06-01-06 happy path — stop then remove, zero WARN.
+    #[tokio::test]
+    #[tracing_test::traced_test]
+    async fn drop_calls_stop_and_remove_happy() {
+        let stop_count = Arc::new(AtomicUsize::new(0));
+        let remove_count = Arc::new(AtomicUsize::new(0));
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let life = MockLifecycle {
+            stop_err: None,
+            remove_err: None,
+            stop_count: stop_count.clone(),
+            remove_count: remove_count.clone(),
+            order: order.clone(),
+        };
+        helios_sandbox::microsandbox_backend::drop_chain(life, "helios-test".into()).await;
+
+        assert_eq!(stop_count.load(Ordering::SeqCst), 1);
+        assert_eq!(remove_count.load(Ordering::SeqCst), 1);
+        assert_eq!(*order.lock().unwrap(), vec!["stop", "remove"]);
+        assert!(!logs_contain("stop_and_wait failed"));
+        assert!(!logs_contain("remove_persisted failed"));
+    }
+
+    /// 06-01-06 stop error — remove NOT called, WARN captured.
+    #[tokio::test]
+    #[tracing_test::traced_test]
+    async fn drop_calls_stop_and_remove_stop_err() {
+        let stop_count = Arc::new(AtomicUsize::new(0));
+        let remove_count = Arc::new(AtomicUsize::new(0));
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let life = MockLifecycle {
+            stop_err: Some("boom".into()),
+            remove_err: None,
+            stop_count: stop_count.clone(),
+            remove_count: remove_count.clone(),
+            order: order.clone(),
+        };
+        helios_sandbox::microsandbox_backend::drop_chain(life, "helios-test".into()).await;
+
+        assert_eq!(stop_count.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            remove_count.load(Ordering::SeqCst),
+            0,
+            "remove must NOT run when stop errors"
+        );
+        assert!(logs_contain("stop_and_wait failed"));
+    }
+
+    /// 06-01-06 remove error — stop ok, remove attempted and errors, WARN captured.
+    #[tokio::test]
+    #[tracing_test::traced_test]
+    async fn drop_calls_stop_and_remove_remove_err() {
+        let stop_count = Arc::new(AtomicUsize::new(0));
+        let remove_count = Arc::new(AtomicUsize::new(0));
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let life = MockLifecycle {
+            stop_err: None,
+            remove_err: Some("db-locked".into()),
+            stop_count: stop_count.clone(),
+            remove_count: remove_count.clone(),
+            order: order.clone(),
+        };
+        helios_sandbox::microsandbox_backend::drop_chain(life, "helios-test".into()).await;
+
+        assert_eq!(stop_count.load(Ordering::SeqCst), 1);
+        assert_eq!(remove_count.load(Ordering::SeqCst), 1);
+        assert!(logs_contain("remove_persisted failed"));
+    }
+
     /// Test 06-01-05: `secret_env` trait method captures every binding with
     /// exact (name, value, host) args, in insertion order.
     #[test]

@@ -41,7 +41,7 @@ uuid         = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 tokio        = { workspace = true, features = ["rt-multi-thread", "macros", "time", "test-util"] }
-tracing-test = { workspace = true }
+tracing-test = { workspace = true, features = ["no-env-filter"] }
 serde_json   = { workspace = true }
 # Tests drive the translator seam with synthetic `ExecEvent::Stdout/Stderr`
 # variants whose payload is `bytes::Bytes` (upstream SDK choice).
