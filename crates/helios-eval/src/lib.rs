@@ -29,7 +29,7 @@ pub mod session_scope;
 pub mod suite;
 pub mod task;
 
-pub use aggregator::{AlphaShipGateReport, GateResult, ShipGateVerdict};
+pub use aggregator::{AlphaShipGateReport, GateResult, ScorecardMetadata, ShipGateVerdict};
 pub use chaos_collector::{ChaosCollector, ChaosGateResults};
 pub use contamination::{Contamination, Risk};
 pub use cost::{CostTracker, CostTrackerSink};

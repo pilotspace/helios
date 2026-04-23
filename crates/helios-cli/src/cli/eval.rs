@@ -357,8 +357,10 @@ pub async fn run_all_benchmarks(
     use std::collections::BTreeMap;
     use std::path::Path;
 
-    use helios_eval::aggregator::{AlphaShipGateReport, build_per_gate_map, decide_verdict};
-    use helios_eval::{ChaosCollector, PerfCollector, Scorecard, ShipGateVerdict};
+    use helios_eval::aggregator::{
+        AlphaShipGateReport, ScorecardMetadata, build_per_gate_map, decide_verdict,
+    };
+    use helios_eval::{ChaosCollector, PerfCollector, Scorecard};
 
     let mut flags = shared;
     flags.seed = seed;
@@ -444,7 +446,8 @@ pub async fn run_all_benchmarks(
         perf_gates: perf,
         chaos_gates: chaos,
         per_gate_result: per_gate,
-        verdict: verdict.clone(),
+        verdict,
+        metadata: Some(ScorecardMetadata::capture()),
     };
 
     // Emit per flags.output (default: md).
@@ -458,25 +461,16 @@ pub async fn run_all_benchmarks(
         },
     }
 
-    // Exit code: map Blocked* to a non-zero exit via HeliosError so the
-    // main()→from_helios_error path produces a meaningful code.
-    match verdict {
-        ShipGateVerdict::Green => Ok(()),
-        ShipGateVerdict::BlockedPrimary { gate, actual } => Err(HeliosError::Model(ModelError(
-            format!("ship-gate blocked (primary): {gate} = {actual}"),
-        ))),
-        ShipGateVerdict::BlockedPerf { gates } => Err(HeliosError::Model(ModelError(format!(
-            "ship-gate blocked (perf): {}",
-            gates.join(", ")
-        )))),
-        ShipGateVerdict::BlockedChaos { gates } => Err(HeliosError::Model(ModelError(format!(
-            "ship-gate blocked (chaos): {}",
-            gates.join(", ")
-        )))),
-        ShipGateVerdict::Regression { gates } => Err(HeliosError::Model(ModelError(format!(
-            "ship-gate blocked (regression): {}",
-            gates.join(", ")
-        )))),
+    // D-33 structured exit codes. `report.exit_code()` returns
+    // 0/10/11/12/20 dispatching on the verdict variant. We short-circuit
+    // via `std::process::exit` (not HeliosError) so the CI-visible code
+    // is exactly the D-33 spec rather than the generic `from_helios_error`
+    // mapping (1 = other).
+    let code = report.exit_code();
+    if code == 0 {
+        Ok(())
+    } else {
+        std::process::exit(code);
     }
 }
 

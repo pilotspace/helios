@@ -64,6 +64,29 @@ pub const WATCHDOG_CHAOS_MIN_PERCENT: f64 = 100.0;
 /// Minimum subagent-isolation chaos-run accuracy, percent.
 pub const SUBAGENT_ISOLATION_MIN_PERCENT: f64 = 100.0;
 
+// ─── D-34 pinned version constants ──────────────────────────────────────
+//
+// Each is a `pub const` so greppable from one place and bump-on-upstream-bump
+// with a single edit. Values reflect upstream state at v0.1.0-alpha freeze.
+
+/// Terminal-Bench 2.0 harness version pinned into every scorecard (D-34).
+/// Captured from tbench.ai/leaderboard/terminal-bench/2.0 reference at
+/// v0.1.0-alpha freeze. Runtime `tb --version` takes precedence when
+/// available (see `Reproducibility::capture`); this constant is the
+/// fallback + the metadata-pin default.
+pub const TB2_HARNESS_VERSION_DEFAULT: &str = "terminal-bench-2.0";
+/// Terminal-Bench 2.0 dataset version pinned into every scorecard (D-34).
+pub const TB2_DATASET_VERSION_DEFAULT: &str = "tb2-dataset-v1";
+/// Scale SEAL standardized-harness commit pinned at alpha freeze (D-34).
+/// Value is the SEAL harness revision used for SWE-Bench Pro scoring per
+/// PROJECT.md's honesty requirement. Update when SEAL publishes a new
+/// harness commit; `build-env` overrides via `option_env!("SEAL_HARNESS_COMMIT")`.
+pub const SEAL_HARNESS_COMMIT_DEFAULT: &str = "seal-swebench-pro-2026-04";
+/// τ-Bench release version pinned into every scorecard (D-34).
+pub const TAU_BENCH_VERSION_DEFAULT: &str = "tau-bench-v0.1.0";
+/// GAIA benchmark release version pinned into every scorecard (D-34).
+pub const GAIA_VERSION_DEFAULT: &str = "gaia-level1-v1";
+
 // ─── Domain types (D-24) ────────────────────────────────────────────────
 
 /// One gate's pass/fail verdict, target, and actual — the leaf row that
@@ -132,6 +155,139 @@ pub struct AlphaShipGateReport {
     pub per_gate_result: BTreeMap<String, GateResult>,
     /// Final verdict (D-26).
     pub verdict: ShipGateVerdict,
+    /// D-34 pinned metadata — harness versions, toolchain, git rev, capture
+    /// timestamp. `None` on legacy reports constructed before Phase 9-06;
+    /// `Some(_)` on every fresh `helios eval all` emission.
+    #[serde(default)]
+    pub metadata: Option<ScorecardMetadata>,
+}
+
+/// D-34 pinned scorecard metadata — every field is load-bearing for the
+/// ROADMAP honesty requirement. Captured at scorecard-generation time via
+/// [`ScorecardMetadata::capture`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScorecardMetadata {
+    /// Terminal-Bench 2.0 harness version (e.g. `"terminal-bench-2.0"`).
+    pub tb2_harness_version: String,
+    /// Terminal-Bench 2.0 dataset version (e.g. `"tb2-dataset-v1"`).
+    pub tb2_dataset_version: String,
+    /// Scale SEAL standardized harness commit used for SWE-Bench Pro.
+    pub seal_harness_commit: String,
+    /// τ-Bench release version.
+    pub tau_bench_version: String,
+    /// GAIA benchmark release version.
+    pub gaia_version: String,
+    /// `rustc --version` output (compile-time `RUSTC_VERSION` env; `"unknown"` fallback).
+    pub rustc_version: String,
+    /// Cargo-package version of `helios-eval` at capture time.
+    pub helios_version: String,
+    /// `git rev-parse HEAD` at capture time (`"unknown"` when git unavailable).
+    pub git_rev: String,
+    /// ISO-8601 UTC timestamp at capture (via `chrono::Utc::now()`).
+    pub captured_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl ScorecardMetadata {
+    /// Capture D-34 metadata at scorecard-generation time. All fields are
+    /// best-effort — unknown upstream values fall back to `"unknown"` rather
+    /// than panicking, matching the rest of the scorecard's honesty contract
+    /// ("honestly absent beats misleading").
+    #[must_use]
+    pub fn capture() -> Self {
+        Self {
+            tb2_harness_version: option_env!("HELIOS_TB2_HARNESS_VERSION")
+                .unwrap_or(TB2_HARNESS_VERSION_DEFAULT)
+                .to_owned(),
+            tb2_dataset_version: option_env!("HELIOS_TB2_DATASET_VERSION")
+                .unwrap_or(TB2_DATASET_VERSION_DEFAULT)
+                .to_owned(),
+            seal_harness_commit: option_env!("SEAL_HARNESS_COMMIT")
+                .unwrap_or(SEAL_HARNESS_COMMIT_DEFAULT)
+                .to_owned(),
+            tau_bench_version: option_env!("HELIOS_TAU_BENCH_VERSION")
+                .unwrap_or(TAU_BENCH_VERSION_DEFAULT)
+                .to_owned(),
+            gaia_version: option_env!("HELIOS_GAIA_VERSION")
+                .unwrap_or(GAIA_VERSION_DEFAULT)
+                .to_owned(),
+            rustc_version: option_env!("RUSTC_VERSION").unwrap_or("unknown").to_owned(),
+            helios_version: env!("CARGO_PKG_VERSION").to_owned(),
+            git_rev: git_rev_or_unknown(),
+            captured_at: chrono::Utc::now(),
+        }
+    }
+}
+
+/// Best-effort `git rev-parse HEAD` shell-out. Returns `"unknown"` on any
+/// failure (git absent, not a repo, non-zero exit, non-utf8 stdout) so the
+/// metadata field is honestly absent rather than misleadingly specific.
+fn git_rev_or_unknown() -> String {
+    std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+impl AlphaShipGateReport {
+    /// Map the final [`ShipGateVerdict`] to a structured CI exit code per
+    /// D-33. Priority is encoded in the verdict itself — `decide_verdict`
+    /// short-circuits in the order primary → perf → chaos → regression →
+    /// green, so matching the verdict variant is sufficient.
+    ///
+    /// | Code | Verdict         | Meaning                                |
+    /// |------|-----------------|----------------------------------------|
+    /// | 0    | Green           | all gates passed; alpha ships          |
+    /// | 10   | BlockedPrimary  | TB-2 < 58 % (BENCH-01)                 |
+    /// | 11   | BlockedPerf     | any perf gate failed (BENCH-03)        |
+    /// | 12   | BlockedChaos    | any chaos gate failed (BENCH-04)       |
+    /// | 20   | Regression      | secondary suite regressed > 5 %        |
+    #[must_use]
+    pub fn exit_code(&self) -> i32 {
+        match self.verdict {
+            ShipGateVerdict::Green => 0,
+            ShipGateVerdict::BlockedPrimary { .. } => 10,
+            ShipGateVerdict::BlockedPerf { .. } => 11,
+            ShipGateVerdict::BlockedChaos { .. } => 12,
+            ShipGateVerdict::Regression { .. } => 20,
+        }
+    }
+
+    /// Build a minimal synthetic report carrying a given verdict. Intended
+    /// for `exit_code()` / verdict-mapping tests that don't need real
+    /// suite + perf + chaos data — every auxiliary field is empty/zeroed.
+    /// Not for production rendering.
+    #[must_use]
+    pub fn synthetic_for_verdict(verdict: ShipGateVerdict) -> Self {
+        Self {
+            timestamp: "1970-01-01T00:00:00Z".to_owned(),
+            helios_git_sha: "synthetic".to_owned(),
+            suites: BTreeMap::new(),
+            perf_gates: PerfGateResults {
+                loop_overhead_p50_ms: 0.0,
+                loop_overhead_p99_ms: 0.0,
+                recall_p99_ms: 0.0,
+                consolidation_freshness_s: 0.0,
+                sandbox_cold_start_p95_ms: 0.0,
+                stale_benches: Vec::new(),
+                missing_benches: Vec::new(),
+            },
+            chaos_gates: ChaosGateResults {
+                watchdog_accuracy_percent: 100.0,
+                subagent_isolation_accuracy_percent: 100.0,
+                watchdog_skipped: false,
+                subagent_skipped: false,
+                missing_runs: Vec::new(),
+            },
+            per_gate_result: BTreeMap::new(),
+            verdict,
+            metadata: Some(ScorecardMetadata::capture()),
+        }
+    }
 }
 
 // ─── Verdict + per-gate-map assembly ────────────────────────────────────
@@ -576,9 +732,20 @@ impl AlphaShipGateReport {
         }
         let _ = writeln!(out);
 
-        // 6. Reproducibility
+        // 6. Reproducibility + D-34 metadata pinning.
         let _ = writeln!(out, "## Reproducibility");
         let _ = writeln!(out);
+        if let Some(m) = &self.metadata {
+            let _ = writeln!(out, "- tb2_harness_version: {}", m.tb2_harness_version);
+            let _ = writeln!(out, "- tb2_dataset_version: {}", m.tb2_dataset_version);
+            let _ = writeln!(out, "- seal_harness_commit: {}", m.seal_harness_commit);
+            let _ = writeln!(out, "- tau_bench_version: {}", m.tau_bench_version);
+            let _ = writeln!(out, "- gaia_version: {}", m.gaia_version);
+            let _ = writeln!(out, "- rustc_version: {}", m.rustc_version);
+            let _ = writeln!(out, "- helios_version: {}", m.helios_version);
+            let _ = writeln!(out, "- git_rev: {}", m.git_rev);
+            let _ = writeln!(out, "- captured_at: {}", m.captured_at.to_rfc3339());
+        }
         // Prefer tb2's reproducibility for canonical model + seed info.
         if let Some(sc) = self.suites.get("tb2") {
             let _ = writeln!(out, "- seed: {}", sc.reproducibility.rng_seed);

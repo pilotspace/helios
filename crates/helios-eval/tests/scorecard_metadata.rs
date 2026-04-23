@@ -123,18 +123,23 @@ async fn helios_eval_all_smoke_run_emits_scorecard_with_metadata() {
     // TB-2 / docker / Anthropic calls. `--ignored` because CI still wants
     // the per-binary invocation to be opt-in (exit code assertions only,
     // template rendering validated by the non-ignored smoke above).
-    let scorecard_path =
-        std::env::temp_dir().join(format!("helios-smoke-{}.md", std::process::id()));
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_helios"))
+    // The `helios` binary lives in helios-cli; this test crate doesn't get
+    // a CARGO_BIN_EXE_helios injected at compile time. Callers set
+    // `HELIOS_BIN` to the path of a prebuilt `helios` binary when running
+    // this smoke — e.g.:
+    //   cargo build --bin helios
+    //   HELIOS_BIN=target/debug/helios \
+    //     cargo test -p helios-eval --test scorecard_metadata -- --ignored
+    let bin = match std::env::var("HELIOS_BIN") {
+        Ok(p) => p,
+        Err(_) => {
+            eprintln!("HELIOS_BIN unset — skipping smoke run");
+            return;
+        },
+    };
+    let out = std::process::Command::new(&bin)
         .env("HELIOS_EVAL_DRY_RUN", "1")
-        .args([
-            "eval",
-            "all",
-            "--output",
-            "md",
-            "--subset",
-            "3",
-        ])
+        .args(["eval", "all", "--output", "md", "--subset", "3"])
         .output()
         .expect("spawn helios binary");
     let code = out.status.code().unwrap_or(-1);
@@ -143,6 +148,5 @@ async fn helios_eval_all_smoke_run_emits_scorecard_with_metadata() {
         "exit code {code} not in structured set {{0,10,11,12,20}}; stderr:\n{}",
         String::from_utf8_lossy(&out.stderr),
     );
-    let _ = std::fs::remove_file(&scorecard_path);
     let _ = BTreeMap::<String, ()>::new(); // suppress unused-import lint
 }

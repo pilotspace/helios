@@ -75,6 +75,9 @@ fn green_report() -> AlphaShipGateReport {
         chaos_gates: chaos,
         per_gate_result,
         verdict,
+        // `metadata: None` so the insta-snapshot stays stable — the
+        // D-34 metadata block only renders when `Some(_)` (Phase 9-06).
+        metadata: None,
     }
 }
 
