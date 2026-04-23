@@ -41,6 +41,10 @@ tokio              = { workspace = true, features = ["macros", "rt-multi-thread"
 # `registry()` composer. Off the runtime hot path; dev-only.
 tracing-subscriber = { version = "0.3", features = ["registry"] }
 ulid               = { workspace = true }
+# Plan 08-5-01 — consolidation_freshness bench uses uuid::v4 to guarantee
+# unique marker strings across iterations (recall hits filter on content
+# substring match, so collisions would produce false positives).
+uuid               = { workspace = true, features = ["v4"] }
 
 # Plan 02-04 — `[[bench]]` stanza for the BENCH-03 recall scaffold. Lands
 # atomically with `benches/recall_latency.rs` so the manifest never references
@@ -49,4 +53,12 @@ ulid               = { workspace = true }
 # `cargo bench` triggers it).
 [[bench]]
 name    = "recall_latency"
+harness = false
+
+# Plan 08-5-01 — BENCH-04 consolidation freshness bench (D-09). Gated by
+# HELIOS_LUNARIS_INTEGRATION=1; CI compiles it (`--no-run`) but does not
+# execute without a live Lunaris backend. Measures ingest → compact →
+# recall wall-clock against the 60 s D-11 threshold.
+[[bench]]
+name    = "consolidation_freshness"
 harness = false
