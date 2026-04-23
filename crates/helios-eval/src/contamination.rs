@@ -65,7 +65,53 @@ impl Contamination {
 
 #[cfg(test)]
 mod tests {
-    use super::{Contamination, Risk};
+    use super::{Contamination, Risk, classify_by_cutoff, model_cutoff};
+
+    #[test]
+    fn cutoffs_cover_default_models() {
+        // Every production default model the two-tier orchestrator
+        // composes (CONTEXT D-12 / D-26) MUST have a cutoff row so the
+        // classifier never silently falls back to `Risk::Low`
+        // "insufficient metadata" on a task whose metadata is present.
+        for expected in [
+            "claude-opus-4-7",
+            "claude-haiku-4-5",
+            "claude-sonnet-4-5",
+            "gpt-5-4",
+            "gpt-5-1",
+        ] {
+            assert!(
+                model_cutoff(expected).is_some(),
+                "missing cutoff row for {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn classify_high_when_repo_precedes_model() {
+        // repo 2025-01-01 < claude-opus-4-7 cutoff 2026-01-15 → High.
+        let c = classify_by_cutoff(Some("2025-01-01"), "claude-opus-4-7");
+        assert_eq!(c.risk, Risk::High, "reason: {}", c.reason);
+    }
+
+    #[test]
+    fn classify_low_when_repo_after_model() {
+        // repo 2026-06-01 > claude-opus-4-7 cutoff 2026-01-15 → Low.
+        let c = classify_by_cutoff(Some("2026-06-01"), "claude-opus-4-7");
+        assert_eq!(c.risk, Risk::Low, "reason: {}", c.reason);
+    }
+
+    #[test]
+    fn classify_low_when_metadata_missing() {
+        assert_eq!(
+            classify_by_cutoff(None, "claude-opus-4-7").risk,
+            Risk::Low
+        );
+        assert_eq!(
+            classify_by_cutoff(Some("2025-01-01"), "nonexistent-model").risk,
+            Risk::Low
+        );
+    }
 
     #[test]
     fn risk_roundtrips_lowercase() {
