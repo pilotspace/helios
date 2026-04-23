@@ -1,17 +1,35 @@
-//! `BypassConsent` placeholder — RED tests for 06-00-03.
+//! Injectable consent surface asked before falling through to
+//! [`crate::HostExecSandbox`].
+//!
+//! Three in-crate impls per CONTEXT D-19:
+//! - [`AlwaysDeny`] — library-safe default.
+//! - `AlwaysAllow` — test-only (cfg-gated on `test` or
+//!   `dangerous-test-helpers` feature).
+//! - [`StaticAllow`] — flag-driven (e.g., `helios eval --yes-bypass`)
+//!   carrying a human-readable `reason` string for audit.
+//!
+//! `TerminalBypassConsent` (interactive prompt) lives in `helios-cli`
+//! (Phase 8) — it's not in this crate because helios-sandbox must remain
+//! IO-agnostic at the consent layer.
 
 use async_trait::async_trait;
 
 use crate::unavailable::SandboxUnavailable;
 
-/// Placeholder — populated in 06-00-03.
+/// Ask the caller whether Helios should fall through to the bypass
+/// `HostExecSandbox` when the preferred sandbox is unavailable.
+///
+/// Object-safe; the factory boundary (Phase 8 `helios-cli`) stores a
+/// `Box<dyn BypassConsent>`. Hot-path callers stay generic.
 #[async_trait]
 pub trait BypassConsent: Send + Sync + 'static {
-    /// Ask whether to proceed with the bypass path given `reason`.
+    /// Consult the consent sink. Return `true` to proceed with
+    /// `HostExecSandbox`, `false` to surface
+    /// [`crate::SandboxError::UserDeniedBypass`].
     async fn ask(&self, reason: &SandboxUnavailable) -> bool;
 }
 
-/// Placeholder — populated in 06-00-03.
+/// Library-safe default — denies every bypass.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AlwaysDeny;
 
@@ -22,7 +40,9 @@ impl BypassConsent for AlwaysDeny {
     }
 }
 
-/// Placeholder — populated in 06-00-03.
+/// Approves every bypass. **Test-only.** Cfg-gated on `test` OR the
+/// `dangerous-test-helpers` feature so production builds cannot
+/// accidentally construct it.
 #[cfg(any(test, feature = "dangerous-test-helpers"))]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AlwaysAllow;
@@ -35,10 +55,28 @@ impl BypassConsent for AlwaysAllow {
     }
 }
 
-/// Placeholder — populated in 06-00-03.
-#[derive(Clone, Debug, Default)]
+/// Non-interactive flag-driven approval (e.g., `helios eval --yes-bypass`).
+/// Carries a human-readable `reason` string for audit logs.
+#[derive(Clone, Debug)]
 pub struct StaticAllow {
-    _private: (),
+    reason: String,
+}
+
+impl StaticAllow {
+    /// Construct a new `StaticAllow` carrying `reason` (e.g., the CLI flag
+    /// text that triggered it).
+    #[must_use]
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+        }
+    }
+
+    /// Inspect the reason text recorded at construction.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
 }
 
 #[async_trait]
