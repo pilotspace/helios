@@ -1,0 +1,41 @@
+---
+source: crates/helios-cli/tests/cli_ndjson_schema.rs
+assertion_line: 112
+expression: snapshot_body
+---
+{
+  "session_finished": {
+    "schema_version": "0.1.0",
+    "session_id": "00000000-0000-0000-0000-000000000001",
+    "type": "session_finished",
+    "usage": {
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 0,
+      "completion_tokens": 50,
+      "prompt_tokens": 100
+    }
+  },
+  "tool_call": {
+    "call": {
+      "id": "019db94e-5691-7b50-9367-1ade8317f40d",
+      "input": {
+        "command": "echo ok"
+      },
+      "name": "Bash"
+    },
+    "hlc": {
+      "counter": 7,
+      "node_id": 3,
+      "wall_ms": 42
+    },
+    "schema_version": "0.1.0",
+    "session_id": "00000000-0000-0000-0000-000000000001",
+    "type": "tool_call"
+  },
+  "user_prompt": {
+    "schema_version": "0.1.0",
+    "session_id": "00000000-0000-0000-0000-000000000001",
+    "text": "hello",
+    "type": "user_prompt"
+  }
+}
