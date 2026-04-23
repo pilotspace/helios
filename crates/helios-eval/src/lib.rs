@@ -30,6 +30,8 @@ pub use contamination::{Contamination, Risk};
 pub use cost::{CostTracker, CostTrackerSink};
 pub use error::{EvalError, EvalResult};
 pub use repro::Reproducibility;
+pub use runner::EvalRunner;
 pub use scorecard::{AggregateScore, CostBreakdown, Scorecard};
+pub use session_scope::SessionScopedMemory;
 pub use suite::BenchmarkSuite;
 pub use task::{BenchmarkTask, TaskMetadata, TaskOutcome, TaskScore};
