@@ -27,7 +27,7 @@ pub enum SandboxBackend {
     /// Consent-gated bypass — direct `tokio::process::Command` exec, NO
     /// isolation. Reached only after [`crate::BypassConsent::ask`] approves.
     HostExec,
-    /// Reserved for v0.2.0 CubeSandbox HTTP-client backend.
+    /// Reserved for v0.2.0 `CubeSandbox` HTTP-client backend.
     #[cfg(feature = "cube-sandbox-experimental")]
     CubeSandbox,
     /// Reserved for v0.2.0+ Firecracker backend.

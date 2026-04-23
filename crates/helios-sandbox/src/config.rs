@@ -1,32 +1,92 @@
-//! `SandboxConfig` + `NetworkPolicy` + `HostExecConfig` + `MicrosandboxConfig`
-//! placeholders — RED tests for 06-00-04.
+//! Sandbox configuration structs.
+//!
+//! Per CONTEXT D-30/D-32: [`NetworkPolicy`] ships presets only
+//! (`None` / `Full`) — microsandbox 0.3 has no per-host allow-list API, so
+//! an `Allowlist` variant would misrepresent backend capability. Revisit in
+//! v0.2.0 once upstream exposes allow-rules. [`MicrosandboxConfig`] reserves
+//! `secret_env: Vec<SecretEnvBinding>` now so Plan 06-01 wires the 0.3 SDK
+//! `.secret_env(name, value, host)` builder through without touching the
+//! field list.
 
-/// Placeholder — populated in 06-00-04.
-#[derive(Clone, Debug, Default)]
-pub struct SandboxConfig {
-    _private: (),
-}
+use serde::{Deserialize, Serialize};
 
-/// Placeholder — populated in 06-00-04.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Network egress policy.
+///
+/// v0.1.0-alpha preset set (D-30): `None` maps to microsandbox 0.3's
+/// `NetworkPolicy::none()` (deny-all) and `Full` maps to
+/// `NetworkPolicy::public_only()` (the most permissive preset the SDK
+/// exposes — allows public egress, blocks host-loopback). Per-host
+/// allow-lists are tracked for v0.2.0.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NetworkPolicy {
     /// Deny-all egress.
     #[default]
     None,
-    /// Full egress (public-only preset).
+    /// Full egress via microsandbox's `public_only` preset.
     Full,
 }
 
-/// Placeholder — populated in 06-00-04.
-#[derive(Clone, Debug, Default)]
-pub struct HostExecConfig {
-    _private: (),
+/// Per-sandbox microsandbox configuration captured at `Sandbox::create` time.
+///
+/// `cpu_quota` is carried here, not on `helios_core::traits::SandboxLimits`
+/// (which is per-exec). `secret_env` (D-32) reserves space for Plan 06-01 to
+/// wire microsandbox 0.3's `.secret_env(name, value, host)` builder.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct MicrosandboxConfig {
+    /// Image reference, e.g. `"alpine"` / `"python:3.12"`.
+    pub image: String,
+    /// Memory cap in MiB. `0` means backend default.
+    pub memory_mb: u64,
+    /// Integer vCPUs. `None` means backend default.
+    pub cpu_quota: Option<u32>,
+    /// Environment overlay.
+    pub env: Vec<(String, String)>,
+    /// Network egress policy.
+    pub network: NetworkPolicy,
+    /// Wall-timeout used when `SandboxLimits::wall_timeout_ms == 0`.
+    pub default_wall_timeout_ms: u64,
+    /// Scoped-secret bindings (D-32).
+    pub secret_env: Vec<SecretEnvBinding>,
 }
 
-/// Placeholder — populated in 06-00-04.
-#[derive(Clone, Debug, Default)]
-pub struct MicrosandboxConfig {
-    _private: (),
+/// microsandbox 0.3 scoped-secret binding — a `name` + `value` pair that is
+/// only visible in the sandbox when the process dials `host`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SecretEnvBinding {
+    /// Environment-variable name (e.g. `"OPENAI_API_KEY"`).
+    pub name: String,
+    /// Secret value. Treat as confidential; never log.
+    pub value: String,
+    /// Host the secret is bound to (e.g. `"api.openai.com"`).
+    pub host: String,
+}
+
+/// `HostExecSandbox` configuration (D-15 / D-16).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HostExecConfig {
+    /// Additional env-var names appended to the default allowlist (D-15).
+    pub extra_allowlist: Vec<String>,
+    /// Wall-clock timeout in ms. Default: `60_000`.
+    pub wall_timeout_ms: u64,
+}
+
+impl Default for HostExecConfig {
+    fn default() -> Self {
+        Self {
+            extra_allowlist: Vec::new(),
+            wall_timeout_ms: 60_000,
+        }
+    }
+}
+
+/// Top-level selector consumed by `SandboxFactory::detect_with`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SandboxConfig {
+    /// Config for the default microsandbox backend.
+    pub microsandbox: MicrosandboxConfig,
+    /// Config for the bypass `HostExecSandbox`.
+    pub hostexec: HostExecConfig,
 }
 
 #[cfg(test)]
