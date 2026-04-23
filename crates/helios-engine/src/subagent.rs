@@ -160,10 +160,7 @@ where
     /// by value; callers needing a shared spawner across async tasks wrap
     /// it in `Arc`.
     #[must_use]
-    pub fn new(
-        parent_ctx: AgentContext<M, D, P, H, Mem, V, E, Sb>,
-        parent_depth: u8,
-    ) -> Self {
+    pub fn new(parent_ctx: AgentContext<M, D, P, H, Mem, V, E, Sb>, parent_depth: u8) -> Self {
         Self {
             parent_ctx,
             parent_depth,
@@ -189,10 +186,7 @@ where
     /// `#[doc(hidden)]` signals "engine-internal".
     #[doc(hidden)]
     #[must_use]
-    pub fn build_filtered_dispatcher(
-        &self,
-        spec: &SubagentSpec,
-    ) -> FilteredDispatcher<D> {
+    pub fn build_filtered_dispatcher(&self, spec: &SubagentSpec) -> FilteredDispatcher<D> {
         FilteredDispatcher::new(
             Arc::clone(&self.parent_ctx.dispatcher),
             spec.tool_allowlist.clone(),

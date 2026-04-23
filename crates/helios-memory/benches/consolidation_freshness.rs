@@ -74,7 +74,12 @@ fn probe_backend() -> Option<String> {
 /// Returns the elapsed time on success, or `deadline` if the fact never
 /// surfaced (bench iteration records the upper bound — aggregator
 /// flags it as gate failure because elapsed ≥ 60 s threshold).
-async fn wait_for_fact(port: &LunarisPort, sid: SessionId, marker: &str, deadline: Duration) -> Duration {
+async fn wait_for_fact(
+    port: &LunarisPort,
+    sid: SessionId,
+    marker: &str,
+    deadline: Duration,
+) -> Duration {
     let start = Instant::now();
     loop {
         let elapsed = start.elapsed();

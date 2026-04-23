@@ -17,9 +17,9 @@ use async_trait::async_trait;
 use futures::stream::{self, BoxStream};
 
 use helios_core::error::{HeliosError, HeliosResult};
-use helios_core::tool::ToolEvent as CoreToolEvent;
 use helios_core::hook::{HookEnvelope, HookEvent, HookOutcome};
 use helios_core::id::ToolCallId;
+use helios_core::tool::ToolEvent as CoreToolEvent;
 use helios_core::tool::{ToolCall, ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::{CancellationToken, Dispatcher, HookEngine};
 
@@ -72,12 +72,11 @@ struct RecordingHookEngine {
 }
 #[async_trait]
 impl HookEngine for RecordingHookEngine {
-    async fn fire(
-        &self,
-        event: HookEvent,
-        _env: HookEnvelope,
-    ) -> HeliosResult<Vec<HookOutcome>> {
-        self.calls.lock().expect("lock RecordingHookEngine").push(event);
+    async fn fire(&self, event: HookEvent, _env: HookEnvelope) -> HeliosResult<Vec<HookOutcome>> {
+        self.calls
+            .lock()
+            .expect("lock RecordingHookEngine")
+            .push(event);
         Ok(Vec::new())
     }
 }
@@ -160,7 +159,7 @@ async fn test_cancel_mid_stream() {
     canceller.await.expect("join canceller");
 
     match res {
-        Err(HeliosError::Cancelled(_)) => {}
+        Err(HeliosError::Cancelled(_)) => {},
         other => panic!("expected HeliosError::Cancelled, got {other:?}"),
     }
     // Cancel must land within 40 ms of the 25 ms fire — i.e. total < 65 ms.
@@ -172,13 +171,8 @@ async fn test_cancel_mid_stream() {
 
 #[tokio::test]
 async fn test_filtered_dispatcher_allow() {
-    let inner = MockDispatcher::new(
-        MockDispatcherConfig::default().with_concurrency_safe(true),
-    );
-    let filter = FilteredDispatcher::new(
-        Arc::new(inner),
-        ["Read".to_string(), "Bash".to_string()],
-    );
+    let inner = MockDispatcher::new(MockDispatcherConfig::default().with_concurrency_safe(true));
+    let filter = FilteredDispatcher::new(Arc::new(inner), ["Read".to_string(), "Bash".to_string()]);
     let call = make_call("Read");
     let ctx = ToolCtx::for_test(
         helios_core::tool::SessionSnapshot {
@@ -195,13 +189,8 @@ async fn test_filtered_dispatcher_allow() {
 
 #[tokio::test]
 async fn test_filtered_dispatcher_reject() {
-    let inner = MockDispatcher::new(
-        MockDispatcherConfig::default().with_concurrency_safe(true),
-    );
-    let filter = FilteredDispatcher::new(
-        Arc::new(inner),
-        ["Read".to_string(), "Bash".to_string()],
-    );
+    let inner = MockDispatcher::new(MockDispatcherConfig::default().with_concurrency_safe(true));
+    let filter = FilteredDispatcher::new(Arc::new(inner), ["Read".to_string(), "Bash".to_string()]);
     let call = make_call("Write");
     let ctx = ToolCtx::for_test(
         helios_core::tool::SessionSnapshot {

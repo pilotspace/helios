@@ -79,10 +79,7 @@ impl Fault {
 /// `FaultyMockProvider`-like helper — per advisor note we skip a full
 /// `Model` trait impl; each fault is a specific `Pin<Box<dyn Stream>>`
 /// shape built from `async_stream::stream!` + `tokio::time::sleep`.
-fn faulty_stream(
-    fault: Fault,
-    iter: u32,
-) -> Pin<Box<dyn Stream<Item = StreamEvent> + Send>> {
+fn faulty_stream(fault: Fault, iter: u32) -> Pin<Box<dyn Stream<Item = StreamEvent> + Send>> {
     match fault {
         Fault::HangAtEventN => {
             // Emit N (here N=1) valid event, then hang forever. The watchdog
@@ -166,8 +163,7 @@ async fn run_one(fault: Fault, iter: u32) -> Result<(), String> {
     let sink = NullSink;
     let cancel = CancellationToken::new();
 
-    let result =
-        consume_stream_with_watchdog(stream, cancel, PER_ITER_BUDGET, &sink).await;
+    let result = consume_stream_with_watchdog(stream, cancel, PER_ITER_BUDGET, &sink).await;
 
     match (fault, &result) {
         // Watchdog-trip-expected faults.
@@ -222,8 +218,7 @@ async fn stream_watchdog_chaos_10k() {
     }
 
     let total_runs = ITERS + CLEAN_ITERS;
-    let accuracy_percent =
-        (total_runs - failures.len() as u32) as f64 / total_runs as f64 * 100.0;
+    let accuracy_percent = (total_runs - failures.len() as u32) as f64 / total_runs as f64 * 100.0;
 
     let report = ChaosRunReport {
         suite: "stream_watchdog".into(),

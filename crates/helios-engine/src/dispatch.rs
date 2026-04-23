@@ -49,7 +49,8 @@ use helios_core::hook::{HookEnvelope, HookEvent, HookPayload, HookSpecificOutcom
 use helios_core::permission::{Decision, PermissionMode};
 use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::{
-    Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox, Verifier,
+    ApprovalPrompt, ApprovalResponse, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy,
+    Sandbox, Verifier,
 };
 
 use crate::context::AgentContext;
@@ -214,10 +215,22 @@ where
             });
         },
         Decision::Ask => {
-            // Wave 5 (plan 05-06) will route this through ask_user.
-            return Err(HeliosError::PolicyDenied {
-                reason: "Ask not yet wired (safe-default deny)".into(),
-            });
+            // Plan 09-04 (D-37): route the approval through the EventSink.
+            // Non-interactive sinks return Deny; TuiSink bridges to the App
+            // loop's approval modal. `Selected(_)` is reserved for v0.2.0 —
+            // the alpha treats it as Deny per safe-default.
+            match ctx
+                .sink
+                .ask_user(ApprovalPrompt::ToolUse { call: &call })
+                .await
+            {
+                ApprovalResponse::Approve => {},
+                ApprovalResponse::Deny | ApprovalResponse::Selected(_) => {
+                    return Err(HeliosError::PolicyDenied {
+                        reason: "user denied approval".into(),
+                    });
+                },
+            }
         },
     }
 
