@@ -1,0 +1,10 @@
+---
+source: crates/helios-tui/tests/integration_mock_session.rs
+expression: plan_tree_band
+---
+┌TRANSCRIPT───────────────────────────────────────────────────────┐┌PLAN───────────────────────────┐
+│user: Refactor the cache layer.                                  ││✓ Refactor cache               │
+│assistant: I'll plan, then run the tests.                        ││  ✓ Read cache.rs              │
+│  ⏳                                                              ││                               │
+│                                                                 ││[✓ 1/1] Read cache.rs (12ms)   │
+│                                                                 ││[✓ 3/3] Refactor cache (42ms)  │
