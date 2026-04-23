@@ -39,6 +39,11 @@ lunaris     = { path = "../lunaris/crates/lunaris" }
 serde       = { version = "1.0.228", features = ["derive"] }
 serde_json  = "1.0.149"
 once_cell   = "1.21.4"
+# Phase 6 plan 06-02-06: DETECT_CACHE uses a parking_lot RwLock so the
+# test-only `reset_detect_cache()` can acquire a write lock without the
+# unsafe knobs `std::sync::OnceLock` would require. Narrow-guard pattern —
+# never hold a guard across `.await` (satisfies clippy::await_holding_lock).
+parking_lot = "0.12.3"
 thiserror   = "2.0.18"
 tokio       = { version = "1.48.0", features = ["macros", "rt-multi-thread", "sync"] }
 tokio-stream = "0.1.17"

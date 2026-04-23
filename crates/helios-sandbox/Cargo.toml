@@ -37,6 +37,8 @@ tokio-stream = { workspace = true }
 tokio-util   = { workspace = true }
 tracing      = { workspace = true }
 once_cell    = { workspace = true }
+parking_lot  = { workspace = true }
+tempfile     = { workspace = true }
 uuid         = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
@@ -47,3 +49,17 @@ serde_json   = { workspace = true }
 # variants whose payload is `bytes::Bytes` (upstream SDK choice).
 bytes        = "1.9"
 async-trait  = { workspace = true }
+
+# Integration tests that use the test-only `new_with_env_snapshot` ctor and
+# the `detect_with_probe` test-seam — both gated behind
+# `dangerous-test-helpers`. `cargo test -p helios-sandbox --all-features`
+# runs them; default-features `cargo test` skips them cleanly.
+[[test]]
+name             = "hostexec_unit"
+path             = "tests/hostexec_unit.rs"
+required-features = ["dangerous-test-helpers"]
+
+[[test]]
+name             = "factory_detect"
+path             = "tests/factory_detect.rs"
+required-features = ["dangerous-test-helpers"]
