@@ -77,3 +77,33 @@ impl InputPane {
         frame.render_widget(Paragraph::new(body).block(block), area);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// UI-SPEC §11 #8: input pane grows from 3 rows to 8 rows as content
+    /// lines exceed 3. `height_rows()` is clamped to `3..=8`.
+    #[test]
+    fn input_grows_from_3_to_8_rows() {
+        let mut pane = InputPane::new();
+        // Default (empty textarea is one empty line): at the 3-row floor.
+        assert_eq!(pane.height_rows(), 3, "empty input sits at 3-row floor");
+
+        // Insert 5 newlines → 6 lines of content → grows to 6 rows.
+        pane.insert_paste("a\nb\nc\nd\ne\nf");
+        assert_eq!(
+            pane.height_rows(),
+            6,
+            "6 content lines should grow pane to 6 rows"
+        );
+
+        // Add enough newlines to exceed the 8-row ceiling.
+        pane.insert_paste("\ng\nh\ni\nj\nk\nl\nm");
+        assert_eq!(
+            pane.height_rows(),
+            8,
+            "pane must clamp to the 8-row ceiling"
+        );
+    }
+}

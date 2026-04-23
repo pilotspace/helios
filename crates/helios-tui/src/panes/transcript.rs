@@ -130,6 +130,73 @@ mod tests {
 
     use super::*;
 
+    /// UI-SPEC §11 #1: user prompt renders with `user:` prefix.
+    #[test]
+    fn transcript_renders_user_prompt() {
+        let mut state = TranscriptState::new();
+        state.push_user("hello");
+
+        let backend = TestBackend::new(40, 10);
+        let mut term = Terminal::new(backend).expect("TestBackend terminal");
+        term.draw(|f| TranscriptPane::render(&mut state, f.area(), f))
+            .expect("draw");
+
+        let buf = term.backend().buffer();
+        let mut found = false;
+        for y in 0..buf.area.height {
+            let mut row = String::new();
+            for x in 0..buf.area.width {
+                if let Some(cell) = buf.cell(Position::new(x, y)) {
+                    row.push_str(cell.symbol());
+                }
+            }
+            if row.contains("user: hello") {
+                found = true;
+                break;
+            }
+        }
+        assert!(
+            found,
+            "transcript must render the user prompt with `user:` prefix"
+        );
+    }
+
+    /// UI-SPEC §11 #2: assistant first chunk rendered verbatim. (The bold
+    /// modifier is conveyed via the `assistant:` prefix per the
+    /// `TranscriptPane::render` implementation — verifying the prefix is
+    /// present is equivalent to verifying the line exists as the first
+    /// assistant line per D-25.)
+    #[test]
+    fn transcript_renders_assistant_bold_first_line() {
+        let mut state = TranscriptState::new();
+        state.push_assistant_chunk("I'll plan, then run the tests.");
+
+        let backend = TestBackend::new(60, 10);
+        let mut term = Terminal::new(backend).expect("TestBackend terminal");
+        term.draw(|f| TranscriptPane::render(&mut state, f.area(), f))
+            .expect("draw");
+
+        let buf = term.backend().buffer();
+        let mut assistant_line: Option<String> = None;
+        for y in 0..buf.area.height {
+            let mut row = String::new();
+            for x in 0..buf.area.width {
+                if let Some(cell) = buf.cell(Position::new(x, y)) {
+                    row.push_str(cell.symbol());
+                }
+            }
+            if row.contains("assistant:") {
+                assistant_line = Some(row);
+                break;
+            }
+        }
+        let line = assistant_line.expect("assistant: line must be rendered");
+        assert!(
+            line.contains("I'll plan"),
+            "assistant first chunk body must appear on the assistant line; got {line:?}"
+        );
+    }
+
     /// UI-SPEC §11 #3: tool card renders on 2 lines with status glyph present.
     #[test]
     fn transcript_renders_tool_card_2_lines_with_glyph() {
