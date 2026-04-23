@@ -1,0 +1,47 @@
+{
+  "mean": {
+    "point_estimate": 150000000.0,
+    "standard_error": 2000000.0,
+    "confidence_interval": {
+      "confidence_level": 0.95,
+      "lower_bound": 148000000.0,
+      "upper_bound": 152000000.0
+    }
+  },
+  "median": {
+    "point_estimate": 149000000.0,
+    "standard_error": 0.0,
+    "confidence_interval": {
+      "confidence_level": 0.95,
+      "lower_bound": 149000000.0,
+      "upper_bound": 149000000.0
+    }
+  },
+  "std_dev": {
+    "point_estimate": 10000000.0,
+    "standard_error": 0.0,
+    "confidence_interval": {
+      "confidence_level": 0.95,
+      "lower_bound": 9500000.0,
+      "upper_bound": 10500000.0
+    }
+  },
+  "median_abs_dev": {
+    "point_estimate": 8000000.0,
+    "standard_error": 0.0,
+    "confidence_interval": {
+      "confidence_level": 0.95,
+      "lower_bound": 7800000.0,
+      "upper_bound": 8200000.0
+    }
+  },
+  "slope": {
+    "point_estimate": 150000000.0,
+    "standard_error": 100000.0,
+    "confidence_interval": {
+      "confidence_level": 0.95,
+      "lower_bound": 149900000.0,
+      "upper_bound": 150100000.0
+    }
+  }
+}

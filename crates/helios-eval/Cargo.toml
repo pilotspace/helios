@@ -42,3 +42,8 @@ tempfile      = { workspace = true }
 helios-memory = { path = "../helios-memory", features = ["dev-no-lunaris"] }
 helios-engine = { path = "../helios-engine" }
 tokio         = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+# Plan 08-5-01 — perf_collector_fixture test needs mtime manipulation to
+# exercise the >24h staleness warning path. `filetime` is a stable, tiny
+# shim around `utimensat(2)` / equivalent, already used transitively by
+# `tempfile` so no new transitive deps land.
+filetime      = "0.2"
