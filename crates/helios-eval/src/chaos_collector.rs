@@ -50,7 +50,7 @@ pub struct ChaosRunReport {
 }
 
 /// Aggregated chaos-gate view — consumed by the BENCH-04 ship gate.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct ChaosGateResults {
     /// Zero-false-positive stream-watchdog accuracy. `f64::NAN` when no
     /// run was found within the freshness horizon.
