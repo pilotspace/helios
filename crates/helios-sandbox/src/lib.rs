@@ -69,7 +69,7 @@ mod tests {
     fn crate_compiles() {
         // Construct the default consent sentinel — proves the re-export chain
         // compiles from the crate root.
-        let _deny = AlwaysDeny;
+        let _ = AlwaysDeny;
         // Discriminants are distinct so the enum is not a unit alias.
         assert_ne!(
             SandboxBackend::Microsandbox as u8,
