@@ -63,6 +63,57 @@ impl Contamination {
     }
 }
 
+/// Model training cutoffs as of 2026-04-23 (ISO-8601 `YYYY-MM-DD`).
+///
+/// Sorted lexically is equivalent to chronologically for well-formed
+/// ISO-8601 dates — [`classify_by_cutoff`] relies on this and never calls
+/// a real date parser.
+///
+/// Populated from RESEARCH §6; covers the default two-tier orchestrator's
+/// planner + executor models plus the OpenAI defaults. New models appended
+/// here on landing; pre-existing rows frozen for reproducibility of past
+/// scorecards.
+pub const CUTOFFS: &[(&str, &str)] = &[
+    ("claude-opus-4-7", "2026-01-15"),
+    ("claude-haiku-4-5", "2025-10-01"),
+    ("claude-sonnet-4-5", "2025-10-01"),
+    ("gpt-5-4", "2025-12-01"),
+    ("gpt-5-1", "2025-06-01"),
+];
+
+/// Look up a model's training cutoff date in [`CUTOFFS`]. `None` when the
+/// model name is not tracked — triggers the "insufficient metadata" Low
+/// classification in [`classify_by_cutoff`].
+#[must_use]
+pub fn model_cutoff(name: &str) -> Option<&'static str> {
+    CUTOFFS
+        .iter()
+        .find_map(|(n, d)| (*n == name).then_some(*d))
+}
+
+/// Default per-suite classifier used by `SweBenchPro` (and any suite whose
+/// contamination signal is "does the training-data cutoff cover this
+/// repo?"):
+///
+/// - `Risk::High` iff `repo_cutoff < model_cutoff` (ISO-8601 lex).
+/// - `Risk::Low` iff `repo_cutoff >= model_cutoff`.
+/// - `Risk::Low` ("insufficient metadata") when either side is absent.
+///
+/// τ-Bench suites synthesize their own state and short-circuit to Low
+/// without calling this helper; GAIA overrides to Medium (see suite impl).
+#[must_use]
+pub fn classify_by_cutoff(repo_cutoff: Option<&str>, model_name: &str) -> Contamination {
+    match (repo_cutoff, model_cutoff(model_name)) {
+        (Some(repo), Some(model)) if repo < model => {
+            Contamination::high(format!("repo cutoff {repo} < model cutoff {model}"))
+        },
+        (Some(repo), Some(model)) => Contamination::low(format!(
+            "repo cutoff {repo} >= model cutoff {model}"
+        )),
+        _ => Contamination::low("insufficient metadata to classify"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Contamination, Risk, classify_by_cutoff, model_cutoff};
