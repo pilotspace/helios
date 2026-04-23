@@ -1,8 +1,15 @@
 //! App event types + `QuitLatch` double-tap detector.
 //!
-//! **RED STUB** — filled in by the Task 1 GREEN commit.
-
-#![allow(dead_code, missing_docs)]
+//! [`AppEvent`] is the unified event kind that feeds [`crate::app::App`]'s
+//! handler methods — produced by merging crossterm's [`EventStream`], the
+//! engine's `AgentEvent` mpsc, a 33 ms tick interval (D-08), and a shutdown
+//! signal.
+//!
+//! [`QuitLatch`] enforces the Ctrl+C double-tap-to-quit semantic per
+//! REQUIREMENTS TUI-03 — second tap within 500 ms returns
+//! [`QuitDecision::Quit`]; anything outside the window only re-arms.
+//!
+//! [`EventStream`]: ratatui::crossterm::event::EventStream
 
 use std::time::{Duration, Instant};
 
@@ -12,12 +19,19 @@ use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 /// Unified app event merged from crossterm + engine + tick + shutdown.
 #[derive(Debug)]
 pub enum AppEvent {
+    /// Raw key press (pre-filtered to `KeyEventKind::Press`).
     Key(KeyEvent),
+    /// Bracketed paste payload.
     Paste(String),
+    /// Terminal resize (cols, rows).
     Resize(u16, u16),
+    /// Mouse event — accepted but ignored in alpha (D-17).
     Mouse(MouseEvent),
+    /// 33 ms tick for spinners + transcript coalescing (D-08, D-26).
     Tick,
+    /// Engine-originated event routed through the App state machine.
     Agent(AgentEvent),
+    /// Graceful shutdown signal.
     Shutdown,
 }
 
@@ -27,18 +41,31 @@ pub struct QuitLatch {
     last_tap: Option<Instant>,
 }
 
+/// Outcome of a `QuitLatch::tap`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum QuitDecision {
+    /// Single tap recorded — waiting for a partner.
     Armed,
+    /// Partner arrived within the window — quit.
     Quit,
 }
 
 const QUIT_WINDOW: Duration = Duration::from_millis(500);
 
 impl QuitLatch {
-    /// STUB: always returns Armed — strengthened in GREEN.
-    pub fn tap(&mut self, _now: Instant) -> QuitDecision {
-        QuitDecision::Armed
+    /// Record a Ctrl+C tap at `now`. Returns [`QuitDecision::Quit`] iff the
+    /// previous tap landed within [`QUIT_WINDOW`]; otherwise arms the latch.
+    pub fn tap(&mut self, now: Instant) -> QuitDecision {
+        let quit = self
+            .last_tap
+            .is_some_and(|prev| now.duration_since(prev) <= QUIT_WINDOW);
+        if quit {
+            self.last_tap = None;
+            QuitDecision::Quit
+        } else {
+            self.last_tap = Some(now);
+            QuitDecision::Armed
+        }
     }
 }
 
