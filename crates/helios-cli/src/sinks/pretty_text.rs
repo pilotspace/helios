@@ -145,7 +145,8 @@ mod tests {
                 buf: Arc::clone(&buf),
             }),
         );
-        sink.emit(AgentEvent::UserPrompt { text: "hi".into() }).await;
+        sink.emit(AgentEvent::UserPrompt { text: "hi".into() })
+            .await;
         let g = buf.lock().await;
         let s = String::from_utf8(g.clone()).expect("utf8");
         // No ANSI escape codes.
@@ -162,7 +163,8 @@ mod tests {
                 buf: Arc::clone(&buf),
             }),
         );
-        sink.emit(AgentEvent::UserPrompt { text: "hi".into() }).await;
+        sink.emit(AgentEvent::UserPrompt { text: "hi".into() })
+            .await;
         let g = buf.lock().await;
         let s = String::from_utf8(g.clone()).expect("utf8");
         assert!(s.contains("\x1b["), "ANSI expected, got: {s:?}");

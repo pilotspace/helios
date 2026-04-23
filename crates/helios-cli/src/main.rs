@@ -13,42 +13,73 @@
 //! locked in `lib.rs`.
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Parser;
 use helios_cli::cli::{self, Cli, Commands};
-use helios_cli::exit::{VerifyTrackerSnapshot, from_helios_error};
+use helios_cli::exit::from_helios_error;
+use helios_cli::runner::{CliFlags, CliRunnerBuilder};
+use helios_cli::verify_tracker::VerifyTrackerSink;
 use helios_core::error::{HeliosError, HeliosResult, ModelError};
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    let result = dispatch(cli).await;
-    let snapshot = VerifyTrackerSnapshot::default();
+    // Holder for the verify-tracker produced by `-p` dispatch (if any) so
+    // the exit-code mapper can disambiguate `MaxTurns` → 4 vs. 5.
+    let tracker_slot: std::sync::Mutex<Option<Arc<VerifyTrackerSink>>> =
+        std::sync::Mutex::new(None);
+    let result = dispatch(cli, &tracker_slot).await;
+
+    let snapshot = tracker_slot
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|t| t.snapshot()))
+        .unwrap_or_default();
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("helios: {err}");
             let code = from_helios_error(&err, &snapshot);
-            // `ExitCode::from` accepts u8; exit codes 0-5 fit.
             #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
             ExitCode::from(code as u8)
         },
     }
 }
 
-async fn dispatch(cli: Cli) -> HeliosResult<()> {
+async fn dispatch(
+    cli: Cli,
+    tracker_slot: &std::sync::Mutex<Option<Arc<VerifyTrackerSink>>>,
+) -> HeliosResult<()> {
     if cli.debug_helios_md {
-        return Err(HeliosError::Model(ModelError(
-            "--debug-helios-md not yet wired — Wave 2 (plan 08-01)".into(),
-        )));
+        let cwd = std::env::current_dir().map_err(HeliosError::from)?;
+        let home = dirs::home_dir().unwrap_or_else(|| cwd.clone());
+        let md = helios_engine::helios_md::HeliosMd::default();
+        let composed = md.compose(&cwd, &home)?;
+        println!("{composed}");
+        return Ok(());
     }
 
-    if cli.prompt.is_some() {
-        return Err(HeliosError::Model(ModelError(
-            "-p/--prompt not yet wired — Wave 2 (plan 08-01)".into(),
-        )));
+    if let Some(prompt) = cli.prompt.clone() {
+        let flags = CliFlags {
+            model: cli.model.clone(),
+            planner: cli.planner.clone(),
+            executor: cli.executor.clone(),
+            output_format: cli.output_format,
+            bare: cli.bare,
+            dangerously_skip_permissions: cli.dangerously_skip_permissions,
+            max_turns: None,
+            permission_mode: None,
+            cwd: None,
+        };
+        let run = CliRunnerBuilder::build_and_run_prompt(prompt, flags).await?;
+        if let Ok(mut g) = tracker_slot.lock() {
+            *g = Some(run.verify_tracker);
+        }
+        let _ = run.session; // drop
+        return Ok(());
     }
 
     match cli.command {

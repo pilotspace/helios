@@ -65,9 +65,7 @@ mod tests {
     #[test]
     fn envelope_flattens_user_prompt() {
         let sid = SessionId::new();
-        let ev = AgentEvent::UserPrompt {
-            text: "hi".into(),
-        };
+        let ev = AgentEvent::UserPrompt { text: "hi".into() };
         let line = NdjsonLine {
             schema_version: SCHEMA_VERSION,
             session_id: sid,

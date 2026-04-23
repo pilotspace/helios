@@ -129,7 +129,8 @@ mod tests {
             buf: Arc::clone(&buf),
         };
         let sink = StreamJsonSink::new_writer(SessionId::new(), Box::new(writer));
-        sink.emit(AgentEvent::UserPrompt { text: "hi".into() }).await;
+        sink.emit(AgentEvent::UserPrompt { text: "hi".into() })
+            .await;
         sink.emit(AgentEvent::SessionCancelled).await;
 
         let g = buf.lock().await;
