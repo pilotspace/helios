@@ -145,6 +145,43 @@ pub const KNOWN_PRICING: &[(ProviderModelKey, Pricing)] = &[
     ),
 ];
 
+/// D-33 — zero-rate [`Pricing::Single`] override for any slug ending in
+/// `":free"`. Returns `None` for slugs lacking the suffix so callers can
+/// fall through to [`lookup`].
+///
+/// The returned `Pricing::Single` carries `cache_*_per_million: None`
+/// (`OpenRouter` free-tier models do not expose cache pricing; the cost sink
+/// treats `None` as "unsupported" rather than "zero").
+///
+/// This helper is consumed by `helios_eval::cost::CostTrackerSink`
+/// **before** falling back to `lookup(&ModelSpec)` so the `helios_core`
+/// `Pricing` enum stays closed over `Single | TwoTier` (no `Free` variant).
+///
+/// # Example
+///
+/// ```
+/// # use helios_provider::pricing::free_override;
+/// # use helios_core::model::Pricing;
+/// assert!(matches!(
+///     free_override("google/gemma-4-26b-a4b-it:free"),
+///     Some(Pricing::Single { prompt_per_million, .. }) if prompt_per_million == 0.0
+/// ));
+/// assert!(free_override("google/gemma-4-26b-a4b-it").is_none());
+/// ```
+#[must_use]
+pub fn free_override(slug: &str) -> Option<Pricing> {
+    if slug.ends_with(":free") {
+        Some(Pricing::Single {
+            prompt_per_million: 0.0,
+            completion_per_million: 0.0,
+            cache_write_per_million: None,
+            cache_read_per_million: None,
+        })
+    } else {
+        None
+    }
+}
+
 /// Zero-rate [`Pricing::Single`] fallback. Phase 7 cost-tracking surfaces
 /// this as "pricing-unavailable" (not as "free model"); Phase 9 TUI
 /// renders an asterisk suffix via [`is_known`].
@@ -193,7 +230,7 @@ pub fn is_known(spec: &ModelSpec) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{KNOWN_PRICING, ProviderModelKey, is_known, lookup, unknown};
+    use super::{KNOWN_PRICING, ProviderModelKey, free_override, is_known, lookup, unknown};
     use helios_core::model::{ModelSpec, Pricing, Provider};
 
     /// Construct a `ModelSpec::Single` for Anthropic with the given name.
@@ -398,6 +435,51 @@ mod tests {
                 assert!(cache_read_per_million.is_none());
             },
             other @ Pricing::TwoTier { .. } => panic!("expected Single, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn free_override_matches_free_suffix_slugs() {
+        // Three distinct slugs with `:free` suffix all resolve to zero-rate Single.
+        for slug in [
+            "google/gemma-4-26b-a4b-it:free",
+            "meta-llama/llama-3-70b-instruct:free",
+            "mistralai/mistral-7b:free",
+        ] {
+            match free_override(slug) {
+                Some(Pricing::Single {
+                    prompt_per_million,
+                    completion_per_million,
+                    cache_write_per_million,
+                    cache_read_per_million,
+                }) => {
+                    assert!((prompt_per_million - 0.0).abs() < f64::EPSILON, "{slug}");
+                    assert!((completion_per_million - 0.0).abs() < f64::EPSILON, "{slug}");
+                    assert!(cache_write_per_million.is_none(), "{slug}");
+                    assert!(cache_read_per_million.is_none(), "{slug}");
+                },
+                Some(Pricing::TwoTier { .. }) => panic!("{slug}: expected Single, got TwoTier"),
+                None => panic!("{slug}: expected Some(zero-rate Single), got None"),
+            }
+        }
+    }
+
+    #[test]
+    fn free_override_returns_none_for_non_free_slugs() {
+        // Plain slugs fall through to `lookup(&ModelSpec)` at the caller.
+        for slug in [
+            "google/gemma-4-26b-a4b-it", // no suffix
+            "claude-opus-4-7",           // Anthropic known-pricing slug
+            "gpt-5",                     // OpenAI known-pricing slug
+            ":free",                     // degenerate — ends with :free but empty body
+        ] {
+            if slug == ":free" {
+                // Even the degenerate case short-circuits — `:free` suffix is
+                // the only signal the helper needs. Documenting the behavior.
+                assert!(free_override(slug).is_some(), "degenerate :free");
+            } else {
+                assert!(free_override(slug).is_none(), "{slug} must return None");
+            }
         }
     }
 

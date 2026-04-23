@@ -32,7 +32,7 @@ use helios_core::id::SessionId;
 use helios_core::model::{ModelSpec, Pricing, TokenUsage};
 use helios_core::tool::ToolCall;
 use helios_core::traits::EventSink;
-use helios_provider::pricing::{PricingOverride, lookup};
+use helios_provider::pricing::{PricingOverride, free_override, lookup};
 use parking_lot::Mutex;
 
 use crate::scorecard::CostBreakdown;
@@ -152,13 +152,56 @@ where
         acc.completion_tokens += c.completion;
         acc.cache_read_tokens += c.cache_read;
         acc.cache_creation_tokens += c.cache_creation;
-        match pricing_to_usd(&lookup(spec), c) {
+        // D-33: `:free` suffix short-circuit. Applied BEFORE `lookup` so a
+        // true-zero free-tier slug (e.g. `google/gemma-4-26b-a4b-it:free`)
+        // resolves to `Some(0.0)` instead of being misread as "pricing
+        // unknown" by the historical zero-rate-sentinel heuristic in
+        // `pricing_to_usd`. TwoTier is handled per-tier by `resolve_pricing`.
+        if let Some(usd_for_bucket) = free_usd_for(spec) {
+            usd += usd_for_bucket;
+            continue;
+        }
+        match pricing_to_usd(&resolve_pricing(spec), c) {
             Some(v) => usd += v,
             None => any_unknown = true,
         }
     }
     acc.usd_total = if any_unknown { None } else { Some(usd) };
     acc
+}
+
+/// D-33 — per-tier `:free` short-circuit aware pricing resolution.
+///
+/// For `ModelSpec::Single`, returns `free_override(name)` if the slug ends
+/// in `:free`, otherwise delegates to [`lookup`]. For `ModelSpec::TwoTier`,
+/// applies the override independently to each tier and composes a
+/// [`Pricing::TwoTier`] so `pricing_to_usd` can attribute each tier
+/// correctly.
+fn resolve_pricing(spec: &ModelSpec) -> Pricing {
+    match spec {
+        ModelSpec::Single { name, .. } => {
+            free_override(name).unwrap_or_else(|| lookup(spec))
+        },
+        ModelSpec::TwoTier { planner, executor } => Pricing::TwoTier {
+            planner: Box::new(resolve_pricing(planner)),
+            executor: Box::new(resolve_pricing(executor)),
+        },
+    }
+}
+
+/// D-33 — returns `Some(0.0)` when every tier of `spec` is `:free`.
+/// Returns `None` when any tier lacks the `:free` suffix, signalling that
+/// the caller should fall through to the standard `pricing_to_usd` path.
+fn free_usd_for(spec: &ModelSpec) -> Option<f64> {
+    match spec {
+        ModelSpec::Single { name, .. } => free_override(name).map(|_| 0.0),
+        ModelSpec::TwoTier { planner, executor } => {
+            match (free_usd_for(planner), free_usd_for(executor)) {
+                (Some(_), Some(_)) => Some(0.0),
+                _ => None,
+            }
+        },
+    }
 }
 
 /// Compute USD for `c` tokens at `p` rates. Returns `None` when `p` is
@@ -326,6 +369,43 @@ mod tests {
         let t = CostTracker::new(anth("claude-opus-4-7"));
         let agg = t.snapshot_aggregate();
         assert_eq!(agg.prompt_tokens, 0);
+        assert_eq!(agg.usd_total, Some(0.0));
+    }
+
+    #[test]
+    fn cost_tracker_sink_zero_rate_for_free_slug() {
+        // D-33 evidence path: the sink consults `free_override` BEFORE
+        // falling back to `pricing::lookup`. A slug ending `:free` must
+        // produce `Some(0.0)` on snapshot even for large token counts —
+        // proves the short-circuit runs ahead of the zero-rate-sentinel
+        // heuristic that would otherwise flip the aggregate to `None`.
+        let spec = ModelSpec::Single {
+            provider: Provider::Custom,
+            name: "google/gemma-4-26b-a4b-it:free".to_owned(),
+            version: None,
+        };
+        let tracker = CostTracker::new(spec.clone());
+        let sid = SessionId::new();
+        tracker.record(
+            sid,
+            spec.clone(),
+            &TokenUsage {
+                prompt_tokens: 1_000_000,
+                completion_tokens: 1_000_000,
+                cache_read_tokens: 0,
+                cache_creation_tokens: 0,
+            },
+        );
+        let row = tracker.snapshot_for_session(sid);
+        assert_eq!(row.prompt_tokens, 1_000_000);
+        assert_eq!(row.completion_tokens, 1_000_000);
+        assert_eq!(
+            row.usd_total,
+            Some(0.0),
+            "free-tier slug must resolve to $0.00, not None (unknown)"
+        );
+        // Aggregate across the whole tracker must agree.
+        let agg = tracker.snapshot_aggregate();
         assert_eq!(agg.usd_total, Some(0.0));
     }
 

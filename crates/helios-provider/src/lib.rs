@@ -45,7 +45,7 @@ pub mod two_tier;
 pub use anthropic::{AnthropicConfig, AnthropicModel, CacheControlPolicy};
 pub use mock::{MockModel, MockModelBuilder};
 pub use openai::{OpenAIConfig, OpenAIModel};
-pub use pricing::{KNOWN_PRICING, PricingOverride, ProviderModelKey, is_known, lookup};
+pub use pricing::{KNOWN_PRICING, PricingOverride, ProviderModelKey, free_override, is_known, lookup};
 pub use registry::{ProviderFactory, ProviderRegistry};
 pub use retry::RetryPolicy;
 pub use two_tier::TwoTierModel;
