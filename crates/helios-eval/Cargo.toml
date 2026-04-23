@@ -10,9 +10,10 @@ authors.workspace      = true
 [lib]
 path = "src/lib.rs"
 
-[[bin]]
-name = "helios-eval-bin"
-path = "src/bin/helios-eval-bin.rs"
+# `helios-eval-bin` moved to `crates/helios-cli/src/bin/helios-eval-bin.rs`
+# in Wave 3 (plan 08-02) to share the `helios_cli::runner::CliRunnerBuilder`
+# composition without creating a `helios-cli` ↔ `helios-eval` dep cycle.
+# See 08-02-SUMMARY.md §R-8 for rationale.
 
 [dependencies]
 helios-core     = { path = "../helios-core" }

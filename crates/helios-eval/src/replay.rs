@@ -150,8 +150,8 @@ mod tests {
     use helios_core::model::{ModelSpec, Provider};
     use helios_core::traits::MemoryPort;
     use helios_engine::testing::{
-        MockDispatcher, MockDispatcherConfig, MockModel, MockSandbox, MockVerifier,
-        NoopHookEngine, NoopPolicy, NullSinkLocal,
+        MockDispatcher, MockDispatcherConfig, MockModel, MockSandbox, MockVerifier, NoopHookEngine,
+        NoopPolicy, NullSinkLocal,
     };
     use helios_memory::InMemoryPort;
     use tokio_util::sync::CancellationToken;

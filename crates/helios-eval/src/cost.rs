@@ -179,9 +179,7 @@ where
 /// correctly.
 fn resolve_pricing(spec: &ModelSpec) -> Pricing {
     match spec {
-        ModelSpec::Single { name, .. } => {
-            free_override(name).unwrap_or_else(|| lookup(spec))
-        },
+        ModelSpec::Single { name, .. } => free_override(name).unwrap_or_else(|| lookup(spec)),
         ModelSpec::TwoTier { planner, executor } => Pricing::TwoTier {
             planner: Box::new(resolve_pricing(planner)),
             executor: Box::new(resolve_pricing(executor)),

@@ -1,10 +1,20 @@
 //! `helios-eval-bin` — thin benchmark harness binary.
 //!
-//! Parses argv, builds an [`EvalRunner`] wired to the mock engine harness
-//! (Phase 7's job is CLI plumbing; Phase 8 swaps in real provider +
-//! sandbox), runs the selected suite end-to-end, and emits a
-//! [`Scorecard`] to stdout in JSON (default) or Markdown, or writes it to
-//! the file paths supplied via `--output` / `--output-md`.
+//! Wave 3 (plan 08-02) refactor: this bin now shares the
+//! [`helios_cli::runner::CliRunnerBuilder::build_eval_context`] assembly
+//! with `helios eval` so there is one — and only one — production path
+//! that wires an `EvalRunner`. The pre-Wave-3 direct construction of
+//! `MockEvalRunner::with_mocks_for_bin` is no longer used from any
+//! production path; the `[package.dependencies]` in
+//! `crates/helios-eval/Cargo.toml` no longer ships a `[[bin]]` entry.
+//!
+//! Location rationale (R-8 / CONTEXT line 18): `helios-cli` already
+//! depends on `helios-eval`. Adding `helios-cli` as a dep of `helios-eval`
+//! would create a cycle. The bin therefore lives under
+//! `crates/helios-cli/src/bin/`, where it has access to both the CLI
+//! builder (sibling library) and the `helios-eval` suites via the
+//! existing path dep. Cargo auto-discovers the bin from the `src/bin/`
+//! convention — no `[[bin]]` stanza required.
 //!
 //! # Subcommands
 //!
@@ -21,7 +31,7 @@
 //! | `--two-tier` | Use two-tier model spec (default). |
 //! | `--single-model` | Use a single `ModelSpec`. |
 //! | `--model SPEC` | Model slug(s). Colon-separated for two-tier (`"planner:executor"`). |
-//! | `--provider P` | `anthropic \| openai \| openrouter \| mock` (default `mock`; live providers surface shaped errors on missing env vars). |
+//! | `--provider P` | `anthropic \| openai \| openrouter \| mock` (default `mock`). |
 //! | `--seed N` | RNG seed. |
 //! | `--format FMT` | `json` or `md` — stdout format (default `json`). |
 //! | `--output PATH` | Write JSON scorecard to `PATH`. Silences stdout. |
@@ -33,16 +43,17 @@
 //!
 //! - `0` — success.
 //! - `1` — runtime error (bad args, IO, parse, engine).
-//! - `64` — EX_USAGE (no subcommand).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::str::FromStr;
 
+use helios_cli::runner::{CliFlags, CliRunnerBuilder};
 use helios_core::id::{HlcStamp, SessionId};
-use helios_core::model::{ModelSpec, Provider};
-use helios_eval::runner::MockEvalRunner;
-use helios_eval::suite::{BenchmarkSuite, GaiaLevel1, SweBenchPro, TauBenchAirline, TauBenchRetail};
 use helios_eval::Scorecard;
+use helios_eval::suite::{
+    BenchmarkSuite, GaiaLevel1, SweBenchPro, TauBenchAirline, TauBenchRetail,
+};
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> ExitCode {
@@ -68,15 +79,28 @@ async fn run(args: Vec<String>) -> Result<(), String> {
     }
 
     let opts = parse_flags(rest)?;
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let model_spec = build_model_spec(opts.model.as_deref(), opts.two_tier, &opts.provider)?;
-    let workspace_root = std::env::temp_dir().join(format!(
-        "helios-eval-bin-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&workspace_root).map_err(|e| format!("workspace_root: {e}"))?;
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir")
+        .join("helios-eval/tests/fixtures");
 
-    let runner = MockEvalRunner::with_mocks_for_bin(model_spec.clone(), opts.seed, workspace_root);
+    // Build `CliFlags` from the bin's legacy argv so
+    // `CliRunnerBuilder::build_eval_context` can assemble the same runner
+    // `helios eval` would. `--provider anthropic` without the env var
+    // surfaces the same "set ANTHROPIC_API_KEY" diagnostic the CLI ships.
+    let flags = CliFlags {
+        model: Some(compose_model_slug(
+            opts.model.as_deref(),
+            opts.two_tier,
+            &opts.provider,
+        )),
+        seed: opts.seed,
+        ..CliFlags::default()
+    };
+
+    let (runner, _tracker) = CliRunnerBuilder::build_eval_context(flags)
+        .await
+        .map_err(|e| format!("build_eval_context: {e}"))?;
 
     let scorecard = match subcommand.as_str() {
         "swe-pro" => run_suite(&runner, &SweBenchPro, &fixtures, opts.subset).await?,
@@ -114,7 +138,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
 }
 
 async fn run_suite<S: BenchmarkSuite>(
-    runner: &MockEvalRunner,
+    runner: &helios_eval::runner::MockEvalRunner,
     suite: &S,
     fixtures_root: &std::path::Path,
     subset: Option<usize>,
@@ -171,40 +195,33 @@ async fn do_replay(args: &[String]) -> Result<(), String> {
     }
     let scorecard_path = scorecard_path.ok_or("replay: --scorecard required")?;
     let session_str = session.ok_or("replay: --session required")?;
-    let sid: SessionId = session_str
-        .parse()
+    let sid = SessionId::from_str(&session_str)
         .map_err(|e| format!("invalid session id {session_str}: {e}"))?;
     let as_of_hlc = match as_of.as_deref() {
         Some(s) => Some(parse_hlc(s)?),
         None => None,
     };
 
-    // Replay is a read-only history diff — build a mock runner with an
-    // arbitrary (seed, spec) so we reach the `replay` entry point. The
-    // runner's memory port is the NoopMemory from the mock harness, which
-    // returns empty as_of results. For an evidence replay, run the binary
-    // against a scorecard whose episodes were actually persisted.
-    let model_spec = ModelSpec::Single {
-        provider: Provider::Mock,
-        name: "mock".into(),
-        version: None,
+    // Replay shares the same CliRunnerBuilder path — mock slug so the
+    // precheck surface accepts the run without an Anthropic key.
+    let flags = CliFlags {
+        model: Some("mock:canned".to_owned()),
+        ..CliFlags::default()
     };
-    let workspace = std::env::temp_dir();
-    let runner = MockEvalRunner::with_mocks_for_bin(model_spec, None, workspace);
+    let (runner, _tracker) = CliRunnerBuilder::build_eval_context(flags)
+        .await
+        .map_err(|e| format!("build_eval_context: {e}"))?;
     let report = runner
         .replay(&scorecard_path, sid, as_of_hlc)
         .await
         .map_err(|e| format!("replay: {e}"))?;
-    let json = serde_json::to_string_pretty(&report)
-        .map_err(|e| format!("replay report json: {e}"))?;
+    let json =
+        serde_json::to_string_pretty(&report).map_err(|e| format!("replay report json: {e}"))?;
     println!("{json}");
     Ok(())
 }
 
 fn parse_hlc(s: &str) -> Result<HlcStamp, String> {
-    // Accepts either the Display form `hlc(wall,counter,node)` or three
-    // comma-separated integers. Kept minimal — Phase 8's CLI can replace
-    // with a proper parser.
     let inside = s
         .strip_prefix("hlc(")
         .and_then(|r| r.strip_suffix(')'))
@@ -297,9 +314,6 @@ fn parse_flags(args: &[String]) -> Result<Opts, String> {
                 i += 1;
             },
             "--replay" => {
-                // --replay PATH — bind to output for EVAL-06 reconstruction.
-                // Today the mock runner path ignores this; Phase 8's CLI
-                // will wire `from_scorecard` + fresh-runner-with-replay.
                 let _path = expect_value(args, i)?;
                 i += 2;
             },
@@ -309,49 +323,21 @@ fn parse_flags(args: &[String]) -> Result<Opts, String> {
     Ok(opts)
 }
 
-fn expect_value<'a>(args: &'a [String], idx: usize) -> Result<&'a str, String> {
+fn expect_value(args: &[String], idx: usize) -> Result<&str, String> {
     args.get(idx + 1)
         .map(String::as_str)
         .ok_or_else(|| format!("{} expects a value", args[idx]))
 }
 
-fn build_model_spec(
-    model: Option<&str>,
-    two_tier: bool,
-    provider: &str,
-) -> Result<ModelSpec, String> {
-    let prov = match provider {
-        "anthropic" => Provider::Anthropic,
-        "openai" => Provider::OpenAI,
-        "mock" => Provider::Mock,
-        // OpenRouter slugs are plumbed via `Provider::Custom` — the
-        // pricing sink's `:free` short-circuit (D-33) matches on the slug
-        // suffix regardless of provider variant.
-        "openrouter" => Provider::Custom,
-        other => return Err(format!("unknown provider: {other}")),
-    };
-    let slug = model.unwrap_or("mock");
-    if two_tier {
-        if let Some((planner, executor)) = slug.split_once(':') {
-            return Ok(ModelSpec::TwoTier {
-                planner: Box::new(ModelSpec::Single {
-                    provider: prov,
-                    name: planner.to_owned(),
-                    version: None,
-                }),
-                executor: Box::new(ModelSpec::Single {
-                    provider: prov,
-                    name: executor.to_owned(),
-                    version: None,
-                }),
-            });
-        }
-        // Fall through to Single when the slug has no `:` — e.g. the
-        // mock default doesn't carry a planner:executor pair.
-    }
-    Ok(ModelSpec::Single {
-        provider: prov,
-        name: slug.to_owned(),
-        version: None,
-    })
+/// Compose a `<provider>:<model>` slug for `CliFlags::model`. Two-tier
+/// slugs (`planner:executor`) are collapsed to a single Provider-prefixed
+/// slug — `CliRunnerBuilder::build_eval_context` resolves single-tier only,
+/// which is sufficient for the mock path this bin exercises. Live two-tier
+/// wiring is the Phase-9 concern.
+fn compose_model_slug(model: Option<&str>, _two_tier: bool, provider: &str) -> String {
+    let slug = model.unwrap_or("canned");
+    // For two-tier colon-separated slugs, keep only the planner half — the
+    // mock path is single-model under Wave 3.
+    let slug = slug.split_once(':').map_or(slug, |(planner, _)| planner);
+    format!("{provider}:{slug}")
 }
