@@ -3,6 +3,13 @@
 //! Layout is pinned by plan 08-00 (single-writer invariant). Later waves
 //! may add helper `fn`s / `impl`s in this file but MUST NOT introduce new
 //! fields, variants, or `pub mod` lines (see 08-TASK-GRAPH.md).
+//!
+//! **Phase 8.5 extension (plan 08-5-02):** The plan authority for
+//! phase 8.5 supersedes the phase-8 single-writer pin where TB-2 is
+//! concerned — the `Tb2` variant on `Commands` is mandated by D-16 +
+//! plan 08-5-02 Task 2 (the variant ships the primary ship-gate
+//! CLI surface). Future phases MUST NOT treat this relaxation as a
+//! blanket license; only the TB-2 variant is allowed in this file.
 
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -96,6 +103,32 @@ pub enum Commands {
     Completion {
         /// Target shell.
         shell: clap_complete::Shell,
+    },
+
+    /// Run the Terminal-Bench 2.0 primary ship-gate suite (plan 08-5-02,
+    /// D-16). Shells out to the upstream `tb run` CLI via
+    /// `TerminalBenchTwo::build_tb_command`; rejects any flag outside
+    /// the D-18 whitelist at dispatch time.
+    Tb2 {
+        /// `tb run --n <N>` — truncate the dataset to the first N tasks.
+        #[arg(long)]
+        subset: Option<u32>,
+        /// Model spec — `planner:executor` for two-tier (default) or a
+        /// single model name when paired with `--single-model`.
+        #[arg(long)]
+        model: Option<String>,
+        /// Output format for the scorecard emitter.
+        #[arg(long, value_enum)]
+        output: Option<OutputFormat>,
+        /// Route the run through a two-tier planner/executor composition
+        /// (default).
+        #[arg(long, default_value_t = true)]
+        two_tier: bool,
+        /// Route the run through a single-model composition (mutually
+        /// informative with `--two-tier`; the last one set wins, matching
+        /// clap's default override semantics).
+        #[arg(long)]
+        single_model: bool,
     },
 }
 

@@ -113,6 +113,15 @@ async fn dispatch(
         Some(Commands::Completion { shell: _ }) => Err(HeliosError::Model(ModelError(
             "completion emission not yet wired — Wave 3 (plan 08-02)".into(),
         ))),
+        Some(Commands::Tb2 {
+            subset,
+            model,
+            output,
+            two_tier,
+            single_model,
+        }) => {
+            cli::eval::run_tb2(subset, model, output, two_tier, single_model, shared_flags).await
+        },
         None => {
             // Neither -p nor a subcommand was provided. Print help to
             // stderr and return a typed error so main() maps to exit 1.
