@@ -131,15 +131,11 @@ async fn dispatch(
             cli::eval::run_all_benchmarks(subset, seed, output, model, two_tier, shared_flags).await
         },
         None => {
-            // Neither -p nor a subcommand was provided. Print help to
-            // stderr and return a typed error so main() maps to exit 1.
-            use clap::CommandFactory;
-            let mut cmd = Cli::command();
-            let _ = cmd.print_help();
-            eprintln!();
-            Err(HeliosError::Model(ModelError(
-                "no prompt or subcommand supplied; see `helios --help`".into(),
-            )))
+            // No prompt and no subcommand → interactive TUI (plan 09-04).
+            // `shared_flags` is captured but not consumed yet; 09-05/06
+            // wires engine construction from it inside `run_interactive`.
+            let _ = &shared_flags;
+            helios_tui::run_interactive().await
         },
     }
 }

@@ -28,6 +28,9 @@ futures     = { workspace = true }
 thiserror = { workspace = true }
 tracing   = { workspace = true }
 
+# --- serde / json (for ApprovalPrompt::ToolUse input summarisation)
+serde_json = { workspace = true }
+
 [dev-dependencies]
 insta = { workspace = true, features = ["yaml"] }
 tokio = { workspace = true, features = ["macros", "rt", "time", "test-util"] }

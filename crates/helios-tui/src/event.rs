@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 use helios_core::event::AgentEvent;
 use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 
+use crate::modal::ApprovalRequest;
+
 /// Unified app event merged from crossterm + engine + tick + shutdown.
 #[derive(Debug)]
 pub enum AppEvent {
@@ -33,6 +35,19 @@ pub enum AppEvent {
     Agent(AgentEvent),
     /// Graceful shutdown signal.
     Shutdown,
+}
+
+/// UI command producer contract (plan 09-04): the `TuiSink` pushes
+/// [`UiCmd::ApprovalRequest`]s into a dedicated channel so the App's
+/// `tokio::select!` loop can surface the modal without racing the engine
+/// event stream. Extended additively by future waves (cycle-mode ack,
+/// compact-confirm, etc.).
+#[derive(Debug)]
+pub enum UiCmd {
+    /// Engine requested user approval for a tool call. The App transitions
+    /// to [`crate::app::AppState::AwaitingApproval`] and fulfils the
+    /// oneshot on user response.
+    ApprovalRequest(ApprovalRequest),
 }
 
 /// Ctrl+C double-tap quit detector (REQUIREMENTS TUI-03 — 500 ms window).

@@ -8,13 +8,13 @@
 //! Single-line cyan border. Filters [`crate::commands::ALPHA_COMMANDS`] by
 //! substring on the `filter` field; highlighted entry has a `▸ ` prefix.
 //!
-//! TODO(09-04): replace the local [`ApprovalResponse`] enum with
-//! `helios_core::ApprovalResponse` once the trait widening lands. The local
-//! copy exists because 09-03 and 09-04 run in parallel-safe waves; 09-04 is
-//! the owner of the helios-core widening. The crate-level `pub use
-//! modal::ApprovalResponse` alias in `lib.rs` is the single choke point for
-//! that swap.
+//! `ApprovalResponse` is re-exported from `helios_core::traits` (plan 09-04
+//! landed the D-37 widening — the choke-point alias in `lib.rs` now points
+//! at the canonical helios-core type). `ApprovalRequest` remains local
+//! because it carries a `tokio::sync::oneshot::Sender` — not storable in
+//! helios-core without pulling tokio into that pure layer.
 
+pub use helios_core::traits::ApprovalResponse;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -24,15 +24,6 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragra
 use tokio::sync::oneshot;
 
 use crate::commands::ALPHA_COMMANDS;
-
-/// Approval decision — TODO(09-04) supersede with `helios_core::ApprovalResponse`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ApprovalResponse {
-    /// User pressed y/Y.
-    Approve,
-    /// User pressed n/N/Esc.
-    Deny,
-}
 
 /// Pending tool-approval request routed through the UI command channel.
 #[derive(Debug)]

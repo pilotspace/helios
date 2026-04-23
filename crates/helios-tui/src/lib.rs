@@ -20,23 +20,68 @@ pub mod keymap;
 pub mod modal;
 pub mod panes;
 pub mod render;
+pub mod sink;
 
 /// Alias kept at the crate root as the single choke point for the
-/// `helios_core::ApprovalResponse` swap (plan 09-04).
-pub use modal::ApprovalResponse;
+/// `helios_core::ApprovalResponse` swap (plan 09-04 landed the D-37
+/// widening; the alias now points at the canonical helios-core type).
+pub use helios_core::traits::ApprovalResponse;
+pub use sink::TuiSink;
 
 pub use terminal::{TerminalGuard, init_terminal, install_panic_hook, restore_terminal};
 
-/// Enters the interactive TUI. Wired in plan 09-04; this stub keeps the
-/// public API shape stable for downstream `helios-cli` no-args dispatch.
+use std::sync::Arc;
+
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+/// Enters the interactive TUI — wired in plan 09-04.
 ///
-/// The `async` signature is load-bearing — plan 09-04 awaits the ratatui
-/// event loop inside this body, and `helios-cli`'s no-args arm calls it
-/// with `.await`. Suppress `clippy::unused_async` until then.
-#[doc(hidden)]
-#[allow(clippy::unused_async)]
+/// Installs the crash-safe panic hook, initializes the alternate screen +
+/// raw mode, constructs the App state machine, spawns an engine-driver
+/// task (currently a no-op awaiting cancel — plan 09-05/06 will wire
+/// `helios_engine::run`), and runs the App event loop until quit /
+/// shutdown / panic. The [`TerminalGuard`] restores the terminal on
+/// every exit path.
+///
+/// # Errors
+/// Returns the first IO error from terminal init / App run. The caller
+/// maps into an exit code via `helios-cli::exit`.
 pub async fn run_interactive() -> helios_core::HeliosResult<()> {
-    Err(helios_core::HeliosError::Model(
-        helios_core::error::ModelError("run_interactive not wired until plan 09-04".into()),
-    ))
+    install_panic_hook();
+    let terminal = init_terminal().map_err(helios_core::HeliosError::Io)?;
+    let mut guard = TerminalGuard::new(terminal);
+
+    let (event_tx, event_rx) = mpsc::unbounded_channel();
+    let (ui_cmd_tx, ui_cmd_rx) = mpsc::unbounded_channel();
+    let sink = Arc::new(sink::TuiSink::new(event_tx, ui_cmd_tx));
+    let cancel = CancellationToken::new();
+
+    // Engine driver task — 09-05/06 wires `helios_engine::run` here. For
+    // the alpha integration the task awaits cancel so the TUI loop drives
+    // the full lifecycle while keeping the TuiSink + channel wiring
+    // exercised end-to-end.
+    let engine_handle = {
+        let _sink = Arc::clone(&sink);
+        let cancel = cancel.child_token();
+        tokio::spawn(async move {
+            cancel.cancelled().await;
+            Ok::<_, helios_core::error::HeliosError>(())
+        })
+    };
+
+    let mut app = app::App::new();
+    // Suppress the unused_rx warning: 09-05 will drive ui_cmd_rx in the
+    // App state machine alongside the existing engine_rx arm. Keep it
+    // in scope so the channel endpoints stay alive for the TuiSink.
+    let _ = &ui_cmd_rx;
+    let run_result = {
+        let term = guard.terminal_mut();
+        app::run(term, &mut app, event_rx, cancel.clone()).await
+    };
+
+    cancel.cancel();
+    let _ = engine_handle.await;
+    // guard drops → restore_terminal() automatically.
+    run_result.map_err(|e| helios_core::HeliosError::Io(std::io::Error::other(format!("{e}"))))
 }

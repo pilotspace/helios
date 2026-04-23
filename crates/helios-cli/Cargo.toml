@@ -24,6 +24,7 @@ helios-sandbox  = { path = "../helios-sandbox" }
 helios-memory   = { path = "../helios-memory" }
 helios-tools    = { path = "../helios-tools" }
 helios-eval     = { path = "../helios-eval" }
+helios-tui      = { path = "../helios-tui" }
 
 # --- CLI parsing / completion
 clap          = { version = "4.6", features = ["derive"] }
