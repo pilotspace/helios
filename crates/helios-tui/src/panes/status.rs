@@ -1,13 +1,19 @@
 //! Status pane — single-row summary of session metadata (UI-SPEC §10).
 //!
-//! RED-gate stub.
+//! Format:
+//!   `session {id5} │ {planner}→{executor} │ {mode} │ ↑{in} ↓{out} │ ${cost} │ {MM:SS}`
+//!
+//! When the rendered line exceeds the pane width, trailing fields are
+//! dropped in order (wall-clock first, then cost, tokens, mode, models)
+//! until the line fits — the session id always wins (D-27).
 
 #![allow(dead_code, missing_docs)]
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Paragraph;
 
 #[derive(Debug, Clone)]
@@ -39,12 +45,79 @@ impl Default for StatusState {
     }
 }
 
+/// Toast duration — UI-SPEC §9: toast replaces the status row for 2 s.
+const TOAST_DURATION: Duration = Duration::from_secs(2);
+
+#[allow(clippy::cast_precision_loss)]
+fn format_tokens(n: u64) -> String {
+    // Precision loss above 2^53 tokens is acceptable — this is a UI format.
+    if n >= 1_000_000 {
+        let v = n as f64 / 1_000_000.0;
+        format!("{v:.1}m")
+    } else if n >= 1_000 {
+        let v = n as f64 / 1_000.0;
+        format!("{v:.1}k")
+    } else {
+        n.to_string()
+    }
+}
+
+fn format_wall_clock(secs: u64) -> String {
+    let mm = secs / 60;
+    let ss = secs % 60;
+    format!("{mm:02}:{ss:02}")
+}
+
+/// Build the status line with progressive truncation. Returns the
+/// longest prefix of fields that fits in `width` columns.
+///
+/// Priority (always kept): `session {id}`.
+/// Dropped from right in order: wall-clock, cost, tokens, mode,
+/// models. Separator = ` │ `.
+fn build_status_line(state: &StatusState, width: u16) -> String {
+    let session = format!("session {}", state.session_id_short);
+    let models = format!("{}→{}", state.planner_model, state.executor_model);
+    let mode = state.mode.clone();
+    let tokens = format!(
+        "↑{} ↓{}",
+        format_tokens(state.tokens_in),
+        format_tokens(state.tokens_out)
+    );
+    let cost = format!("${:.2}", state.cost_usd);
+    let clock = format_wall_clock(state.wall_clock_secs);
+
+    // Try longest first, drop trailing fields until it fits.
+    let all = [&session, &models, &mode, &tokens, &cost, &clock];
+    let sep = " │ ";
+    for take in (1..=all.len()).rev() {
+        let joined = all[..take]
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(sep);
+        if joined.chars().count() <= width as usize {
+            return joined;
+        }
+    }
+    // Even `session …` is too wide — hard-truncate.
+    session.chars().take(width as usize).collect()
+}
+
 pub struct StatusPane;
 
 impl StatusPane {
-    pub fn render(_state: &StatusState, area: Rect, frame: &mut Frame) {
-        // STUB: blank paragraph.
-        frame.render_widget(Paragraph::new(""), area);
+    pub fn render(state: &StatusState, area: Rect, frame: &mut Frame) {
+        // Active toast takes priority for 2 s (UI-SPEC §9).
+        if let Some((msg, at)) = &state.toast
+            && at.elapsed() < TOAST_DURATION
+        {
+            let para =
+                Paragraph::new(msg.clone()).style(Style::default().add_modifier(Modifier::BOLD));
+            frame.render_widget(para, area);
+            return;
+        }
+        let line = build_status_line(state, area.width);
+        frame.render_widget(Paragraph::new(line), area);
     }
 }
 

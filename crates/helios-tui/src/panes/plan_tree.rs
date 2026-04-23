@@ -1,13 +1,19 @@
 //! Plan-tree pane — flat `List` with parent-depth indent + status glyph.
 //!
-//! RED-gate stub. GREEN gate wires upsert_step / set_verify_status and
-//! actually renders the node lines.
+//! Flat `Vec<PlanNode>` preserving insertion order; depth computed once at
+//! upsert by walking the parent chain (capped at `DEPTH_CAP = 32` to
+//! defend against accidental cycles — orphan nodes land at depth 0).
+//!
+//! Status updates via [`PlanTreeState::set_verify_status`]; the render
+//! formats each row as `{"  " * depth}{glyph} {label}` (UI-SPEC §4.2 glyphs
+//! — ⏳ / ✓ / ✗ / ⊘).
 
 #![allow(dead_code, missing_docs)]
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::widgets::{Block, Borders};
+use ratatui::text::Line;
+use ratatui::widgets::{Block, Borders, List, ListItem};
 
 use helios_core::id::PlanNodeId;
 
@@ -22,6 +28,7 @@ pub enum VerifyStatus {
 }
 
 impl VerifyStatus {
+    #[must_use]
     pub const fn glyph(self) -> char {
         match self {
             Self::Pending => '⏳',
@@ -54,29 +61,81 @@ impl PlanTreeState {
         Self::default()
     }
 
-    /// STUB: does not insert (so RED test fails).
+    /// Insert or update a plan node. Depth is computed from the parent
+    /// chain (capped at `DEPTH_CAP`). If the node already exists, its
+    /// `parent` / `label` are replaced and depth is recomputed; `status`
+    /// is preserved across upserts so verify-status edits survive plan
+    /// revisions (D-22).
     pub fn upsert_step(
         &mut self,
-        _id: PlanNodeId,
-        _parent: Option<PlanNodeId>,
-        _label: impl Into<String>,
+        id: PlanNodeId,
+        parent: Option<PlanNodeId>,
+        label: impl Into<String>,
     ) {
-        // stub
+        let depth = self.depth_for(parent);
+        let label = label.into();
+        if let Some(existing) = self.nodes.iter_mut().find(|n| n.id == id) {
+            existing.parent = parent;
+            existing.label = label;
+            existing.depth = depth;
+            return;
+        }
+        self.nodes.push(PlanNode {
+            id,
+            parent,
+            label,
+            status: VerifyStatus::Pending,
+            depth,
+        });
     }
 
-    /// STUB: does not set status (so RED test fails).
-    pub fn set_verify_status(&mut self, _id: PlanNodeId, _status: VerifyStatus) {
-        // stub
+    /// Flip the per-node verify status. No-op if the node is not present.
+    pub fn set_verify_status(&mut self, id: PlanNodeId, status: VerifyStatus) {
+        if let Some(node) = self.nodes.iter_mut().find(|n| n.id == id) {
+            node.status = status;
+        }
+    }
+
+    fn depth_for(&self, mut parent: Option<PlanNodeId>) -> usize {
+        let mut depth = 0_usize;
+        while let Some(pid) = parent {
+            if depth >= Self::DEPTH_CAP {
+                return Self::DEPTH_CAP;
+            }
+            match self.nodes.iter().find(|n| n.id == pid) {
+                Some(p) => {
+                    depth += 1;
+                    parent = p.parent;
+                },
+                None => break,
+            }
+        }
+        depth
     }
 }
 
 pub struct PlanTreePane;
 
 impl PlanTreePane {
-    pub fn render(_state: &mut PlanTreeState, area: Rect, frame: &mut Frame) {
-        // STUB border-only render.
+    pub fn render(state: &mut PlanTreeState, area: Rect, frame: &mut Frame) {
+        let items: Vec<ListItem<'_>> = state
+            .nodes
+            .iter()
+            .map(|n| {
+                let indent = "  ".repeat(n.depth);
+                let line = format!("{indent}{} {}", n.status.glyph(), n.label);
+                ListItem::new(Line::from(line))
+            })
+            .collect();
+
         let block = Block::default().borders(Borders::ALL).title("PLAN");
-        frame.render_widget(block, area);
+        if items.is_empty() {
+            // Empty-state hint (UI-SPEC §10).
+            let empty = List::new(vec![ListItem::new(Line::from("(no plan yet)"))]).block(block);
+            frame.render_widget(empty, area);
+        } else {
+            frame.render_widget(List::new(items).block(block), area);
+        }
     }
 }
 
@@ -145,7 +204,7 @@ mod tests {
     }
 
     /// Plan-acceptance grep + UI-SPEC §11 #5 (ROADMAP success criterion #1):
-    /// node glyph flips to ✓ after VerifyStatus::Pass is applied.
+    /// node glyph flips to ✓ after `VerifyStatus::Pass` is applied.
     #[test]
     fn test_plan_tree_updates_on_verify_result() {
         let mut state = PlanTreeState::new();

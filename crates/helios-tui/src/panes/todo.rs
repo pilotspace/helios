@@ -1,12 +1,16 @@
 //! Todo pane — per-step verify-result pass/fail badges (UI-SPEC §10).
 //!
-//! RED-gate stub.
+//! Each row renders as:
+//!   `[✓ passed/total] step_name (dur ms)` when all tests passed, or
+//!   `[✗ N failed] step_name (dur ms)` with a dimmed 2nd line of the
+//!   first 80 chars of `failure_excerpts[0]` when any test failed.
 
 #![allow(dead_code, missing_docs)]
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::widgets::{Block, Borders};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, List, ListItem};
 
 use helios_core::verify::VerifyReport;
 
@@ -30,18 +34,64 @@ impl TodoState {
         Self::default()
     }
 
-    /// STUB: does not record (RED test fails).
-    pub fn record_verify_result(&mut self, _step_name: impl Into<String>, _report: &VerifyReport) {
-        // stub
+    /// Capture a verify result for a named step. Replaces any prior row
+    /// with the same step name so successive verifies of the same step
+    /// don't produce duplicates.
+    pub fn record_verify_result(&mut self, step_name: impl Into<String>, report: &VerifyReport) {
+        let step_name = step_name.into();
+        let excerpt = report.failure_excerpts.first().cloned();
+        let row = TodoRow {
+            step_name: step_name.clone(),
+            passed: report.passed_count,
+            failed: report.failed_count,
+            duration_ms: report.duration_ms,
+            failure_excerpt: excerpt,
+        };
+        if let Some(existing) = self.rows.iter_mut().find(|r| r.step_name == step_name) {
+            *existing = row;
+        } else {
+            self.rows.push(row);
+        }
     }
 }
 
 pub struct TodoPane;
 
 impl TodoPane {
-    pub fn render(_state: &mut TodoState, area: Rect, frame: &mut Frame) {
+    pub fn render(state: &mut TodoState, area: Rect, frame: &mut Frame) {
         let block = Block::default().borders(Borders::ALL).title("TODO");
-        frame.render_widget(block, area);
+        if state.rows.is_empty() {
+            let empty =
+                List::new(vec![ListItem::new(Line::from("(no verify results yet)"))]).block(block);
+            frame.render_widget(empty, area);
+            return;
+        }
+
+        let mut items: Vec<ListItem<'_>> = Vec::with_capacity(state.rows.len());
+        for row in &state.rows {
+            let total = row.passed + row.failed;
+            let badge = if row.failed == 0 {
+                format!("[✓ {}/{}]", row.passed, total)
+            } else {
+                format!("[✗ {} failed]", row.failed)
+            };
+            let header = Line::from(format!(
+                "{} {} ({}ms)",
+                badge, row.step_name, row.duration_ms
+            ));
+            if row.failed > 0
+                && let Some(excerpt) = &row.failure_excerpt
+            {
+                let trimmed: String = excerpt.chars().take(80).collect();
+                items.push(ListItem::new(vec![
+                    header,
+                    Line::from(Span::raw(format!("  {trimmed}"))),
+                ]));
+                continue;
+            }
+            items.push(ListItem::new(header));
+        }
+        frame.render_widget(List::new(items).block(block), area);
     }
 }
 
@@ -86,7 +136,10 @@ mod tests {
     fn todo_renders_pass_fail_badge() {
         let mut state = TodoState::new();
         state.record_verify_result("build", &make_report(5, 0, None));
-        state.record_verify_result("test", &make_report(3, 2, Some("assertion failed: left == right")));
+        state.record_verify_result(
+            "test",
+            &make_report(3, 2, Some("assertion failed: left == right")),
+        );
 
         let backend = TestBackend::new(60, 10);
         let mut term = Terminal::new(backend).expect("terminal");

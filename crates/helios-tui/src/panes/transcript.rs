@@ -1,12 +1,16 @@
 //! Transcript pane — scrollable list of user / assistant / tool-card lines.
 //!
-//! RED-gate stub. Real rendering lands in the GREEN gate.
+//! Renders as a ratatui `List`, one `ListItem` per transcript line.
+//! Tool cards render as a 2-line item (name+input on line 1, status glyph
+//! + output snippet on line 2) per UI-SPEC §10 / D-25. No markdown / no
+//!   syntax highlighting (D-24).
 
 #![allow(dead_code, missing_docs)]
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::widgets::{Block, Borders};
+use ratatui::text::Line;
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState};
 
 /// Status glyph for a tool card (UI-SPEC §4.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,10 +22,10 @@ pub enum ToolCardStatus {
 }
 
 impl ToolCardStatus {
+    #[must_use]
     pub const fn glyph(self) -> char {
         match self {
-            Self::Pending => '⏳',
-            Self::Running => '⏳',
+            Self::Pending | Self::Running => '⏳',
             Self::Ok => '✓',
             Self::Err => '✗',
         }
@@ -57,8 +61,7 @@ impl TranscriptState {
     }
 
     pub fn push_assistant_chunk(&mut self, text: impl Into<String>) {
-        self.lines
-            .push(TranscriptLine::AssistantChunk(text.into()));
+        self.lines.push(TranscriptLine::AssistantChunk(text.into()));
     }
 
     pub fn push_tool_call(
@@ -79,10 +82,43 @@ impl TranscriptState {
 pub struct TranscriptPane;
 
 impl TranscriptPane {
-    pub fn render(_state: &mut TranscriptState, area: Rect, frame: &mut Frame) {
-        // STUB: only the border renders in RED gate. GREEN wires the List.
+    pub fn render(state: &mut TranscriptState, area: Rect, frame: &mut Frame) {
+        let items: Vec<ListItem<'_>> = state
+            .lines
+            .iter()
+            .map(|line| match line {
+                TranscriptLine::User(text) => ListItem::new(Line::from(format!("user: {text}"))),
+                TranscriptLine::AssistantChunk(text) => {
+                    ListItem::new(Line::from(format!("assistant: {text}")))
+                },
+                TranscriptLine::ToolCard {
+                    name,
+                    input_summary,
+                    status,
+                    output_snippet,
+                } => {
+                    // 2-line card per D-25.
+                    let header = Line::from(format!("• {name}({input_summary})"));
+                    let body = Line::from(format!(
+                        "  {} {}",
+                        status.glyph(),
+                        output_snippet.as_deref().unwrap_or("")
+                    ));
+                    ListItem::new(vec![header, body])
+                },
+            })
+            .collect();
+
         let block = Block::default().borders(Borders::ALL).title("TRANSCRIPT");
-        frame.render_widget(block, area);
+        let list = List::new(items).block(block);
+
+        // Auto-scroll to bottom unless user has scrolled up.
+        let total = state.lines.len();
+        let mut list_state = ListState::default();
+        if !state.user_scrolled_up && total > 0 {
+            list_state.select(Some(total - 1));
+        }
+        frame.render_stateful_widget(list, area, &mut list_state);
     }
 }
 

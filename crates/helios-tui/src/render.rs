@@ -78,7 +78,7 @@ mod tests {
 
     /// UI-SPEC §2: layout splits a terminal area into the 5 named regions
     /// with: (1) status = top 1 row, (2) input = bottom `input_rows` rows,
-    /// (3) transcript left of plan+todo, (4) plan_tree above todo.
+    /// (3) transcript left of plan+todo, (4) `plan_tree` above todo.
     #[test]
     fn compute_layout_splits_terminal_into_five_regions() {
         for (w, h, input_rows) in [(80_u16, 24_u16, 3_u16), (120, 40, 5), (200, 60, 8)] {
