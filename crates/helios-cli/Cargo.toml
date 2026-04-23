@@ -7,9 +7,55 @@ rust-version.workspace = true
 license.workspace      = true
 authors.workspace      = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "helios"
 path = "src/main.rs"
 
 [dependencies]
-# populated by later plans
+# --- sibling helios crates (path form — workspace root lacks helios-* in
+#     workspace.dependencies; see 08-00-SUMMARY.md §Drifts).
+helios-core     = { path = "../helios-core" }
+helios-engine   = { path = "../helios-engine" }
+helios-provider = { path = "../helios-provider" }
+helios-sandbox  = { path = "../helios-sandbox" }
+helios-memory   = { path = "../helios-memory" }
+helios-tools    = { path = "../helios-tools" }
+helios-eval     = { path = "../helios-eval" }
+
+# --- CLI parsing / completion
+clap          = { version = "4.6", features = ["derive"] }
+clap_complete = "4.6"
+
+# --- Config layering
+figment = { version = "0.10", features = ["json", "env"] }
+dotenvy = "0.15"
+dirs    = "5"
+
+# --- Runtime / IO
+tokio       = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "io-util", "io-std", "sync", "time"] }
+tokio-util  = { workspace = true }
+futures     = { workspace = true }
+async-trait = { workspace = true }
+
+# --- Serde / error / trace
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+thiserror          = { workspace = true }
+tracing            = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# --- Presentation / secrets / diagnostics
+color-eyre = "0.6"
+owo-colors = "4"
+secrecy    = { workspace = true }
+
+[dev-dependencies]
+assert_cmd   = "2.2"
+predicates   = "3.1"
+insta        = { workspace = true, features = ["json"] }
+nix          = { version = "0.31", features = ["signal", "process"] }
+tempfile     = { workspace = true }
+tracing-test = { workspace = true }

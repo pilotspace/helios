@@ -1,0 +1,190 @@
+//! clap 4 derive tree for the `helios` binary.
+//!
+//! Layout is pinned by plan 08-00 (single-writer invariant). Later waves
+//! may add helper `fn`s / `impl`s in this file but MUST NOT introduce new
+//! fields, variants, or `pub mod` lines (see 08-TASK-GRAPH.md).
+
+use clap::{Parser, Subcommand, ValueEnum};
+
+pub mod eval;
+pub mod replay;
+pub mod session;
+
+/// Top-level CLI.
+#[derive(Parser, Debug)]
+#[command(
+    name = "helios",
+    version = env!("CARGO_PKG_VERSION"),
+    about = "Memory-first Rust agent harness",
+    propagate_version = true,
+    arg_required_else_help = false,
+)]
+pub struct Cli {
+    /// Headless one-shot prompt. Mutually exclusive with subcommands —
+    /// enforced at dispatch time (clap's subcommand groups cannot be
+    /// named in `conflicts_with` under the derive API, so `main()` /
+    /// dispatch surfaces the typed error).
+    #[arg(short = 'p', long = "prompt", value_name = "PROMPT")]
+    pub prompt: Option<String>,
+
+    /// Stream format (default: stream-json on non-TTY, text on TTY).
+    #[arg(long, value_enum)]
+    pub output_format: Option<OutputFormat>,
+
+    /// Skip settings.json AND .env (parity with claude-code `--bare`).
+    #[arg(long)]
+    pub bare: bool,
+
+    /// Replace `TerminalBypassConsent` with `StaticAllow` — DANGEROUS.
+    #[arg(long)]
+    pub dangerously_skip_permissions: bool,
+
+    /// Single model (mutually exclusive with `--planner` / `--executor`).
+    #[arg(long, conflicts_with_all = ["planner", "executor"])]
+    pub model: Option<String>,
+
+    /// Planner tier of a two-tier model (requires `--executor`).
+    #[arg(long, requires = "executor")]
+    pub planner: Option<String>,
+
+    /// Executor tier of a two-tier model (requires `--planner`).
+    #[arg(long, requires = "planner")]
+    pub executor: Option<String>,
+
+    /// Debug: print composed HELIOS.md and exit 0.
+    #[arg(long)]
+    pub debug_helios_md: bool,
+
+    /// Subcommand (mutually exclusive with `-p`).
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+}
+
+/// Top-level subcommands.
+#[derive(Subcommand, Debug)]
+pub enum Commands {
+    /// Run a benchmark suite (swe-pro | tau-bench | gaia).
+    Eval {
+        /// Suite identifier (e.g. `swe-pro`, `tau-bench`, `gaia`).
+        suite: String,
+        /// Limit the number of instances for a smoke subset.
+        #[arg(long)]
+        subset: Option<u32>,
+        /// RNG seed for deterministic subset selection.
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+
+    /// Read-only historical replay via `MemoryPort::as_of`.
+    Replay {
+        /// Session identifier to replay.
+        #[arg(long)]
+        session: String,
+        /// HLC timestamp to read `as_of`.
+        #[arg(long)]
+        as_of: String,
+    },
+
+    /// Session management subcommands.
+    Session {
+        /// Session action.
+        #[command(subcommand)]
+        action: SessionCmd,
+    },
+
+    /// Emit a shell completion script to stdout.
+    Completion {
+        /// Target shell.
+        shell: clap_complete::Shell,
+    },
+}
+
+/// `helios session <action>` subcommands.
+#[derive(Subcommand, Debug)]
+pub enum SessionCmd {
+    /// List known sessions.
+    List {
+        /// Maximum number of sessions to list.
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+    /// Show a session by id.
+    Show {
+        /// Session identifier.
+        id: String,
+    },
+    /// Fork a session (D-17 — stub through v0.1.0-alpha).
+    Fork {
+        /// Session identifier to fork.
+        id: String,
+    },
+    /// Delete a session.
+    Delete {
+        /// Session identifier to delete.
+        id: String,
+        /// Skip the confirmation prompt.
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+}
+
+/// Stream output formats the binary supports.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum OutputFormat {
+    /// NDJSON lines wrapping `AgentEvent` (default headless).
+    StreamJson,
+    /// Single JSON object summarising the final state.
+    Json,
+    /// Human-readable pretty text (default TTY).
+    Text,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cli, Commands, OutputFormat, SessionCmd};
+    use clap::{CommandFactory, Parser};
+
+    #[test]
+    fn cli_command_builds() {
+        // Smoke: clap derive compiles and `command()` is callable.
+        let _ = Cli::command();
+    }
+
+    #[test]
+    fn parses_prompt_flag() {
+        let cli = Cli::try_parse_from(["helios", "-p", "hello"]).expect("parse -p");
+        assert_eq!(cli.prompt.as_deref(), Some("hello"));
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn parses_session_subcommand() {
+        let cli = Cli::try_parse_from(["helios", "session", "list", "--limit", "5"])
+            .expect("parse session list");
+        match cli.command {
+            Some(Commands::Session {
+                action: SessionCmd::List { limit },
+            }) => assert_eq!(limit, 5),
+            other => panic!("unexpected parse: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn output_format_value_enum_accepts_text() {
+        let cli = Cli::try_parse_from(["helios", "--output-format", "text", "-p", "hi"])
+            .expect("parse text");
+        assert_eq!(cli.output_format, Some(OutputFormat::Text));
+    }
+
+    #[test]
+    fn prompt_and_subcommand_both_parse() {
+        // clap's derive cannot conflict `-p` with a subcommand group name;
+        // dispatch-time check lives in `main()`. Smoke: parse succeeds
+        // and populates both fields; `main()`'s dispatch will prefer the
+        // `-p` branch over the subcommand.
+        let cli = Cli::try_parse_from(["helios", "-p", "hi", "session", "list"])
+            .expect("parse should succeed — conflict is dispatch-time");
+        assert_eq!(cli.prompt.as_deref(), Some("hi"));
+        assert!(cli.command.is_some());
+    }
+}
