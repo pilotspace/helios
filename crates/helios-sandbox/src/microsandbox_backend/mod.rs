@@ -53,6 +53,7 @@ use uuid::Uuid;
 
 use crate::config::MicrosandboxConfig;
 use crate::error::SandboxError;
+use crate::microsandbox_backend::network::MicrosandboxBuilderLike;
 use crate::microsandbox_backend::translate::{DrainOutcome, HandleRx, drain_handle};
 
 /// Fresh cancel-token factory used by the [`MicrosandboxSandbox::create`]
@@ -111,12 +112,16 @@ impl MicrosandboxSandbox {
         for (k, v) in &cfg.env {
             b = b.env(k, v);
         }
-        // D-32: scoped-secret bindings pulled forward into v1.
+        // D-32: scoped-secret bindings pulled forward into v1. Routed
+        // through the `MicrosandboxBuilderLike` seam so unit tests can
+        // intercept call order + exact arg bytes without booting a microVM.
         for s in &cfg.secret_env {
             // TODO(microsandbox-upstream-beta: 0.3): .secret_env is
             // `#[cfg(feature = "net")]` — relies on default features.
-            b = b.secret_env(&s.name, &s.value, &s.host);
+            b = MicrosandboxBuilderLike::secret_env(b, &s.name, &s.value, &s.host);
         }
+        // D-30: NetworkPolicy mapping via the seam — presets only.
+        b = self::network::apply(b, &cfg.network);
 
         // TODO(microsandbox-upstream-beta: 0.3): .create() is attached mode
         // — auto-stops on parent-process exit. Drop chain is graceful
