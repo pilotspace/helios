@@ -38,6 +38,13 @@ tempfile      = { workspace = true }
 helios-memory = { path = "../helios-memory", features = ["dev-no-lunaris"] }
 trybuild      = { workspace = true }
 
+# Chaos harness (plan 08-5-03, D-21) — rlimit::Resource::AS is Linux-only;
+# libc::setrlimit is used from pre_exec for async-signal safety. Both deps
+# are cfg-target-gated so macOS compile never resolves them.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rlimit = "0.10"
+libc   = "0.2"
+
 [features]
 default = ["wave5-green"]
 # Flips the integration tests + loop_overhead bench to their GREEN form.
@@ -66,3 +73,9 @@ path = "tests/e2e.rs"
 [[test]]
 name = "helios_md_compose"
 path = "tests/helios_md_compose.rs"
+
+# Plan 08-5-03 chaos harness — single test binary rooted at
+# `tests/chaos/mod.rs`; per-suite files are inline `mod` declarations.
+[[test]]
+name = "chaos"
+path = "tests/chaos/mod.rs"
