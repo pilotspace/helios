@@ -17,7 +17,7 @@ use helios_core::id::{HlcStamp, SessionId};
 use helios_core::model::{ModelSpec, Provider};
 use helios_eval::Reproducibility;
 use helios_eval::scorecard::{AggregateScore, CostBreakdown, Scorecard};
-use helios_eval::suite::tb2::{TerminalBenchTwo, Tb2Flags};
+use helios_eval::suite::tb2::{Tb2Flags, TerminalBenchTwo};
 use helios_eval::task::TaskScore;
 use helios_eval::{Contamination, Risk};
 
@@ -28,7 +28,10 @@ fn gated() -> bool {
 /// Best-effort read of `tb --version` stdout. Mirrors the helios-cli
 /// dispatcher so the smoke test exercises the same capture flow.
 fn capture_tb_harness_sha() -> Option<String> {
-    let out = std::process::Command::new("tb").arg("--version").output().ok()?;
+    let out = std::process::Command::new("tb")
+        .arg("--version")
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -124,7 +127,9 @@ fn tb2_scorecard_fixture_assembly_compiles() {
 /// Mirror the CLI dispatcher's scorecard assembly so the smoke test
 /// verifies the exact production flow. Kept in-crate to avoid coupling the
 /// integration test to `helios-cli`'s private helpers.
-fn build_scorecard_from_results(task_results: &[helios_eval::suite::tb2::Tb2TaskResult]) -> Scorecard {
+fn build_scorecard_from_results(
+    task_results: &[helios_eval::suite::tb2::Tb2TaskResult],
+) -> Scorecard {
     let contamination = Contamination {
         risk: Risk::Low,
         reason: "TB-2 dataset post-dates major model cutoffs".to_owned(),

@@ -283,7 +283,9 @@ mod tests {
     #[test]
     fn load_returns_err_on_malformed_json() {
         let td = tempfile::tempdir().expect("tempdir");
-        let p = td.path().join("helios-engine/loop_overhead/one_turn_mock_dispatch/new");
+        let p = td
+            .path()
+            .join("helios-engine/loop_overhead/one_turn_mock_dispatch/new");
         std::fs::create_dir_all(&p).expect("mkdir");
         std::fs::write(p.join("estimates.json"), "not-json").expect("write");
         let err = PerfCollector::load(td.path()).expect_err("malformed should err");

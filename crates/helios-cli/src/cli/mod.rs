@@ -70,9 +70,11 @@ pub struct Cli {
 /// Top-level subcommands.
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Run a benchmark suite (swe-pro | tau-bench | gaia).
+    /// Run a benchmark suite (swe-pro | tau-bench | gaia | all).
     Eval {
-        /// Suite identifier (e.g. `swe-pro`, `tau-bench`, `gaia`).
+        /// Suite identifier (e.g. `swe-pro`, `tau-bench`, `gaia`). The
+        /// special value `all` dispatches into the Phase-8.5 ship-gate
+        /// aggregator (`run_all_benchmarks`).
         suite: String,
         /// Limit the number of instances for a smoke subset.
         #[arg(long)]
@@ -80,6 +82,11 @@ pub enum Commands {
         /// RNG seed for deterministic subset selection.
         #[arg(long)]
         seed: Option<u64>,
+        /// Output format for the scorecard emitter. `text` / `md` renders
+        /// the D-27 ship-gate markdown; `json` emits the raw
+        /// [`helios_eval::AlphaShipGateReport`] JSON.
+        #[arg(long, value_parser = parse_eval_output_format)]
+        output: Option<OutputFormat>,
     },
 
     /// Read-only historical replay via `MemoryPort::as_of`.
@@ -130,6 +137,30 @@ pub enum Commands {
         #[arg(long)]
         single_model: bool,
     },
+
+    /// Run the full v0.1.0-alpha ship-gate gauntlet (plan 08-5-04, D-28):
+    /// TB-2 primary + SWE-Pro secondary + τ-Retail / τ-Airline / GAIA-L1
+    /// reporting + PerfCollector + ChaosCollector, composed into a single
+    /// [`helios_eval::AlphaShipGateReport`] and emitted as markdown
+    /// (default) or JSON.
+    All {
+        /// Per-suite subset cap — passed to each suite's `load_tasks`.
+        #[arg(long)]
+        subset: Option<u32>,
+        /// RNG seed for deterministic subset selection.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Output format (default: md).
+        #[arg(long, value_enum)]
+        output: Option<OutputFormat>,
+        /// Model spec (single model; or `planner:executor` when paired
+        /// with `--two-tier`).
+        #[arg(long)]
+        model: Option<String>,
+        /// Route through two-tier composition (default).
+        #[arg(long, default_value_t = true)]
+        two_tier: bool,
+    },
 }
 
 /// `helios session <action>` subcommands.
@@ -159,6 +190,20 @@ pub enum SessionCmd {
         #[arg(short = 'y', long)]
         yes: bool,
     },
+}
+
+/// Parse `--output` for `eval`: accepts the standard [`OutputFormat`]
+/// values plus `md` (alias for `text`) so the plan-08-5-04 acceptance
+/// criterion `helios eval all --output md` works verbatim.
+fn parse_eval_output_format(s: &str) -> Result<OutputFormat, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "md" | "text" => Ok(OutputFormat::Text),
+        "json" => Ok(OutputFormat::Json),
+        "stream-json" | "streamjson" | "ndjson" => Ok(OutputFormat::StreamJson),
+        other => Err(format!(
+            "invalid --output value {other:?} (expected md|text|json|stream-json)"
+        )),
+    }
 }
 
 /// Stream output formats the binary supports.

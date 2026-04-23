@@ -320,11 +320,7 @@ fn insert_perf_max(
             .iter()
             .any(|n| n == bench_name)
             .then(|| "stale bench output (> 24 h)".to_owned());
-        (
-            format!("{value:.2} {unit}"),
-            value <= threshold,
-            stale_note,
-        )
+        (format!("{value:.2} {unit}"), value <= threshold, stale_note)
     };
     out.insert(
         key.to_owned(),
@@ -358,10 +354,7 @@ fn insert_chaos_min(
         (
             format!("{value:.1}% (skipped)"),
             true,
-            Some(format!(
-                "skipped on {}",
-                std::env::consts::OS
-            )),
+            Some(format!("skipped on {}", std::env::consts::OS)),
         )
     } else if value.is_nan() {
         (
@@ -438,7 +431,9 @@ pub fn decide_verdict(
         .map(|(name, _)| name.clone())
         .collect();
     if !failed_chaos.is_empty() {
-        return ShipGateVerdict::BlockedChaos { gates: failed_chaos };
+        return ShipGateVerdict::BlockedChaos {
+            gates: failed_chaos,
+        };
     }
 
     ShipGateVerdict::Green
@@ -516,10 +511,7 @@ impl AlphaShipGateReport {
             out,
             "| suite | pass_rate | total | passed | cost_usd | notes |"
         );
-        let _ = writeln!(
-            out,
-            "|---|---|---|---|---|---|"
-        );
+        let _ = writeln!(out, "|---|---|---|---|---|---|");
         for sid in SUITE_ORDER {
             if let Some(sc) = self.suites.get(*sid) {
                 let cost = sc
@@ -533,7 +525,12 @@ impl AlphaShipGateReport {
                 let _ = writeln!(
                     out,
                     "| {} | {:.3} | {} | {} | {} | {} |",
-                    sid, sc.aggregate.pass_rate, sc.aggregate.total, sc.aggregate.passed, cost, note,
+                    sid,
+                    sc.aggregate.pass_rate,
+                    sc.aggregate.total,
+                    sc.aggregate.passed,
+                    cost,
+                    note,
                 );
             }
         }
@@ -608,11 +605,7 @@ impl AlphaShipGateReport {
 fn status_glyph(gr: &GateResult) -> &'static str {
     if gr.passed {
         // Skipped chaos gate carries a note containing "skipped".
-        if gr
-            .notes
-            .as_deref()
-            .is_some_and(|n| n.contains("skipped"))
-        {
+        if gr.notes.as_deref().is_some_and(|n| n.contains("skipped")) {
             "⊘"
         } else {
             "✓"

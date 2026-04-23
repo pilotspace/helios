@@ -184,8 +184,7 @@ mod tests {
     #[test]
     fn missing_target_dir_yields_both_missing() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let res = ChaosCollector::load(&tmp.path().join("does-not-exist"))
-            .expect("load ok");
+        let res = ChaosCollector::load(&tmp.path().join("does-not-exist")).expect("load ok");
         assert_eq!(res.missing_runs.len(), 2);
         assert!(res.watchdog_accuracy_percent.is_nan());
         assert!(res.subagent_isolation_accuracy_percent.is_nan());

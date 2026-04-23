@@ -97,7 +97,10 @@ fn all_green_verdict() -> (
 #[test]
 fn scenario_1_all_green_yields_green() {
     let (s, p, c, pg) = all_green_verdict();
-    assert!(matches!(decide_verdict(&s, &p, &c, &pg), ShipGateVerdict::Green));
+    assert!(matches!(
+        decide_verdict(&s, &p, &c, &pg),
+        ShipGateVerdict::Green
+    ));
 }
 
 // Scenario 2 — TB-2 below threshold → BlockedPrimary (primary wins
@@ -115,7 +118,10 @@ fn scenario_2_tb2_below_threshold_blocks_primary_even_when_perf_fails() {
     match v {
         ShipGateVerdict::BlockedPrimary { gate, actual } => {
             assert_eq!(gate, "BENCH-01");
-            assert!(actual.contains("40"), "actual should include '40': {actual}");
+            assert!(
+                actual.contains("40"),
+                "actual should include '40': {actual}"
+            );
         },
         other => panic!("expected BlockedPrimary, got {other:?}"),
     }
@@ -210,7 +216,10 @@ fn scenario_6_multiple_perf_failures_surface_every_gate_name() {
     let v = decide_verdict(&suites, &perf, &chaos, &pg);
     match v {
         ShipGateVerdict::BlockedPerf { gates } => {
-            assert!(gates.len() >= 3, "expected ≥3 failing perf gates, got {gates:?}");
+            assert!(
+                gates.len() >= 3,
+                "expected ≥3 failing perf gates, got {gates:?}"
+            );
             assert!(gates.iter().any(|g| g.contains("loop_overhead_p50")));
             assert!(gates.iter().any(|g| g.contains("recall_p99")));
             assert!(gates.iter().any(|g| g.contains("sandbox_cold_start")));
@@ -226,7 +235,8 @@ fn scenario_7_nan_perf_value_treated_as_failure_with_notes() {
     let suites = suites_all_green();
     let mut perf = perf_all_green();
     perf.loop_overhead_p50_ms = f64::NAN;
-    perf.missing_benches.push("helios-engine/loop_overhead".into());
+    perf.missing_benches
+        .push("helios-engine/loop_overhead".into());
     let chaos = chaos_all_green();
     let pg = build_per_gate_map(&suites, &perf, &chaos);
 

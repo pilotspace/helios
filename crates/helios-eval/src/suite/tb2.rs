@@ -161,12 +161,11 @@ impl TerminalBenchTwo {
         let mut out = Vec::with_capacity(entries.len());
         for path in entries {
             let bytes = std::fs::read(&path)?;
-            let raw: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| {
-                EvalError::TB2SchemaDrift {
+            let raw: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|e| EvalError::TB2SchemaDrift {
                     path: path.display().to_string(),
                     reason: format!("invalid JSON: {e}"),
-                }
-            })?;
+                })?;
             let task_id = raw
                 .get("task_id")
                 .and_then(|v| v.as_str())
@@ -341,7 +340,7 @@ impl BenchmarkSuite for TerminalBenchTwo {
 
 #[cfg(test)]
 mod tests {
-    use super::{TerminalBenchTwo, Tb2Flags, Tb2TaskResult, WHITELISTED_FLAGS, is_whitelisted};
+    use super::{Tb2Flags, Tb2TaskResult, TerminalBenchTwo, WHITELISTED_FLAGS, is_whitelisted};
     use crate::EvalError;
 
     #[test]

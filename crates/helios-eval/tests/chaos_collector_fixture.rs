@@ -87,7 +87,11 @@ fn test_chaos_collector_honors_skipped_flag() {
     let results = ChaosCollector::load(tmp.path()).expect("load ok");
     assert!(results.subagent_skipped, "skipped flag must propagate");
     assert_eq!(results.subagent_isolation_accuracy_percent, 100.0);
-    assert!(results.missing_runs.contains(&"stream_watchdog".to_string()));
+    assert!(
+        results
+            .missing_runs
+            .contains(&"stream_watchdog".to_string())
+    );
 }
 
 #[test]

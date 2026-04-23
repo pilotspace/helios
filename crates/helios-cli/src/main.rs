@@ -105,7 +105,8 @@ async fn dispatch(
             suite,
             subset,
             seed,
-        }) => cli::eval::run_benchmark(suite, subset, seed, shared_flags).await,
+            output,
+        }) => cli::eval::run_benchmark(suite, subset, seed, output, shared_flags).await,
         Some(Commands::Replay { session, as_of }) => {
             cli::replay::run_replay(session, as_of, shared_flags).await
         },
@@ -119,8 +120,15 @@ async fn dispatch(
             output,
             two_tier,
             single_model,
+        }) => cli::eval::run_tb2(subset, model, output, two_tier, single_model, shared_flags).await,
+        Some(Commands::All {
+            subset,
+            seed,
+            output,
+            model,
+            two_tier,
         }) => {
-            cli::eval::run_tb2(subset, model, output, two_tier, single_model, shared_flags).await
+            cli::eval::run_all_benchmarks(subset, seed, output, model, two_tier, shared_flags).await
         },
         None => {
             // Neither -p nor a subcommand was provided. Print help to

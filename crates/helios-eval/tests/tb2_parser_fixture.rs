@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use helios_eval::EvalError;
-use helios_eval::suite::tb2::{TerminalBenchTwo, Tb2Flags};
+use helios_eval::suite::tb2::{Tb2Flags, TerminalBenchTwo};
 
 fn fixtures_run_sample() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tb2/results/run-sample")
@@ -121,7 +121,10 @@ fn test_tb2_build_tb_command_accepts_whitelist() {
         .get_args()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    assert!(args.contains(&"--n".to_owned()), "must include --n: {args:?}");
+    assert!(
+        args.contains(&"--n".to_owned()),
+        "must include --n: {args:?}"
+    );
     assert!(
         args.contains(&"3".to_owned()),
         "must include subset value 3: {args:?}"
@@ -135,7 +138,12 @@ fn test_tb2_build_tb_command_accepts_whitelist() {
         .as_std()
         .get_envs()
         .filter_map(|(k, v)| {
-            v.map(|val| (k.to_string_lossy().into_owned(), val.to_string_lossy().into_owned()))
+            v.map(|val| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    val.to_string_lossy().into_owned(),
+                )
+            })
         })
         .collect();
     assert!(
