@@ -106,7 +106,7 @@ pub async fn drain_handle<H: HandleRx + ?Sized>(
                         return DrainOutcome::ChannelClosed;
                     }
                 }
-            }
+            },
             ExecEvent::Stderr(bytes) => {
                 for line in split_lines(&bytes, &mut stderr_tail) {
                     if tx
@@ -120,7 +120,7 @@ pub async fn drain_handle<H: HandleRx + ?Sized>(
                         return DrainOutcome::ChannelClosed;
                     }
                 }
-            }
+            },
             ExecEvent::Exited { code } => {
                 // Flush residual partial lines before terminator.
                 if !stdout_tail.is_empty() {
@@ -151,8 +151,7 @@ pub async fn drain_handle<H: HandleRx + ?Sized>(
                     }
                     stderr_tail.clear();
                 }
-                let wall_ms =
-                    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let wall_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
                 if tx
                     .send(SandboxEvent::Finished {
                         exit_code: code,
@@ -164,13 +163,13 @@ pub async fn drain_handle<H: HandleRx + ?Sized>(
                     return DrainOutcome::ChannelClosed;
                 }
                 return DrainOutcome::Exited;
-            }
+            },
             // TODO(microsandbox-upstream-beta: 0.3): enumerate ExecEvent
             // variants once upstream stabilizes. `Started { pid }` and any
             // future non-data variants fall here — drain continues.
             _ => {
                 tracing::debug!("unknown or non-data ExecEvent variant — ignored");
-            }
+            },
         }
     }
 
@@ -210,7 +209,10 @@ mod tests {
     fn split_lines_multiple_newlines() {
         let mut tail = Vec::new();
         let lines = split_lines(b"a\nb\nc\n", &mut tail);
-        assert_eq!(lines, vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+        assert_eq!(
+            lines,
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
         assert!(tail.is_empty());
     }
 

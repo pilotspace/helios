@@ -63,14 +63,23 @@ impl SandboxUnavailable {
 
 #[cfg(test)]
 mod tests {
-    use super::{reason, SandboxUnavailable};
+    use super::{SandboxUnavailable, reason};
 
     #[test]
     fn reason_taxonomy_prefixes_stable() {
-        assert_eq!(reason::NOT_LINUX_OR_APPLE_SILICON, "not-linux-or-apple-silicon");
+        assert_eq!(
+            reason::NOT_LINUX_OR_APPLE_SILICON,
+            "not-linux-or-apple-silicon"
+        );
         assert_eq!(reason::KVM_UNAVAILABLE, "kvm-unavailable");
-        assert_eq!(reason::MICROSANDBOX_CREATE_FAILED, "microsandbox-create-failed");
-        assert_eq!(reason::MICROSANDBOX_IMAGE_PULL_FAILED, "microsandbox-image-pull-failed");
+        assert_eq!(
+            reason::MICROSANDBOX_CREATE_FAILED,
+            "microsandbox-create-failed"
+        );
+        assert_eq!(
+            reason::MICROSANDBOX_IMAGE_PULL_FAILED,
+            "microsandbox-image-pull-failed"
+        );
         assert_eq!(reason::CAPABILITY_PROBE_TIMEOUT, "capability-probe-timeout");
         assert_eq!(reason::FEATURE_DISABLED, "feature-disabled");
     }

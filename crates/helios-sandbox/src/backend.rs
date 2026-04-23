@@ -65,7 +65,10 @@ mod tests {
 
     #[test]
     fn variants_live_under_default_features() {
-        assert!(matches!(SandboxBackend::Microsandbox, SandboxBackend::Microsandbox));
+        assert!(matches!(
+            SandboxBackend::Microsandbox,
+            SandboxBackend::Microsandbox
+        ));
         assert!(matches!(SandboxBackend::HostExec, SandboxBackend::HostExec));
     }
 
@@ -84,11 +87,10 @@ mod tests {
         // Debug is derived and non-empty.
         assert!(!format!("{:?}", SandboxBackend::Microsandbox).is_empty());
         // Serde serializes snake_case and round-trips.
-        let s = serde_json::to_string(&SandboxBackend::Microsandbox)
-            .expect("serialize Microsandbox");
+        let s =
+            serde_json::to_string(&SandboxBackend::Microsandbox).expect("serialize Microsandbox");
         assert_eq!(s, "\"microsandbox\"");
-        let back: SandboxBackend =
-            serde_json::from_str(&s).expect("deserialize Microsandbox");
+        let back: SandboxBackend = serde_json::from_str(&s).expect("deserialize Microsandbox");
         assert_eq!(back, SandboxBackend::Microsandbox);
 
         let s2 = serde_json::to_string(&SandboxBackend::HostExec).expect("serialize HostExec");
