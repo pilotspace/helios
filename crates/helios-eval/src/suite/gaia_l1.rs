@@ -48,10 +48,7 @@ impl GaiaLevel1 {
                 return Err(EvalError::DatasetParse(serde_json::Error::io(
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidData,
-                        format!(
-                            "GAIA task {} contains path-traversal file {s:?}",
-                            task.id
-                        ),
+                        format!("GAIA task {} contains path-traversal file {s:?}", task.id),
                     ),
                 )));
             }
@@ -160,14 +157,24 @@ mod tests {
             },
         };
         assert!(
-            GaiaLevel1.score(&task, &TaskOutcome::Passed {
-                signals: vec!["391".into()]
-            }).expect("score")
+            GaiaLevel1
+                .score(
+                    &task,
+                    &TaskOutcome::Passed {
+                        signals: vec!["391".into()]
+                    }
+                )
+                .expect("score")
         );
         assert!(
-            !GaiaLevel1.score(&task, &TaskOutcome::Passed {
-                signals: vec!["390".into()]
-            }).expect("score")
+            !GaiaLevel1
+                .score(
+                    &task,
+                    &TaskOutcome::Passed {
+                        signals: vec!["390".into()]
+                    }
+                )
+                .expect("score")
         );
     }
 }

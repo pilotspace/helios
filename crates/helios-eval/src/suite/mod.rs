@@ -19,10 +19,10 @@ pub mod gaia_l1;
 pub mod swe_pro;
 /// `TauBenchAirline` impl module.
 pub mod tau_airline;
-/// Shared helpers for the two τ-Bench suites.
-pub mod tau_shared;
 /// `TauBenchRetail` impl module.
 pub mod tau_retail;
+/// Shared helpers for the two τ-Bench suites.
+pub mod tau_shared;
 
 pub use gaia_l1::GaiaLevel1;
 pub use swe_pro::SweBenchPro;

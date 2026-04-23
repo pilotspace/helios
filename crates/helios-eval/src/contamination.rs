@@ -86,9 +86,7 @@ pub const CUTOFFS: &[(&str, &str)] = &[
 /// classification in [`classify_by_cutoff`].
 #[must_use]
 pub fn model_cutoff(name: &str) -> Option<&'static str> {
-    CUTOFFS
-        .iter()
-        .find_map(|(n, d)| (*n == name).then_some(*d))
+    CUTOFFS.iter().find_map(|(n, d)| (*n == name).then_some(*d))
 }
 
 /// Default per-suite classifier used by `SweBenchPro` (and any suite whose
@@ -107,9 +105,9 @@ pub fn classify_by_cutoff(repo_cutoff: Option<&str>, model_name: &str) -> Contam
         (Some(repo), Some(model)) if repo < model => {
             Contamination::high(format!("repo cutoff {repo} < model cutoff {model}"))
         },
-        (Some(repo), Some(model)) => Contamination::low(format!(
-            "repo cutoff {repo} >= model cutoff {model}"
-        )),
+        (Some(repo), Some(model)) => {
+            Contamination::low(format!("repo cutoff {repo} >= model cutoff {model}"))
+        },
         _ => Contamination::low("insufficient metadata to classify"),
     }
 }
@@ -154,10 +152,7 @@ mod tests {
 
     #[test]
     fn classify_low_when_metadata_missing() {
-        assert_eq!(
-            classify_by_cutoff(None, "claude-opus-4-7").risk,
-            Risk::Low
-        );
+        assert_eq!(classify_by_cutoff(None, "claude-opus-4-7").risk, Risk::Low);
         assert_eq!(
             classify_by_cutoff(Some("2025-01-01"), "nonexistent-model").risk,
             Risk::Low

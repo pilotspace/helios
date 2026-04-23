@@ -8,7 +8,9 @@
 
 use std::path::PathBuf;
 
-use helios_eval::suite::{BenchmarkSuite, GaiaLevel1, SweBenchPro, TauBenchAirline, TauBenchRetail};
+use helios_eval::suite::{
+    BenchmarkSuite, GaiaLevel1, SweBenchPro, TauBenchAirline, TauBenchRetail,
+};
 
 fn fixtures_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")

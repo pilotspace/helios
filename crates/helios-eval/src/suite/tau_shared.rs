@@ -81,10 +81,7 @@ mod tests {
     #[test]
     fn fails_when_missing_final_state_marker() {
         let out = TaskOutcome::Passed {
-            signals: vec![
-                "tool:lookup_order".into(),
-                "tool:initiate_return".into(),
-            ],
+            signals: vec!["tool:lookup_order".into(), "tool:initiate_return".into()],
         };
         assert!(!score_tau(&fixture(), &out).expect("score"));
     }

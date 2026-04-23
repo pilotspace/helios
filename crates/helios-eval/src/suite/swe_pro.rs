@@ -112,7 +112,12 @@ mod tests {
             .load_tasks(&fixtures_root(), None)
             .await
             .expect("load fixture tasks");
-        assert_eq!(tasks.len(), 3, "expected 3 fixture tasks, got {}", tasks.len());
+        assert_eq!(
+            tasks.len(),
+            3,
+            "expected 3 fixture tasks, got {}",
+            tasks.len()
+        );
         let ids: Vec<_> = tasks.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, vec!["django__3432", "flask__5001", "requests__6789"]);
     }
@@ -142,7 +147,10 @@ mod tests {
             name: "claude-opus-4-7".into(),
             version: None,
         };
-        assert_eq!(SweBenchPro.contamination_risk(&task, &model).risk, Risk::High);
+        assert_eq!(
+            SweBenchPro.contamination_risk(&task, &model).risk,
+            Risk::High
+        );
     }
 
     #[test]
