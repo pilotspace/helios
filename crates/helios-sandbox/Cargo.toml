@@ -49,6 +49,19 @@ serde_json   = { workspace = true }
 # variants whose payload is `bytes::Bytes` (upstream SDK choice).
 bytes        = "1.9"
 async-trait  = { workspace = true }
+# Plan 08-5-01 — cold_start bench dev-deps. criterion + async_tokio so
+# the bench can `iter_custom` over an async block; futures for the
+# `StreamExt::next()` drain loop.
+criterion    = { workspace = true, features = ["async_tokio"] }
+futures      = { workspace = true }
+
+# Plan 08-5-01 — BENCH-03 sandbox cold-start bench (D-10). Gated by
+# HELIOS_SANDBOX_INTEGRATION=1; CI compiles it with --no-run but does
+# not run without a live microsandbox daemon. Bench drives detect_with
+# plus one trivial sandboxed command, against the 100 ms p95 D-11 target.
+[[bench]]
+name    = "cold_start"
+harness = false
 
 # Integration tests that use the test-only `new_with_env_snapshot` ctor and
 # the `detect_with_probe` test-seam — both gated behind
