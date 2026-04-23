@@ -4,31 +4,24 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
-//! `helios-tui` — placeholder. The ratatui interactive mode (transcript +
-//! plan-tree + approval modal) lands in Phase 9.
+//! Helios interactive TUI — ratatui five-pane harness.
+//!
+//! Plan 09-01 lands the crate skeleton: terminal init/restore + panic-hook
+//! safety triple (D-16, D-17, D-18). Pane widgets, event loop, modal, sink,
+//! and the scripted run_interactive entry point are landed by plans
+//! 09-02..09-04.
 
-/// Placeholder — prevents `cargo build --workspace` from yielding an empty-lib warning.
-#[must_use]
-pub const fn placeholder() -> &'static str {
-    "helios-tui"
-}
+mod terminal;
 
-#[cfg(test)]
-mod tests {
-    use super::placeholder;
+pub use terminal::{install_panic_hook, restore_terminal};
 
-    #[test]
-    fn placeholder_returns_crate_name() {
-        assert_eq!(placeholder(), "helios-tui");
-    }
-
-    #[test]
-    fn placeholder_not_empty() {
-        assert!(!placeholder().is_empty());
-    }
-
-    #[test]
-    fn placeholder_is_stable() {
-        assert_eq!(placeholder(), placeholder());
-    }
+/// Enters the interactive TUI. Wired in plan 09-04; this stub keeps the
+/// public API shape stable for downstream `helios-cli` no-args dispatch.
+#[doc(hidden)]
+pub async fn run_interactive() -> helios_core::HeliosResult<()> {
+    Err(helios_core::HeliosError::Model(
+        helios_core::error::ModelError(
+            "run_interactive not wired until plan 09-04".into(),
+        ),
+    ))
 }
