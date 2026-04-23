@@ -32,16 +32,16 @@
 //! `MessageDelta.usage`, records into a shared [`CostTracker`], forwards
 //! every event verbatim. Zero `AgentContext` mutation.
 //!
-//! # Engine integration deferred for 07-03
+//! # Engine integration (08-5-00 / BENCH-01 honesty)
 //!
-//! The `MockVerifier::always_pass()` branch this runner uses today returns
-//! `VerifyOutcome::Pass` with an empty signals vector. 07-01 suite scorers
-//! need a signal list (SWE-Bench Pro wants `FAIL_TO_PASS ∪ PASS_TO_PASS`
-//! membership; τ-Bench wants `"tool:<name>"` markers). Wiring the verify
-//! report to a signals vector belongs in 07-03's gated integration test.
-//! Today, `run_task` emits `TaskOutcome::Passed { signals: vec![] }` and
-//! relies on the suite's scorer to treat empty-signals as fail/pass per its
-//! own rules. The `mock_end_to_end` smoke test lives with this caveat.
+//! `run_task` consumes `helios_engine::SessionOutcome.final_verify` and
+//! threads the verifier's `VerifyReport.signals` into
+//! `TaskOutcome::{Passed,Failed}`. SWE-Bench Pro's
+//! `FAIL_TO_PASS ∪ PASS_TO_PASS` scorer and τ-bench's `"tool:<name>"`
+//! predicate both see real evidence — no more empty-signals mock (CONTEXT
+//! D-01, D-02, D-03). `None` (the `--skip-verify` short-circuit) falls
+//! back to `Passed { signals: vec![] }` and relies on the scorer's
+//! required-signals check to reject if the task actually needed evidence.
 
 use std::path::PathBuf;
 use std::sync::Arc;
