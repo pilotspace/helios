@@ -1,0 +1,7 @@
+{
+  "task_id": "db-migration",
+  "passed": true,
+  "duration_s": 77.1,
+  "agent_output_path": "../../agents/task-c.jsonl",
+  "image_digest": "sha256:cccc3333"
+}

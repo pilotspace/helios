@@ -1,0 +1,7 @@
+{
+  "task_id": "log-parser",
+  "passed": false,
+  "duration_s": 18.7,
+  "agent_output_path": "../../agents/task-b.jsonl",
+  "image_digest": "sha256:bbbb2222"
+}

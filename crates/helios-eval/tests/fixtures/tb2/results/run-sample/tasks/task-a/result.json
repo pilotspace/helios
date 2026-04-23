@@ -1,0 +1,7 @@
+{
+  "task_id": "simple-web-server",
+  "passed": true,
+  "duration_s": 42.3,
+  "agent_output_path": "../../agents/task-a.jsonl",
+  "image_digest": "sha256:aaaa1111"
+}
