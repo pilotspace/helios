@@ -31,13 +31,31 @@ use helios_core::tool::ToolCall;
 use helios_core::traits::{
     Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox, Verifier,
 };
-use helios_core::verify::{VerifyArtifacts, VerifyOutcome};
+use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
 use crate::context::AgentContext;
-use crate::dispatch::dispatch_parallel;
+use crate::dispatch::dispatch_parallel_with_session;
 use crate::stream::consume_stream_with_watchdog;
 use crate::verify_phase::verify_phase;
 use crate::watchdog::ToolUseBlock;
+
+/// Surfaced return value of [`run`]. Bundles the terminal
+/// [`Session<state::Finished>`] with the final-phase [`VerifyReport`] so
+/// downstream consumers (eval runner, CLI, TUI) can score against real
+/// verifier evidence instead of hard-coded `vec![]`.
+///
+/// `final_verify` is `Some` for standard Plan → Act → Verify → Reflect
+/// runs that reached at least one Verify phase, and `None` for
+/// `--skip-verify` / compaction-only short-circuits that finish without
+/// invoking the Verifier.
+#[derive(Debug)]
+pub struct SessionOutcome {
+    /// Terminal session — Phase 1 typestate's `state::Finished`.
+    pub finished: Session<state::Finished>,
+    /// Last `VerifyReport` emitted before the session finished. `None`
+    /// when the session short-circuited before any Verify phase ran.
+    pub final_verify: Option<VerifyReport>,
+}
 
 /// Execute the four-phase loop against `session` until `Finished` or one of
 /// the hard error gates fires.
@@ -57,7 +75,7 @@ pub async fn run<M, D, P, H, Mem, V, E, Sb>(
     session: Session<state::Idle>,
     prompt: String,
     ctx: &AgentContext<M, D, P, H, Mem, V, E, Sb>,
-) -> HeliosResult<Session<state::Finished>>
+) -> HeliosResult<SessionOutcome>
 where
     M: Model,
     D: Dispatcher,
@@ -89,6 +107,12 @@ where
     };
 
     let mut turn: u32 = 0;
+    // Captures the most recent VerifyReport produced by the Verify phase.
+    // Threaded into the returned `SessionOutcome` so eval runners and
+    // scorers see real verifier evidence instead of `vec![]`. `None` when
+    // the loop short-circuits before any Verify phase runs (no-tool-use
+    // or compaction paths).
+    let mut final_verify: Option<VerifyReport> = None;
     loop {
         turn = turn.saturating_add(1);
         if turn > ctx.max_turns {
@@ -122,7 +146,7 @@ where
                 .into_iter()
                 .map(block_to_call)
                 .collect();
-            let results = dispatch_parallel(tool_calls, ctx).await?;
+            let results = dispatch_parallel_with_session(tool_calls, ctx, session_id).await?;
 
             // AwaitingTool → Verifying.
             let verifying: Session<state::Verifying> = awaiting.advance_to_verify();
@@ -140,9 +164,14 @@ where
                 produced_files: Vec::new(),
                 logs: Vec::new(),
             };
-            let verdict =
-                verify_phase(ctx.verifier.as_ref(), ctx.memory.as_ref(), session_id, &step, &artifacts)
-                    .await?;
+            let verdict = verify_phase(
+                ctx.verifier.as_ref(),
+                ctx.memory.as_ref(),
+                session_id,
+                &step,
+                &artifacts,
+            )
+            .await?;
 
             // Verifying → Reflecting.
             let reflecting: Session<state::Reflecting> = verifying.reflect();
@@ -152,16 +181,23 @@ where
                     return Err(HeliosError::from(ModelError(format!(
                         "verifier error: {reason}"
                     ))));
-                }
-                VerifyOutcome::Pass(_) if outcome.stop_reason == Some(StopReason::EndTurn) => {
+                },
+                VerifyOutcome::Pass(report) if outcome.stop_reason == Some(StopReason::EndTurn) => {
                     // Reflect → Finished (natural end + verify clean).
-                    return Ok(reflecting.finish());
-                }
-                VerifyOutcome::Pass(_) | VerifyOutcome::Fail(_) => {
-                    // Reflect → revise_plan → Planning.
+                    final_verify = Some(report);
+                    return Ok(SessionOutcome {
+                        finished: reflecting.finish(),
+                        final_verify,
+                    });
+                },
+                VerifyOutcome::Pass(report) | VerifyOutcome::Fail(report) => {
+                    // Reflect → revise_plan → Planning. Keep the last
+                    // report so a subsequent no-tool-use finish still
+                    // surfaces the most recent verify signals.
+                    final_verify = Some(report);
                     planning = reflecting.revise_plan();
                     continue;
-                }
+                },
             }
         }
 
@@ -171,13 +207,18 @@ where
                 let compacting: Session<state::Compacting> = streaming.begin_compact();
                 ctx.memory.compact(session_id).await?;
                 planning = compacting.finish_compact();
-            }
+            },
             Some(StopReason::Error) => {
                 return Err(HeliosError::from(ModelError(
                     "provider reported terminal error".into(),
                 )));
-            }
-            _ => return Ok(streaming.finish()),
+            },
+            _ => {
+                return Ok(SessionOutcome {
+                    finished: streaming.finish(),
+                    final_verify,
+                });
+            },
         }
     }
 }
@@ -199,8 +240,8 @@ mod tests {
     use super::run;
     use crate::AgentContext;
     use crate::testing::{
-        MockDispatcher, MockDispatcherConfig, MockModel, MockSandbox, MockVerifier,
-        NoopHookEngine, NoopMemory, NoopPolicy, NullSinkLocal,
+        MockDispatcher, MockDispatcherConfig, MockModel, MockSandbox, MockVerifier, NoopHookEngine,
+        NoopMemory, NoopPolicy, NullSinkLocal,
     };
     use helios_core::event::StreamEvent;
     use helios_core::id::SessionId;
@@ -240,9 +281,7 @@ mod tests {
     async fn run_surrenders_past_max_turns() {
         // Stateless script with NO stop_reason and NO tool_use would spin
         // forever; cap at 1 to assert MaxTurns bubbles.
-        let model = Arc::new(MockModel::from_script(|| {
-            vec![StreamEvent::MessageStop]
-        }));
+        let model = Arc::new(MockModel::from_script(|| vec![StreamEvent::MessageStop]));
         let mut ctx = AgentContext::new(
             model,
             Arc::new(MockDispatcher::new(MockDispatcherConfig::default())),

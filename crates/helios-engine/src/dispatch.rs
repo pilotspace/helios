@@ -47,9 +47,7 @@ use tokio_util::sync::CancellationToken;
 use helios_core::error::{Cancelled, HeliosError, HeliosResult};
 use helios_core::hook::{HookEnvelope, HookEvent, HookPayload, HookSpecificOutcome};
 use helios_core::permission::{Decision, PermissionMode};
-use helios_core::tool::{
-    SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolResult, ToolSchema,
-};
+use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::{
     Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox, Verifier,
 };
@@ -90,6 +88,34 @@ where
     E: EventSink,
     Sb: Sandbox,
 {
+    // 08-5-00: fresh session id when callers have not threaded one; keeps
+    // the pre-Wave-5 signature source-compatible.
+    dispatch_parallel_with_session(calls, ctx, helios_core::id::SessionId::new()).await
+}
+
+/// Session-id-aware variant of [`dispatch_parallel`]. Threads the
+/// engine's real `session_id` into the per-call [`SessionSnapshot`] so
+/// consumers like `SessionScopedMemory` see the matching id and do not
+/// trip their `debug_assert_eq!` guard.
+///
+/// # Errors
+///
+/// Surfaces the same error set as [`dispatch_parallel`].
+pub async fn dispatch_parallel_with_session<M, D, P, H, Mem, V, E, Sb>(
+    calls: Vec<ToolCall>,
+    ctx: &AgentContext<M, D, P, H, Mem, V, E, Sb>,
+    session_id: helios_core::id::SessionId,
+) -> HeliosResult<Vec<ToolResult>>
+where
+    M: Model,
+    D: Dispatcher,
+    P: Policy,
+    H: HookEngine,
+    Mem: MemoryPort,
+    V: Verifier,
+    E: EventSink,
+    Sb: Sandbox,
+{
     if ctx.cancel.is_cancelled() {
         return Err(HeliosError::from(Cancelled));
     }
@@ -105,7 +131,7 @@ where
         let mut out = Vec::with_capacity(calls.len());
         for call in calls {
             let cancel_child = ctx.cancel.child_token();
-            match dispatch_one(call, ctx, cancel_child).await {
+            match dispatch_one(call, ctx, cancel_child, session_id).await {
                 Ok(tr) => out.push(tr),
                 Err(HeliosError::Cancelled(_)) => return Err(HeliosError::from(Cancelled)),
                 Err(e) => out.push(tool_result_from_error(&e)),
@@ -120,7 +146,7 @@ where
     for call in calls {
         let ctx_cloned = ctx.clone();
         let cancel_child = ctx_cloned.cancel.child_token();
-        futs.push(async move { dispatch_one(call, &ctx_cloned, cancel_child).await });
+        futs.push(async move { dispatch_one(call, &ctx_cloned, cancel_child, session_id).await });
     }
 
     let results: Vec<HeliosResult<ToolResult>> = join_all(futs).await;
@@ -140,6 +166,7 @@ async fn dispatch_one<M, D, P, H, Mem, V, E, Sb>(
     mut call: ToolCall,
     ctx: &AgentContext<M, D, P, H, Mem, V, E, Sb>,
     cancel: CancellationToken,
+    session_id: helios_core::id::SessionId,
 ) -> HeliosResult<ToolResult>
 where
     M: Model,
@@ -155,17 +182,14 @@ where
         return Err(HeliosError::from(Cancelled));
     }
 
-    let snapshot = build_session_snapshot(ctx);
+    let snapshot = build_session_snapshot(ctx, session_id);
 
     // 1. PreToolUse hook call site.
     let pre_env = build_pre_envelope(&call, &snapshot);
     let pre_outcomes = ctx.hooks.fire(HookEvent::PreToolUse, pre_env).await?;
     for outcome in &pre_outcomes {
         if outcome.is_terminal() {
-            let reason = outcome
-                .reason
-                .clone()
-                .unwrap_or_else(|| "hook veto".into());
+            let reason = outcome.reason.clone().unwrap_or_else(|| "hook veto".into());
             return Err(HeliosError::HookVetoed { reason });
         }
         if let Some(HookSpecificOutcome::PreToolUse {
@@ -183,18 +207,18 @@ where
 
     // 2. Policy cascade.
     match ctx.policy.evaluate(&call, &snapshot, &pre_outcomes).await? {
-        Decision::Allow | Decision::AllowWithUpdatedInput { .. } => {}
+        Decision::Allow | Decision::AllowWithUpdatedInput { .. } => {},
         Decision::Deny { reason } => {
             return Err(HeliosError::PolicyDenied {
                 reason: format!("{reason:?}"),
             });
-        }
+        },
         Decision::Ask => {
             // Wave 5 (plan 05-06) will route this through ask_user.
             return Err(HeliosError::PolicyDenied {
                 reason: "Ask not yet wired (safe-default deny)".into(),
             });
-        }
+        },
     }
 
     // 3. Dispatch.
@@ -237,11 +261,14 @@ where
     Ok(result)
 }
 
-/// Build a [`SessionSnapshot`] from the context. 05-02 stubs this with a
-/// fresh `SessionId` because the engine-wide session is owned by Wave 5
-/// (plan 05-06). Policy / hooks see a consistent view.
+/// Build a [`SessionSnapshot`] from the context. 08-5-00 threads the real
+/// `session_id` through (was a fresh-mint stub in 05-02) so
+/// [`helios_eval::session_scope::SessionScopedMemory`]'s
+/// `debug_assert_eq!(session_id, self.sid)` guard is satisfied when eval
+/// runners dispatch tools through the engine.
 fn build_session_snapshot<M, D, P, H, Mem, V, E, Sb>(
     ctx: &AgentContext<M, D, P, H, Mem, V, E, Sb>,
+    session_id: helios_core::id::SessionId,
 ) -> SessionSnapshot
 where
     M: Model,
@@ -255,7 +282,7 @@ where
 {
     let _ = ctx.permission_mode; // 05-03 will map engine Mode → core PermissionMode.
     SessionSnapshot {
-        id: helios_core::id::SessionId::new(),
+        id: session_id,
         cwd: std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/")),
         permission_mode: PermissionMode::Default,
         depth: 0,

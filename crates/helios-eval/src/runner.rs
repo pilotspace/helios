@@ -242,15 +242,31 @@ where
 
         let prompt = task_prompt_of(task);
         let session = Session::<state::Idle>::new(sid, self.model_spec.clone(), cwd);
-        let _finished: Session<state::Finished> = helios_engine::run(session, prompt, &ctx)
+        let outcome_engine = helios_engine::run(session, prompt, &ctx)
             .await
             .map_err(EvalError::from)?;
 
         let end_hlc = now_hlc();
-        // Deferred: verify-report → signals wiring lands in 07-03 gated
-        // integration. Today `MockVerifier::always_pass` reports no signals;
-        // real runs need the engine to thread the VerifyReport through.
-        let outcome = TaskOutcome::Passed { signals: vec![] };
+        // 08-5-00 / BENCH-01 honesty (CONTEXT D-01..D-03): collapse the
+        // engine's final `VerifyReport` into a `TaskOutcome`. `None` only
+        // fires on `--skip-verify` or compaction-only short-circuits; in
+        // that case we default to `Passed { signals: vec![] }` and rely
+        // on the scorer's required-signals check to reject if the task
+        // actually needed evidence.
+        let outcome = match outcome_engine.final_verify {
+            Some(report) if report.passed => TaskOutcome::Passed {
+                signals: report.signals,
+            },
+            Some(report) => TaskOutcome::Failed {
+                signals: report.signals,
+                reason: format!(
+                    "{failed} failed, {passed} passed",
+                    failed = report.failed_count,
+                    passed = report.passed_count
+                ),
+            },
+            None => TaskOutcome::Passed { signals: vec![] }, // --skip-verify path per D-03
+        };
         let passed = suite.score(task, &outcome).unwrap_or(false);
         let cost = self.cost.snapshot_for_session(sid);
         let contamination = suite.contamination_risk(task, &self.repro.model);

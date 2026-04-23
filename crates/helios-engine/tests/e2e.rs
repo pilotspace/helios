@@ -224,7 +224,8 @@ async fn test_verify_failure_triggers_reflect() {
     let ctx = AgentContext::new(
         model,
         Arc::new(helios_engine::testing::MockDispatcher::new(
-            helios_engine::testing::MockDispatcherConfig::default().with_delay(Duration::from_millis(1)),
+            helios_engine::testing::MockDispatcherConfig::default()
+                .with_delay(Duration::from_millis(1)),
         )),
         Arc::new(NoopPolicy),
         Arc::new(NoopHookEngine),
@@ -239,5 +240,8 @@ async fn test_verify_failure_triggers_reflect() {
         .await
         .expect("run succeeds");
     let _ = finished;
-    assert!(*turn.lock().expect("lock") >= 2, "reflect must re-enter planning");
+    assert!(
+        *turn.lock().expect("lock") >= 2,
+        "reflect must re-enter planning"
+    );
 }

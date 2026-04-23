@@ -14,19 +14,16 @@ use helios_core::error::HeliosResult;
 use helios_core::event::{AgentEvent, StreamEvent};
 use helios_core::hook::{HookEnvelope, HookEvent, HookOutcome};
 use helios_core::id::{HlcStamp, SessionId};
-use helios_core::memory::{
-    CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode,
-};
+use helios_core::id::{PlanNodeId, VerifyReportId};
+use helios_core::memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode};
 use helios_core::model::{ModelRequest, ModelSpec, Pricing, Provider};
 use helios_core::permission::Decision;
 use helios_core::plan::PlanStep;
 use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolSchema};
 use helios_core::traits::{
-    CancellationToken, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy,
-    Sandbox, SandboxCommand, SandboxEvent, SandboxLimits, ScratchpadPort, SnapshotHandle,
-    Verifier,
+    CancellationToken, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox,
+    SandboxCommand, SandboxEvent, SandboxLimits, ScratchpadPort, SnapshotHandle, Verifier,
 };
-use helios_core::id::{PlanNodeId, VerifyReportId};
 use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
 use helios_engine::{AgentContext, Mode};
@@ -41,7 +38,9 @@ impl Model for NoopModel {
     ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
         Ok(Box::pin(stream::empty()))
     }
-    fn context_window(&self) -> u32 { 200_000 }
+    fn context_window(&self) -> u32 {
+        200_000
+    }
     fn pricing(&self) -> Pricing {
         Pricing::Single {
             prompt_per_million: 0.0,
@@ -70,8 +69,12 @@ impl Dispatcher for NoopDispatcher {
     ) -> HeliosResult<BoxStream<'static, ToolEvent>> {
         Ok(Box::pin(stream::empty()))
     }
-    fn schemas(&self) -> Vec<ToolSchema> { Vec::new() }
-    fn has_tool(&self, _name: &str) -> bool { false }
+    fn schemas(&self) -> Vec<ToolSchema> {
+        Vec::new()
+    }
+    fn has_tool(&self, _name: &str) -> bool {
+        false
+    }
 }
 
 struct NoopPolicy;
@@ -102,28 +105,68 @@ impl HookEngine for NoopHookEngine {
 struct NoopScratchpad;
 #[async_trait]
 impl ScratchpadPort for NoopScratchpad {
-    async fn read(&self, _path: &str) -> HeliosResult<Option<String>> { Ok(None) }
-    async fn write(&self, _path: &str, _content: &str) -> HeliosResult<Lsn> { Ok(Lsn::default()) }
-    async fn edit(&self, _path: &str, _old: &str, _new: &str, _replace_all: bool) -> HeliosResult<Lsn> { Ok(Lsn::default()) }
-    async fn grep(&self, _pattern: &str, _k: usize) -> HeliosResult<Vec<helios_core::memory::ScratchpadHit>> { Ok(Vec::new()) }
-    async fn ls(&self, _prefix: Option<&str>) -> HeliosResult<Vec<String>> { Ok(Vec::new()) }
+    async fn read(&self, _path: &str) -> HeliosResult<Option<String>> {
+        Ok(None)
+    }
+    async fn write(&self, _path: &str, _content: &str) -> HeliosResult<Lsn> {
+        Ok(Lsn::default())
+    }
+    async fn edit(
+        &self,
+        _path: &str,
+        _old: &str,
+        _new: &str,
+        _replace_all: bool,
+    ) -> HeliosResult<Lsn> {
+        Ok(Lsn::default())
+    }
+    async fn grep(
+        &self,
+        _pattern: &str,
+        _k: usize,
+    ) -> HeliosResult<Vec<helios_core::memory::ScratchpadHit>> {
+        Ok(Vec::new())
+    }
+    async fn ls(&self, _prefix: Option<&str>) -> HeliosResult<Vec<String>> {
+        Ok(Vec::new())
+    }
 }
 
 struct NoopMemory;
 #[async_trait]
 impl MemoryPort for NoopMemory {
-    async fn project(&self, _sid: SessionId, _event: &AgentEvent) -> HeliosResult<Lsn> { Ok(Lsn::default()) }
-    async fn build_context(&self, _sid: SessionId, _budget: u32) -> HeliosResult<Vec<RetrievedEpisode>> { Ok(Vec::new()) }
-    async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> { Ok(Vec::new()) }
-    async fn compact(&self, _sid: SessionId) -> HeliosResult<CompactionReport> { Ok(CompactionReport::default()) }
-    async fn as_of(&self, _sid: SessionId, _hlc: HlcStamp) -> HeliosResult<Vec<Episode>> { Ok(Vec::new()) }
-    fn scratchpad(&self, _sid: SessionId) -> Arc<dyn ScratchpadPort> { Arc::new(NoopScratchpad) }
+    async fn project(&self, _sid: SessionId, _event: &AgentEvent) -> HeliosResult<Lsn> {
+        Ok(Lsn::default())
+    }
+    async fn build_context(
+        &self,
+        _sid: SessionId,
+        _budget: u32,
+    ) -> HeliosResult<Vec<RetrievedEpisode>> {
+        Ok(Vec::new())
+    }
+    async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
+        Ok(Vec::new())
+    }
+    async fn compact(&self, _sid: SessionId) -> HeliosResult<CompactionReport> {
+        Ok(CompactionReport::default())
+    }
+    async fn as_of(&self, _sid: SessionId, _hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
+        Ok(Vec::new())
+    }
+    fn scratchpad(&self, _sid: SessionId) -> Arc<dyn ScratchpadPort> {
+        Arc::new(NoopScratchpad)
+    }
 }
 
 struct NoopVerifier;
 #[async_trait]
 impl Verifier for NoopVerifier {
-    async fn verify(&self, _step: &PlanStep, _artifacts: &VerifyArtifacts) -> HeliosResult<VerifyOutcome> {
+    async fn verify(
+        &self,
+        _step: &PlanStep,
+        _artifacts: &VerifyArtifacts,
+    ) -> HeliosResult<VerifyOutcome> {
         Ok(VerifyOutcome::Pass(VerifyReport {
             id: VerifyReportId::new(),
             step_id: PlanNodeId::new(),
@@ -143,17 +186,27 @@ struct NoopSink;
 #[async_trait]
 impl EventSink for NoopSink {
     async fn emit(&self, _ev: AgentEvent) {}
-    async fn ask_user(&self, _call: &ToolCall) -> bool { false }
+    async fn ask_user(&self, _call: &ToolCall) -> bool {
+        false
+    }
 }
 
 struct NoopSandbox;
 #[async_trait]
 impl Sandbox for NoopSandbox {
-    async fn exec(&self, _cmd: SandboxCommand, _limits: SandboxLimits) -> HeliosResult<BoxStream<'static, SandboxEvent>> {
+    async fn exec(
+        &self,
+        _cmd: SandboxCommand,
+        _limits: SandboxLimits,
+    ) -> HeliosResult<BoxStream<'static, SandboxEvent>> {
         Ok(Box::pin(stream::empty()))
     }
-    async fn snapshot(&self) -> HeliosResult<SnapshotHandle> { Ok(SnapshotHandle("noop".into())) }
-    async fn restore(&self, _h: &SnapshotHandle) -> HeliosResult<()> { Ok(()) }
+    async fn snapshot(&self) -> HeliosResult<SnapshotHandle> {
+        Ok(SnapshotHandle("noop".into()))
+    }
+    async fn restore(&self, _h: &SnapshotHandle) -> HeliosResult<()> {
+        Ok(())
+    }
 }
 
 type TestCtx = AgentContext<

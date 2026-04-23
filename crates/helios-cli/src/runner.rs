@@ -180,7 +180,12 @@ impl CliRunnerBuilder {
         }
 
         let session = Session::<state::Idle>::new(SessionId::new(), model_spec, cwd);
-        let finished = helios_engine::run::run(session, prompt, &ctx).await?;
+        // 08-5-00: engine now returns `SessionOutcome` bundling the
+        // terminal session with the final `VerifyReport`. CLI path
+        // does not consume signals today (Phase 9 wires them into the
+        // TUI / NDJSON event stream); pull the `.finished` field.
+        let outcome = helios_engine::run::run(session, prompt, &ctx).await?;
+        let finished = outcome.finished;
 
         // Emit a synthetic SessionFinished event so NDJSON consumers have a
         // deterministic "we reached the end" marker. The engine does not

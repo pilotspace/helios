@@ -27,12 +27,12 @@ pub mod verify_phase;
 pub mod watchdog;
 
 pub use context::{AgentContext, Mode};
-pub use dispatch::{FilteredDispatcher, dispatch_parallel};
+pub use dispatch::{FilteredDispatcher, dispatch_parallel, dispatch_parallel_with_session};
 pub use helios_md::{HeliosMd, MAX_COMPOSED_BYTES};
 // B1: do NOT re-export `Mode` from `policy` — `Mode` is canonically re-exported
 // from `context` above. Duplicating would be an ambiguous re-export.
 pub use policy::{CompiledGlob, Policy, Rule};
-pub use run::run;
+pub use run::{SessionOutcome, run};
 pub use stream::consume_stream_with_watchdog;
 pub use subagent::{InProcessSpawner, NullSink};
 pub use verify_phase::verify_phase;

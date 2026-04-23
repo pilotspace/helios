@@ -35,8 +35,8 @@ use helios_core::traits::{
 };
 use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
-use helios_engine::subagent::{InProcessSpawner, NullSink};
 use helios_engine::AgentContext;
+use helios_engine::subagent::{InProcessSpawner, NullSink};
 
 use helios_memory::InMemoryPort;
 
@@ -119,11 +119,7 @@ impl Policy for NoopPolicy {
 struct NoopHookEngine;
 #[async_trait]
 impl HookEngine for NoopHookEngine {
-    async fn fire(
-        &self,
-        _event: HookEvent,
-        _env: HookEnvelope,
-    ) -> HeliosResult<Vec<HookOutcome>> {
+    async fn fire(&self, _event: HookEvent, _env: HookEnvelope) -> HeliosResult<Vec<HookOutcome>> {
         Ok(Vec::new())
     }
 }
@@ -290,7 +286,11 @@ async fn test_child_token_cascade() {
     let spawner = InProcessSpawner::new(ctx, 0);
     let child_token = spawner.derive_child_token();
     let _ = spawner
-        .spawn(SessionId::new(), mk_spec(&["Read"]), CancellationToken::new())
+        .spawn(
+            SessionId::new(),
+            mk_spec(&["Read"]),
+            CancellationToken::new(),
+        )
         .await
         .expect("spawn below cap");
 

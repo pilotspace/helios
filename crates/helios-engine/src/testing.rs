@@ -31,9 +31,8 @@ use helios_core::permission::Decision;
 use helios_core::plan::PlanStep;
 use helios_core::tool::{SessionSnapshot, ToolCall, ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::{
-    CancellationToken, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy,
-    Sandbox, SandboxCommand, SandboxEvent, SandboxLimits, ScratchpadPort, SnapshotHandle,
-    Verifier,
+    CancellationToken, Dispatcher, EventSink, HookEngine, MemoryPort, Model, Policy, Sandbox,
+    SandboxCommand, SandboxEvent, SandboxLimits, ScratchpadPort, SnapshotHandle, Verifier,
 };
 use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
@@ -94,11 +93,7 @@ impl Policy for NoopPolicy {
 pub struct NoopHookEngine;
 #[async_trait]
 impl HookEngine for NoopHookEngine {
-    async fn fire(
-        &self,
-        _event: HookEvent,
-        _env: HookEnvelope,
-    ) -> HeliosResult<Vec<HookOutcome>> {
+    async fn fire(&self, _event: HookEvent, _env: HookEnvelope) -> HeliosResult<Vec<HookOutcome>> {
         Ok(Vec::new())
     }
 }
@@ -153,11 +148,7 @@ impl MemoryPort for NoopMemory {
     async fn compact(&self, _sid: SessionId) -> HeliosResult<CompactionReport> {
         Ok(CompactionReport::default())
     }
-    async fn as_of(
-        &self,
-        _sid: SessionId,
-        _hlc: HlcStamp,
-    ) -> HeliosResult<Vec<Episode>> {
+    async fn as_of(&self, _sid: SessionId, _hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
         Ok(Vec::new())
     }
     fn scratchpad(&self, _sid: SessionId) -> Arc<dyn ScratchpadPort> {
@@ -226,7 +217,9 @@ impl MockModel {
     where
         F: Fn() -> Vec<StreamEvent> + Send + Sync + 'static,
     {
-        Self { script: Arc::new(f) }
+        Self {
+            script: Arc::new(f),
+        }
     }
 
     /// Shortcut: a single `MessageStop` with no tool use — model immediately ends.
@@ -404,10 +397,7 @@ impl MockSandbox {
     /// Snapshot of the log of exec argv-head calls.
     #[must_use]
     pub fn exec_log(&self) -> Vec<String> {
-        self.exec_log
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.exec_log.lock().map(|g| g.clone()).unwrap_or_default()
     }
 }
 
