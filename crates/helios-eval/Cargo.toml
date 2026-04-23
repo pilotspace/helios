@@ -36,7 +36,7 @@ hf-hub      = { workspace = true }
 tokio-util  = { workspace = true }
 
 [dev-dependencies]
-insta         = { workspace = true, features = ["json"] }
+insta         = { workspace = true, features = ["json", "redactions"] }
 tempfile      = { workspace = true }
 helios-memory = { path = "../helios-memory", features = ["dev-no-lunaris"] }
 helios-engine = { path = "../helios-engine" }

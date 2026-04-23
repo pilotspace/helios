@@ -1,0 +1,93 @@
+---
+source: crates/helios-eval/tests/unit_scorecard.rs
+assertion_line: 58
+expression: fixture()
+---
+{
+  "suite": "swe-pro",
+  "reproducibility": {
+    "rng_seed": 1729,
+    "model": {
+      "kind": "single",
+      "provider": "anthropic",
+      "name": "claude-opus-4-7",
+      "version": null
+    },
+    "model_version": null,
+    "temperature": null,
+    "lunaris_fingerprint": "[fp]",
+    "helios_git_sha": "[sha]",
+    "cargo_version": "[cargo]",
+    "timestamp": {
+      "wall_ms": 0,
+      "counter": 0,
+      "node_id": 0
+    }
+  },
+  "aggregate": {
+    "total": 2,
+    "passed": 1,
+    "pass_rate": 0.5,
+    "cost": {
+      "prompt_tokens": 1000,
+      "completion_tokens": 500,
+      "cache_read_tokens": 0,
+      "cache_creation_tokens": 0,
+      "usd_total": 0.01
+    }
+  },
+  "per_task": [
+    {
+      "task_id": "django__1",
+      "sid": "[sid]",
+      "start_hlc": {
+        "wall_ms": 0,
+        "counter": 0,
+        "node_id": 0
+      },
+      "end_hlc": {
+        "wall_ms": 1000,
+        "counter": 0,
+        "node_id": 0
+      },
+      "passed": true,
+      "cost": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "usd_total": 0.0
+      },
+      "contamination": {
+        "risk": "low",
+        "reason": "synthetic test"
+      }
+    },
+    {
+      "task_id": "flask__2",
+      "sid": "[sid]",
+      "start_hlc": {
+        "wall_ms": 0,
+        "counter": 0,
+        "node_id": 0
+      },
+      "end_hlc": {
+        "wall_ms": 2000,
+        "counter": 0,
+        "node_id": 0
+      },
+      "passed": false,
+      "cost": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "usd_total": 0.0
+      },
+      "contamination": {
+        "risk": "high",
+        "reason": "repo cutoff < model cutoff"
+      }
+    }
+  ]
+}
