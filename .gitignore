@@ -33,9 +33,18 @@ rust-project.json
 # Helios — Serena MCP local cache (per-user, never committed)
 .serena/
 
-# Helios — runtime session state (per-user, never committed)
-.helios/
+# Helios — runtime session state (per-user, never committed).
+# Ignore every direct child of `.helios/` by default, then re-include the
+# example settings file AND the evidence subdirectory so D-36 evidence
+# scorecards can be tracked. `.helios/*` (not `.helios/`) is required so
+# git will descend into the directory and apply the negations below
+# (a trailing-slash pattern would not allow negating children).
+.helios/*
 !.helios/settings.example.json
+# D-36 — evidence scorecards are tracked; only the evidence subdir is
+# exempt from the .helios/ ignore.
+!.helios/evidence/
+!.helios/evidence/**
 ~/.helios/
 
 # Helios — env and secrets

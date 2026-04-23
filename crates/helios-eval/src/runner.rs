@@ -305,6 +305,58 @@ where
     }
 }
 
+/// Type-alias for the concrete mock runner returned by
+/// [`EvalRunner::with_mocks_for_bin`] — spelled out so the binary can
+/// take ownership of it without naming every generic by hand.
+pub type MockEvalRunner = EvalRunner<
+    helios_engine::testing::MockModel,
+    helios_engine::testing::MockDispatcher,
+    helios_engine::testing::NoopPolicy,
+    helios_engine::testing::NoopHookEngine,
+    helios_engine::testing::NoopMemory,
+    helios_engine::testing::MockVerifier,
+    helios_engine::testing::NullSinkLocal,
+    helios_engine::testing::MockSandbox,
+>;
+
+impl MockEvalRunner {
+    /// Construct a [`MockEvalRunner`] wired to `helios-engine::testing`
+    /// mock harness components. Used by the `helios-eval-bin` thin binary
+    /// to prove the CLI plumbing end-to-end; Phase 8 swaps in real provider
+    /// + sandbox wiring.
+    ///
+    /// Not gated behind a feature flag — `helios-eval` is a benchmark crate
+    /// and the binary lives in the same Cargo package as the lib, so a
+    /// plain `pub` visibility is acceptable and avoids a feature-flag
+    /// matrix. The name signals "for the thin binary" so integrators do
+    /// not mistake it for a production entry point.
+    #[must_use]
+    pub fn with_mocks_for_bin(
+        model_spec: ModelSpec,
+        seed: Option<u64>,
+        workspace_root: PathBuf,
+    ) -> Self {
+        use helios_engine::testing::{
+            MockDispatcher, MockDispatcherConfig, MockModel, MockSandbox, MockVerifier,
+            NoopHookEngine, NoopMemory, NoopPolicy, NullSinkLocal,
+        };
+        Self::new(
+            Arc::new(MockModel::end_turn_immediately()),
+            Arc::new(MockDispatcher::new(MockDispatcherConfig::default())),
+            Arc::new(NoopPolicy),
+            Arc::new(NoopHookEngine),
+            Arc::new(NoopMemory),
+            Arc::new(MockVerifier::always_pass()),
+            Arc::new(NullSinkLocal),
+            Arc::new(MockSandbox::noop()),
+            CancellationToken::new(),
+            seed,
+            model_spec,
+            workspace_root,
+        )
+    }
+}
+
 /// Current wall-clock as an [`HlcStamp`] with `counter = node_id = 0`.
 /// Used for task start/end markers in scorecards. Not a full HLC — the
 /// loop itself produces real HLCs via Lunaris; this stamp is just a
