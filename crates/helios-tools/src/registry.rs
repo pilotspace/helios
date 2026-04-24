@@ -290,8 +290,8 @@ mod tests {
     #[cfg(feature = "mcp")]
     #[test]
     fn test_with_mcp_attaches_namespaced_tools_and_rejects_builtin_collision() {
-        use helios_mcp::{McpRegistry, McpTool};
         use helios_mcp::client::McpClientHandle;
+        use helios_mcp::{McpRegistry, McpTool};
         use serde_json::json;
         use std::time::Duration;
 
@@ -327,7 +327,10 @@ mod tests {
         base.register_builtin("mcp__x__t", collide as Arc<dyn Tool>);
 
         let (merged, accepted) = base.with_mcp(&mcp_reg);
-        assert_eq!(accepted, 1, "only one mcp tool should be accepted (the other collides)");
+        assert_eq!(
+            accepted, 1,
+            "only one mcp tool should be accepted (the other collides)"
+        );
         assert!(merged.resolve("mcp__git__status").is_some());
         // Builtin wins the collision.
         assert!(merged.resolve("mcp__x__t").is_some());

@@ -157,12 +157,8 @@ impl Tool for McpTool {
         false
     }
 
-    async fn run(
-        &self,
-        input: Value,
-        ctx: ToolCtx,
-    ) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+    async fn run(&self, input: Value, ctx: ToolCtx) -> HeliosResult<BoxStream<'static, ToolEvent>> {
+        let call_id = ctx.call_id.unwrap_or_default();
         let cancel = ctx.cancel.clone();
         let handle = self.handle.clone();
         let tool_name = self.tool.clone();
@@ -191,7 +187,10 @@ impl Tool for McpTool {
                                 encoded.len(),
                                 path.display()
                             );
-                            events.push(ToolEvent::Progress { call_id, message: msg });
+                            events.push(ToolEvent::Progress {
+                                call_id,
+                                message: msg,
+                            });
                             let truncated = encoded
                                 .get(..MAX_INLINE_RESULT_BYTES)
                                 .unwrap_or(&encoded)
@@ -220,7 +219,7 @@ impl Tool for McpTool {
                                 "content": truncated,
                             });
                             (output, server_is_error, events)
-                        }
+                        },
                     }
                 } else {
                     (raw, server_is_error, Vec::new())
@@ -239,7 +238,7 @@ impl Tool for McpTool {
                     true,
                     Vec::new(),
                 )
-            }
+            },
         };
 
         let mut events: Vec<ToolEvent> = Vec::with_capacity(2 + extra_events.len());
@@ -247,7 +246,11 @@ impl Tool for McpTool {
         events.extend(extra_events);
         events.push(ToolEvent::Finished {
             call_id,
-            result: ToolResult { call_id, is_error, output },
+            result: ToolResult {
+                call_id,
+                is_error,
+                output,
+            },
         });
         Ok(Box::pin(stream::iter(events)))
     }

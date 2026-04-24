@@ -30,6 +30,7 @@ pub mod cli;
 pub mod config;
 pub mod consent;
 pub mod exit;
+pub mod mcp;
 pub mod runner;
 pub mod signal;
 pub mod sinks;

@@ -56,6 +56,9 @@ pub struct Settings {
     pub model: Option<String>,
     /// Hook registrations.
     pub hooks: Hooks,
+    /// Configured MCP servers. Array-concat across settings layers.
+    #[serde(default)]
+    pub mcp_servers: Vec<helios_mcp::McpServerConfig>,
 }
 
 /// Hook-array registrations. Every field is a `Vec<HookEntry>` keyed by
@@ -189,6 +192,8 @@ pub fn load_settings(opts: LoadOpts) -> HeliosResult<Settings> {
     // fed into figment AFTER the raw layer providers so it overrides the
     // (replace-on-merge) hook arrays with our concatenated version.
     let concatenated_hooks = concat_hooks_across_layers(&layers).map_err(figment_err_to_helios)?;
+    let concatenated_mcp =
+        concat_mcp_servers_across_layers(&layers).map_err(figment_err_to_helios)?;
 
     let mut fig = Figment::new();
     for layer in &layers {
@@ -201,8 +206,40 @@ pub fn load_settings(opts: LoadOpts) -> HeliosResult<Settings> {
         wrapper.insert("hooks".to_string(), concatenated_hooks);
         fig = fig.merge(Serialized::defaults(wrapper));
     }
+    if !concatenated_mcp.is_empty() {
+        let mut wrapper = BTreeMap::new();
+        wrapper.insert(
+            "mcp_servers".to_string(),
+            serde_json::Value::Array(concatenated_mcp),
+        );
+        fig = fig.merge(Serialized::defaults(wrapper));
+    }
 
     fig.extract::<Settings>().map_err(figment_err_to_helios)
+}
+
+/// Walk every layer and concatenate `mcp_servers` arrays in layer order
+/// (enterprise → user → project → local). Entries are preserved as
+/// `serde_json::Value` so Settings can deserialize into
+/// `Vec<helios_mcp::McpServerConfig>`.
+#[allow(clippy::result_large_err)]
+fn concat_mcp_servers_across_layers(
+    layers: &[PathBuf],
+) -> Result<Vec<serde_json::Value>, figment::Error> {
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    for layer in layers {
+        if !layer.exists() {
+            continue;
+        }
+        let raw = std::fs::read_to_string(layer)
+            .map_err(|e| figment::Error::from(format!("reading {}: {}", layer.display(), e)))?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|e| figment::Error::from(format!("parsing {}: {}", layer.display(), e)))?;
+        if let Some(arr) = parsed.get("mcp_servers").and_then(|v| v.as_array()) {
+            out.extend(arr.iter().cloned());
+        }
+    }
+    Ok(out)
 }
 
 /// `ArrayConcatHooks` — public figment [`Provider`] impl surface that

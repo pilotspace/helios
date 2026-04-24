@@ -136,7 +136,8 @@ impl McpClientHandle {
             };
 
             let call_once = async {
-                let mut param = rmcp::model::CallToolRequestParams::new(Cow::Owned(tool.to_string()));
+                let mut param =
+                    rmcp::model::CallToolRequestParams::new(Cow::Owned(tool.to_string()));
                 if let Value::Object(m) = &input {
                     param.arguments = Some(m.clone());
                 }
@@ -193,7 +194,7 @@ impl McpClientHandle {
                         continue;
                     }
                     return Err(McpError::Service(es));
-                }
+                },
             }
         }
     }
@@ -420,7 +421,7 @@ impl McpClient {
                     server = %self.config.name,
                     "shutdown: other handles outstanding; relying on drop"
                 );
-            }
+            },
         }
     }
 }
@@ -430,17 +431,13 @@ impl Drop for McpClient {
         // Best-effort: blocking drop can't await; if a runtime is current,
         // spawn a fire-and-forget shutdown. Otherwise, trust the transport
         // drop to kill the child.
-        if let Some(svc) = self.shared.rmcp.try_write().ok().and_then(|mut g| g.take()) {
-            match Arc::try_unwrap(svc) {
-                Ok(svc) => {
-                    if let Ok(h) = tokio::runtime::Handle::try_current() {
-                        h.spawn(async move {
-                            let _ = tokio::time::timeout(SHUTDOWN_DEADLINE, svc.cancel()).await;
-                        });
-                    }
-                },
-                Err(_) => {}
-            }
+        if let Some(svc) = self.shared.rmcp.try_write().ok().and_then(|mut g| g.take())
+            && let Ok(svc) = Arc::try_unwrap(svc)
+            && let Ok(h) = tokio::runtime::Handle::try_current()
+        {
+            h.spawn(async move {
+                let _ = tokio::time::timeout(SHUTDOWN_DEADLINE, svc.cancel()).await;
+            });
         }
     }
 }
@@ -504,18 +501,16 @@ mod tests {
         let cancel = CancellationToken::new();
         cancel.cancel();
         let err = h
-            .call_tool(
-                "whatever",
-                Value::Null,
-                Duration::from_millis(500),
-                cancel,
-            )
+            .call_tool("whatever", Value::Null, Duration::from_millis(500), cancel)
             .await
             .expect_err("must error");
         // Either Cancelled (preferred) or Connect — both acceptable
         // because the cancel race and the no-connection branch are both
         // ready. Assert it's NOT a spurious Ok.
-        assert!(matches!(err, McpError::Cancelled { .. } | McpError::Connect { .. }));
+        assert!(matches!(
+            err,
+            McpError::Cancelled { .. } | McpError::Connect { .. }
+        ));
     }
 
     #[tokio::test]

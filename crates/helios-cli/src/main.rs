@@ -111,6 +111,7 @@ async fn dispatch(
             cli::replay::run_replay(session, as_of, shared_flags).await
         },
         Some(Commands::Session { action }) => cli::session::run_action(action, shared_flags).await,
+        Some(Commands::Mcp { action }) => cli::mcp::run_action(action).await,
         Some(Commands::Completion { shell: _ }) => Err(HeliosError::Model(ModelError(
             "completion emission not yet wired — Wave 3 (plan 08-02)".into(),
         ))),

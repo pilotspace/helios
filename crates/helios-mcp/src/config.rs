@@ -182,6 +182,9 @@ mod tests {
     #[test]
     fn oauth_default_has_redirect_uri() {
         let o = OAuthConfig::default();
-        assert_eq!(o.redirect_uri.as_deref(), Some("http://127.0.0.1:8765/callback"));
+        assert_eq!(
+            o.redirect_uri.as_deref(),
+            Some("http://127.0.0.1:8765/callback")
+        );
     }
 }

@@ -133,7 +133,10 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert!(r.resolve("mcp__git__status").is_some());
         assert!(r.resolve("mcp__git__diff").is_some());
-        assert!(r.resolve("status").is_none(), "un-namespaced must not resolve");
+        assert!(
+            r.resolve("status").is_none(),
+            "un-namespaced must not resolve"
+        );
     }
 
     #[test]
@@ -141,7 +144,10 @@ mod tests {
         let r = McpRegistry::new();
         r.install([mk_tool("git", "status"), mk_tool("fs", "list")]);
         r.replace_server("git", [mk_tool("git", "log")]);
-        assert!(r.resolve("mcp__git__status").is_none(), "old git tool dropped");
+        assert!(
+            r.resolve("mcp__git__status").is_none(),
+            "old git tool dropped"
+        );
         assert!(r.resolve("mcp__git__log").is_some(), "new git tool present");
         assert!(r.resolve("mcp__fs__list").is_some(), "fs tool preserved");
     }
