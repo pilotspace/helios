@@ -361,11 +361,16 @@ impl App {
     }
 
     /// 33 ms tick — advance spinner frames, coalesce transcript deltas,
-    /// age the quit latch. For alpha the body is a placeholder; 09-04
-    /// will wire spinner advancement once the per-tool spinner lives on
-    /// the tool card.
-    #[allow(clippy::unused_self)]
-    pub fn on_tick(&mut self) {}
+    /// age the quit latch.
+    ///
+    /// Plan 09-08 wired the status-bar Phase Wheel: `Spinner::tick` is
+    /// 80 ms-rate-limited internally, so calling it on every 33 ms tick
+    /// is cheap and gives the correct cadence without coupling. The
+    /// spinner's render visibility is gated separately in `draw_frame`
+    /// via `status.spinner_active`.
+    pub fn on_tick(&mut self) {
+        self.status.spinner.tick(Instant::now());
+    }
 }
 
 /// Pure draw function — lays out all 5 panes + any active modal.
@@ -385,6 +390,9 @@ pub fn draw<B: Backend>(
 fn draw_frame(f: &mut Frame, app: &mut App) {
     let area = f.area();
     let rects = compute_layout(area, app.input.height_rows());
+
+    // Gate Phase Wheel visibility on active loop work (D-39, plan 09-08).
+    app.status.spinner_active = matches!(app.state, AppState::Streaming | AppState::Compacting);
 
     StatusPane::render(&app.status, rects.status, f);
     TranscriptPane::render(&mut app.transcript, rects.transcript, f);
@@ -704,7 +712,9 @@ mod tests {
         app.state = AppState::Streaming;
 
         // Seed spinner with last_advance well in the past so tick() advances.
-        let past = Instant::now() - Duration::from_millis(200);
+        let past = Instant::now()
+            .checked_sub(Duration::from_millis(200))
+            .expect("monotonic clock supports 200 ms back-step in test");
         app.status.spinner = Spinner::with_kind(SpinnerKind::Helios, past);
         let glyph_before = app.status.spinner.glyph();
 

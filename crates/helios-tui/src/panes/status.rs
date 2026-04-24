@@ -14,7 +14,10 @@ use std::time::{Duration, Instant};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+
+use crate::panes::spinner::{Spinner, SpinnerKind};
 
 #[derive(Debug, Clone)]
 pub struct StatusState {
@@ -27,6 +30,12 @@ pub struct StatusState {
     pub cost_usd: f64,
     pub wall_clock_secs: u64,
     pub toast: Option<(String, Instant)>,
+    /// Phase Wheel spinner — D-39 brand glyph driven by `App::on_tick`.
+    pub spinner: Spinner,
+    /// Render gate: when `true` and `toast` is `None`, the spinner glyph is
+    /// prepended to the status line. Set by `draw_frame` based on
+    /// `AppState::Streaming | Compacting`.
+    pub spinner_active: bool,
 }
 
 impl Default for StatusState {
@@ -41,6 +50,8 @@ impl Default for StatusState {
             cost_usd: 0.0,
             wall_clock_secs: 0,
             toast: None,
+            spinner: Spinner::with_kind(SpinnerKind::Helios, Instant::now()),
+            spinner_active: false,
         }
     }
 }
@@ -114,6 +125,20 @@ impl StatusPane {
             let para =
                 Paragraph::new(msg.clone()).style(Style::default().add_modifier(Modifier::BOLD));
             frame.render_widget(para, area);
+            return;
+        }
+        if state.spinner_active {
+            // Glyph + space = 2 cols. Reserve them so truncation still fits.
+            let reserved = 2u16;
+            let inner = area.width.saturating_sub(reserved);
+            let line_text = build_status_line(state, inner);
+            let glyph = state.spinner.glyph().to_string();
+            let line = Line::from(vec![
+                Span::styled(glyph, Style::default().fg(state.spinner.color_hint())),
+                Span::raw(" "),
+                Span::raw(line_text),
+            ]);
+            frame.render_widget(Paragraph::new(line), area);
             return;
         }
         let line = build_status_line(state, area.width);
@@ -218,6 +243,8 @@ mod tests {
             cost_usd: 1.23,
             wall_clock_secs: 125,
             toast: None,
+            spinner: Spinner::with_kind(SpinnerKind::Helios, Instant::now()),
+            spinner_active: false,
         };
 
         // Narrow width: must truncate trailing fields but keep session id.
