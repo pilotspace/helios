@@ -692,6 +692,31 @@ mod tests {
         );
     }
 
+    /// Gap closure 09-08: in `Streaming` state, `on_tick` (driven by 33 ms
+    /// interval in `run`) MUST advance the spinner frame. We seed the
+    /// spinner with `last_advance` ≥ 80 ms in the past so a single
+    /// `on_tick` triggers an advance.
+    #[test]
+    fn streaming_state_animates_spinner_on_tick() {
+        use crate::panes::spinner::{Spinner, SpinnerKind};
+
+        let mut app = App::new();
+        app.state = AppState::Streaming;
+
+        // Seed spinner with last_advance well in the past so tick() advances.
+        let past = Instant::now() - Duration::from_millis(200);
+        app.status.spinner = Spinner::with_kind(SpinnerKind::Helios, past);
+        let glyph_before = app.status.spinner.glyph();
+
+        app.on_tick();
+
+        let glyph_after = app.status.spinner.glyph();
+        assert_ne!(
+            glyph_before, glyph_after,
+            "on_tick during Streaming must advance the spinner frame"
+        );
+    }
+
     /// Ctrl+C double-tap within 500 ms → Finished.
     #[test]
     fn double_ctrl_c_within_500ms_requests_quit() {

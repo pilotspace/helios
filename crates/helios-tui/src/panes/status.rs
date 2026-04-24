@@ -128,12 +128,81 @@ mod tests {
     use ratatui::layout::Position;
 
     use super::*;
+    use crate::panes::spinner::{HELIOS_FRAMES, Spinner, SpinnerKind};
 
     fn row0(term: &Terminal<TestBackend>) -> String {
         let buf = term.backend().buffer();
         (0..buf.area.width)
             .map(|x| buf.cell(Position::new(x, 0)).map_or("", |c| c.symbol()))
             .collect::<String>()
+    }
+
+    /// Gap closure 09-08: spinner glyph must render at row 0 when
+    /// `spinner_active` is true and there is no toast. The session id must
+    /// still survive — spinner is prepended, not replacing.
+    #[test]
+    fn status_pane_renders_spinner_glyph_when_streaming() {
+        let now = Instant::now();
+        let state = StatusState {
+            session_id_short: "abc12".into(),
+            planner_model: "opus".into(),
+            executor_model: "haiku".into(),
+            mode: "default".into(),
+            tokens_in: 0,
+            tokens_out: 0,
+            cost_usd: 0.0,
+            wall_clock_secs: 0,
+            toast: None,
+            spinner: Spinner::with_kind(SpinnerKind::Helios, now),
+            spinner_active: true,
+        };
+
+        let backend = TestBackend::new(80, 1);
+        let mut term = Terminal::new(backend).expect("terminal");
+        term.draw(|f| StatusPane::render(&state, f.area(), f))
+            .expect("draw");
+        let row = row0(&term);
+
+        let glyph = HELIOS_FRAMES[0].to_string();
+        assert!(
+            row.contains(&glyph),
+            "row 0 must contain Helios frame-0 glyph {glyph:?}; got {row:?}"
+        );
+        assert!(
+            row.contains("session abc12"),
+            "session id must be preserved with spinner prepended; got {row:?}"
+        );
+    }
+
+    /// Gap closure 09-08: when `spinner_active` is false, the spinner glyph
+    /// MUST NOT render — keeps idle state visually quiet.
+    #[test]
+    fn status_pane_omits_spinner_when_inactive() {
+        let now = Instant::now();
+        let state = StatusState {
+            session_id_short: "abc12".into(),
+            planner_model: "opus".into(),
+            executor_model: "haiku".into(),
+            mode: "default".into(),
+            tokens_in: 0,
+            tokens_out: 0,
+            cost_usd: 0.0,
+            wall_clock_secs: 0,
+            toast: None,
+            spinner: Spinner::with_kind(SpinnerKind::Helios, now),
+            spinner_active: false,
+        };
+
+        let backend = TestBackend::new(80, 1);
+        let mut term = Terminal::new(backend).expect("terminal");
+        term.draw(|f| StatusPane::render(&state, f.area(), f))
+            .expect("draw");
+        let row = row0(&term);
+        let glyph = HELIOS_FRAMES[0].to_string();
+        assert!(
+            !row.starts_with(&glyph),
+            "inactive spinner must not render glyph; got {row:?}"
+        );
     }
 
     /// UI-SPEC §11 #7: status truncates from the RIGHT; session id preserved.
