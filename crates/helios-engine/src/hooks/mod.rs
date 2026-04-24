@@ -96,7 +96,7 @@ impl HookMatcher {
                 Err(e) => {
                     tracing::warn!(pattern = %glob_str, error = %e, "invalid hook matcher glob");
                     false
-                }
+                },
             },
             (Some(_), None) => false,
         }
@@ -208,7 +208,7 @@ async fn run_command_hook(
         Err(e) => {
             tracing::warn!(error = %e, "hook envelope serialize failed");
             return None;
-        }
+        },
     };
 
     let mut cmd = Command::new(&cfg.program);
@@ -224,7 +224,7 @@ async fn run_command_hook(
         Err(e) => {
             tracing::warn!(program = %cfg.program, error = %e, "hook spawn failed");
             return None;
-        }
+        },
     };
 
     if let Some(mut stdin) = child.stdin.take() {
@@ -314,7 +314,7 @@ async fn run_command_hook(
         Err(e) => {
             tracing::warn!(error = %e, line = %last_json, "malformed hook JSON — skipping");
             None
-        }
+        },
     }
 }
 

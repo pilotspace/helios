@@ -68,6 +68,12 @@ impl PrettyTextSink {
             AgentEvent::SessionFinished { .. } => "session_finished".to_string(),
             AgentEvent::SessionCancelled => "session_cancelled".to_string(),
             AgentEvent::SessionError { error } => format!("session_error: {error}"),
+            AgentEvent::CompactionStarted { trigger } => {
+                format!("compaction_started: {trigger}")
+            },
+            AgentEvent::CompactionResumed { lsn } => {
+                format!("compaction_resumed: lsn={}:{}", lsn.wall_ms, lsn.counter)
+            },
         };
         if self.force_color {
             format!("{}\n", summary.cyan())

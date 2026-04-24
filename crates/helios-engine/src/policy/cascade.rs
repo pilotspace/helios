@@ -99,7 +99,7 @@ fn rule_matches(rule: &Rule, call: &ToolCall) -> bool {
                 .get(arg_key)
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(|s| arg_pattern.matches(s))
-        }
+        },
         Rule::FilePathPrefix {
             tools,
             path_pattern,
@@ -111,6 +111,6 @@ fn rule_matches(rule: &Rule, call: &ToolCall) -> bool {
                 .get("path")
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(|p| path_pattern.matches(p))
-        }
+        },
     }
 }

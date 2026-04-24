@@ -72,6 +72,19 @@ pub struct RecallQuery {
 }
 
 /// Report produced by a consolidation / compaction run.
+///
+/// # Reactive-compaction correctness (W3 scope)
+///
+/// `preserved_segment_head` pins the HLC boundary at the first episode
+/// written AFTER the reactive-compaction cut line was drawn. The engine
+/// consumes it to guarantee that the Plan-phase output (and any other
+/// post-cut episodes) remains visible in the rebuilt context — the
+/// consolidator must NOT fold episodes newer than this stamp.
+///
+/// Older wire JSON that predates the W3 retrofit decodes with
+/// `preserved_segment_head = None` via `#[serde(default)]`; a missing
+/// value means the report does not carry an ordering guarantee (e.g.
+/// cold-start bootstrap compaction with no active session).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct CompactionReport {
     /// Number of episodes before the run.
@@ -82,6 +95,11 @@ pub struct CompactionReport {
     pub consolidated_fact_count: u32,
     /// Estimated token budget saved.
     pub tokens_saved: u32,
+    /// HLC stamp of the earliest preserved episode (W3 reactive-compaction
+    /// ordering guarantee). `None` when the report does not carry a cut
+    /// line (back-compat wire shape pre-W3).
+    #[serde(default)]
+    pub preserved_segment_head: Option<HlcStamp>,
 }
 
 /// Log Sequence Number. Mirrors `lunaris_core::Lsn { wall_ms: u64, counter:
@@ -203,5 +221,37 @@ mod tests {
         assert_eq!(r.after_episode_count, 0);
         assert_eq!(r.consolidated_fact_count, 0);
         assert_eq!(r.tokens_saved, 0);
+        assert_eq!(
+            r.preserved_segment_head, None,
+            "default preserves no cut line"
+        );
+    }
+
+    #[test]
+    fn test_compaction_report_preserved_segment_head_roundtrip() {
+        let head = HlcStamp::from_parts(777, 3, 0);
+        let r = CompactionReport {
+            before_episode_count: 10,
+            after_episode_count: 4,
+            consolidated_fact_count: 6,
+            tokens_saved: 2048,
+            preserved_segment_head: Some(head),
+        };
+        let j = serde_json::to_string(&r).expect("serialize");
+        assert!(
+            j.contains("preserved_segment_head"),
+            "wire shape must carry cut line: {j}"
+        );
+        let back: CompactionReport = serde_json::from_str(&j).expect("deserialize");
+        assert_eq!(r, back);
+    }
+
+    #[test]
+    fn test_compaction_report_preserved_segment_head_defaults_none_for_old_wire() {
+        // Back-compat: pre-W3 wire JSON (no `preserved_segment_head`).
+        let old_wire = r#"{"before_episode_count":5,"after_episode_count":2,"consolidated_fact_count":3,"tokens_saved":128}"#;
+        let r: CompactionReport = serde_json::from_str(old_wire).expect("deserialize old wire");
+        assert_eq!(r.preserved_segment_head, None);
+        assert_eq!(r.before_episode_count, 5);
     }
 }

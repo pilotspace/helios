@@ -1,0 +1,8 @@
+error[E0599]: no method named `begin_compact` found for struct `Session` in the current scope
+  --> tests/compile_fail/idle_cannot_begin_compact.rs:18:15
+   |
+18 |     let _ = s.begin_compact();
+   |               ^^^^^^^^^^^^^ method not found in `Session`
+   |
+   = note: the method was found for
+           - `Session<Streaming>`

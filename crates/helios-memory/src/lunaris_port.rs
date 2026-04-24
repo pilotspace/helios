@@ -245,6 +245,12 @@ impl LunarisPort {
             AgentEvent::SessionError { .. } => {
                 source::make(source::TRANSCRIPT, sid, "session-error")
             },
+            AgentEvent::CompactionStarted { .. } => {
+                source::make(source::CONSOLIDATE, sid, "started")
+            },
+            AgentEvent::CompactionResumed { .. } => {
+                source::make(source::CONSOLIDATE, sid, "resumed")
+            },
         }
     }
 }
@@ -405,13 +411,62 @@ impl MemoryPort for LunarisPort {
         // Per CONTEXT.md truths[4]: `CompactionReport::default()` — populated
         // counters require a live Lunaris consolidator worker observable via
         // topic subscription or result polling, deferred to Phase 9 BENCH-04.
+        //
+        // W3 reactive-compaction: record the HLC stamp of the marker episode
+        // as `preserved_segment_head` on the returned report so the engine
+        // can prove post-cut episodes remain visible.
         let marker = lunaris::Episode::new(
             source::make(source::CONSOLIDATE, &session_id, "trigger"),
             "{\"kind\":\"helios_compact_request\"}".to_string(),
             self.lunaris.clock().as_ref(),
         );
+        // `lunaris::Episode` carries `bt: BiTemporal { valid: (Hlc, Option<Hlc>), sys: .. }`.
+        // The valid-lower-bound `Hlc` is the episode's logical insertion stamp.
+        let marker_hlc = lunaris_hlc_to_helios(marker.bt.valid.0);
         let _lsn = self.lunaris.ingest(marker).await.map_err(map_lunaris)?;
-        Ok(CompactionReport::default())
+        Ok(CompactionReport {
+            preserved_segment_head: Some(marker_hlc),
+            ..CompactionReport::default()
+        })
+    }
+
+    async fn wait_for_compaction(&self, session_id: SessionId, _lsn: Lsn) -> HeliosResult<()> {
+        // W3 reactive-compaction ordering gate. Lunaris's consolidator
+        // pipeline does not expose a per-LSN visibility probe (see
+        // `lunaris::ConsolidatorPipelineHandle::*`: `is_enabled`,
+        // `state_change_count`, `join_worker` only — no LSN observability).
+        //
+        // Two-phase poll:
+        //   1. If the pipeline is NOT enabled for this deployment, return
+        //      Ok immediately — there is no async work to await.
+        //   2. If enabled, poll `build_context(session_id, 0)` with
+        //      exponential backoff (100ms → 5s cap) bounded at 60s (the
+        //      CLAUDE.md consolidation-freshness SLO). A successful probe
+        //      satisfies the ordering guarantee at the port surface.
+        //
+        // This is weaker than a real LSN watermark but matches the
+        // available Lunaris surface; upgrading requires
+        // `ConsolidatorPipelineHandle::watermark(lsn)` upstream.
+        const BUDGET_MS: u64 = 60_000;
+        const MAX_BACKOFF_MS: u64 = 5_000;
+        if !self.lunaris.consolidator_pipeline().is_enabled() {
+            return Ok(());
+        }
+        let mut delay_ms: u64 = 100;
+        let mut elapsed_ms: u64 = 0;
+        loop {
+            if self.build_context(session_id, 0).await.is_ok() {
+                return Ok(());
+            }
+            if elapsed_ms >= BUDGET_MS {
+                return Err(HeliosError::from(MemoryError(
+                    "wait_for_compaction: Lunaris probe exhausted 60s SLO budget".into(),
+                )));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            elapsed_ms = elapsed_ms.saturating_add(delay_ms);
+            delay_ms = delay_ms.saturating_mul(2).min(MAX_BACKOFF_MS);
+        }
     }
 
     async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
@@ -1080,10 +1135,17 @@ mod tests {
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
         let report = port.compact(sid).await.expect("compact");
-        assert_eq!(
-            report,
-            CompactionReport::default(),
-            "short-path returns default report"
+        // W3: the short-path now populates `preserved_segment_head` with the
+        // marker episode's HLC so the engine can prove post-cut ordering.
+        // Counter fields are still zero (counter-population is deferred to
+        // Phase 9 BENCH-04).
+        assert_eq!(report.before_episode_count, 0);
+        assert_eq!(report.after_episode_count, 0);
+        assert_eq!(report.consolidated_fact_count, 0);
+        assert_eq!(report.tokens_saved, 0);
+        assert!(
+            report.preserved_segment_head.is_some(),
+            "W3: short-path must stamp preserved_segment_head with marker HLC"
         );
         let hits = port
             .recall(RecallQuery {

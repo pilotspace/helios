@@ -114,9 +114,12 @@ impl Rule {
                 arg_key,
                 arg_pattern,
             } => format!("{name}({arg_key}={})", arg_pattern.raw),
-            Self::FilePathPrefix { tools, path_pattern } => {
+            Self::FilePathPrefix {
+                tools,
+                path_pattern,
+            } => {
                 format!("{tools:?}:path={}", path_pattern.raw)
-            }
+            },
         }
     }
 }
@@ -150,7 +153,7 @@ impl Mode {
                         },
                     })
                 }
-            }
+            },
             Self::Bypass => Some(Decision::Allow),
             Self::DontAsk => Some(Decision::Deny {
                 reason: DenyReason::ModeDeny {
@@ -163,7 +166,7 @@ impl Mode {
                 } else {
                     None
                 }
-            }
+            },
         }
     }
 }
@@ -362,13 +365,9 @@ mod tests {
             other => panic!("DontAsk must deny: {other:?}"),
         }
         // Allow-list overrides DontAsk (layer 3 runs before layer 4).
-        let p_dontask_allow = Policy::from_config(
-            vec![],
-            vec!["Read".into()],
-            vec![],
-            Mode::DontAsk,
-        )
-        .expect("compile");
+        let p_dontask_allow =
+            Policy::from_config(vec![], vec!["Read".into()], vec![], Mode::DontAsk)
+                .expect("compile");
         assert!(matches!(
             cascade::resolve(&p_dontask_allow, &call("Read"), &[]),
             Decision::Allow
@@ -408,13 +407,8 @@ mod tests {
 
     #[test]
     fn test_hook_terminal_beats_allow() {
-        let policy = Policy::from_config(
-            vec![],
-            vec!["Bash".into()],
-            vec![],
-            Mode::Default,
-        )
-        .expect("compile");
+        let policy = Policy::from_config(vec![], vec!["Bash".into()], vec![], Mode::Default)
+            .expect("compile");
         let outcomes = [terminal_block("hook block")];
         match cascade::resolve(&policy, &call("Bash"), &outcomes) {
             Decision::Deny {
@@ -427,13 +421,8 @@ mod tests {
     #[test]
     fn test_allow_beats_mode() {
         // Plan mode would deny Write, but an explicit allow rule wins (layer 3).
-        let policy = Policy::from_config(
-            vec![],
-            vec!["Write".into()],
-            vec![],
-            Mode::Plan,
-        )
-        .expect("compile");
+        let policy =
+            Policy::from_config(vec![], vec!["Write".into()], vec![], Mode::Plan).expect("compile");
         assert!(matches!(
             cascade::resolve(&policy, &call("Write"), &[]),
             Decision::Allow
@@ -453,13 +442,8 @@ mod tests {
 
     #[test]
     fn test_ask_fallback() {
-        let policy = Policy::from_config(
-            vec![],
-            vec![],
-            vec!["Write".into()],
-            Mode::Default,
-        )
-        .expect("compile");
+        let policy = Policy::from_config(vec![], vec![], vec!["Write".into()], Mode::Default)
+            .expect("compile");
         assert!(matches!(
             cascade::resolve(&policy, &call("Write"), &[]),
             Decision::Ask
@@ -478,12 +462,7 @@ mod tests {
 
     #[test]
     fn test_glob_compile_fails_at_load() {
-        let err = Policy::from_config(
-            vec!["[bad".into()],
-            vec![],
-            vec![],
-            Mode::Default,
-        );
+        let err = Policy::from_config(vec!["[bad".into()], vec![], vec![], Mode::Default);
         assert!(err.is_err(), "invalid glob must fail at load time");
     }
 

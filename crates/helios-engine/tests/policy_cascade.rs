@@ -45,9 +45,8 @@ async fn test_permission_deny() {
     )
     .expect("compile deny-Bash policy");
 
-    let dispatcher = MockDispatcher::new(
-        MockDispatcherConfig::default().with_concurrency_safe(false),
-    );
+    let dispatcher =
+        MockDispatcher::new(MockDispatcherConfig::default().with_concurrency_safe(false));
 
     let ctx = AgentContext::new(
         Arc::new(NoopModel),
@@ -68,11 +67,7 @@ async fn test_permission_deny() {
     assert_eq!(results.len(), 1);
     let r = &results[0];
     assert!(r.is_error, "Bash should be denied: {r:?}");
-    let err = r
-        .output
-        .get("error")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let err = r.output.get("error").and_then(|v| v.as_str()).unwrap_or("");
     assert!(
         err.contains("policy denied"),
         "expected PolicyDenied error, got: {err}"

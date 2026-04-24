@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hook::{HookEvent, HookOutcome};
 use crate::id::{HlcStamp, MessageId, PlanNodeId, ToolCallId};
-use crate::memory::CompactionReport;
+use crate::memory::{CompactionReport, Lsn};
 use crate::model::{ContentBlock, StopReason, TokenUsage};
 use crate::tool::{ToolCall, ToolEvent as ToolStreamEvent, ToolResult};
 use crate::verify::VerifyReport;
@@ -189,6 +189,23 @@ pub enum AgentEvent {
         /// D-03; older wire JSON decodes to `false` via `#[serde(default)]`.
         #[serde(default)]
         degraded: bool,
+    },
+
+    /// Memory — reactive compaction pass started. Emitted the moment the
+    /// engine enters `Session<Compacting>` (W3 scope). `trigger` is a short
+    /// machine-readable reason code (`"max_tokens"`, `"ratio"`, `"manual"`).
+    CompactionStarted {
+        /// Reason the compaction was kicked off.
+        trigger: String,
+    },
+
+    /// Memory — reactive compaction finished and the engine is resuming the
+    /// stream. `lsn` is the log-sequence-number produced by the compact pass
+    /// (the one the `wait_for_compaction` ordering gate was satisfied for).
+    CompactionResumed {
+        /// LSN the engine waited for before resuming.
+        #[serde(default)]
+        lsn: Lsn,
     },
 
     /// Memory — consolidation produced a report.
