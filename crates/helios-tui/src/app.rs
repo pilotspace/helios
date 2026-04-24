@@ -81,6 +81,9 @@ pub struct App {
     pub quit_latch: QuitLatch,
     /// State-machine cursor.
     pub state: AppState,
+    /// Motion mode — `Reduced` silences the spinner tick so
+    /// low-vestibular-tolerance users see a still frame.
+    pub motion: crate::motion::MotionMode,
 }
 
 impl Default for App {
@@ -94,6 +97,7 @@ impl Default for App {
             keymap: Keymap::alpha(),
             quit_latch: QuitLatch::default(),
             state: AppState::Idle,
+            motion: crate::motion::MotionMode::default(),
         }
     }
 }
@@ -103,6 +107,16 @@ impl App {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Build an `App` seeded from a [`crate::TuiConfig`]. Currently wires
+    /// the motion mode onto `App::motion`; future fields fold in here.
+    #[must_use]
+    pub fn with_config(config: crate::TuiConfig) -> Self {
+        Self {
+            motion: config.motion,
+            ..Self::default()
+        }
     }
 
     /// Handle a single key press. `now` is injected (not `Instant::now()`
@@ -379,6 +393,11 @@ impl App {
     /// spinner's render visibility is gated separately in `draw_frame`
     /// via `status.spinner_active`.
     pub fn on_tick(&mut self) {
+        // Honor `--motion reduced`: freeze the Phase Wheel spinner so the
+        // status bar stays still for users with low vestibular tolerance.
+        if matches!(self.motion, crate::motion::MotionMode::Reduced) {
+            return;
+        }
         self.status.spinner.tick(Instant::now());
     }
 }
@@ -744,6 +763,34 @@ mod tests {
         assert_ne!(
             glyph_before, glyph_after,
             "on_tick during Streaming must advance the spinner frame"
+        );
+    }
+
+    /// `--motion reduced` must freeze the status-bar spinner on `on_tick`.
+    #[test]
+    fn reduced_motion_freezes_spinner_on_tick() {
+        use crate::panes::spinner::{Spinner, SpinnerKind};
+
+        let mut app = App::with_config(crate::TuiConfig {
+            motion: crate::motion::MotionMode::Reduced,
+            ..crate::TuiConfig::default()
+        });
+        app.state = AppState::Streaming;
+
+        let past = Instant::now()
+            .checked_sub(Duration::from_millis(500))
+            .expect("monotonic clock");
+        app.status.spinner = Spinner::with_kind(SpinnerKind::Helios, past);
+        let before = app.status.spinner.glyph();
+
+        app.on_tick();
+        app.on_tick();
+        app.on_tick();
+
+        let after = app.status.spinner.glyph();
+        assert_eq!(
+            before, after,
+            "reduced motion must freeze the spinner glyph (was {before}, became {after})"
         );
     }
 

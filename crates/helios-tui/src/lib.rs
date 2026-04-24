@@ -79,7 +79,6 @@ pub async fn run_interactive() -> helios_core::HeliosResult<()> {
 /// # Errors
 /// Propagates terminal init / App run errors, same as [`run_interactive`].
 pub async fn run_interactive_with(config: TuiConfig) -> helios_core::HeliosResult<()> {
-    let _ = config; // W1 shell: config is stored on App::with_config in future pass.
     install_panic_hook();
     let terminal = init_terminal().map_err(helios_core::HeliosError::Io)?;
     let mut guard = TerminalGuard::new(terminal);
@@ -102,7 +101,7 @@ pub async fn run_interactive_with(config: TuiConfig) -> helios_core::HeliosResul
         })
     };
 
-    let mut app = app::App::new();
+    let mut app = app::App::with_config(config);
     // Suppress the unused_rx warning: 09-05 will drive ui_cmd_rx in the
     // App state machine alongside the existing engine_rx arm. Keep it
     // in scope so the channel endpoints stay alive for the TuiSink.
