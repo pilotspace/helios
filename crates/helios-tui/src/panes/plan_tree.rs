@@ -117,13 +117,57 @@ impl PlanTreeState {
 pub struct PlanTreePane;
 
 impl PlanTreePane {
+    /// Compute the `├─` / `└─` / `│` branch prefix for a node at `idx`
+    /// within `nodes`. A node is a "last sibling" at its depth when no
+    /// subsequent node shares its depth before the parent chain returns
+    /// to a shallower level — the engine caps depth at 3 but the renderer
+    /// does not enforce that (it just draws what it gets).
+    fn branch_prefix(nodes: &[PlanNode], idx: usize) -> String {
+        let me = &nodes[idx];
+        if me.depth == 0 {
+            return String::new();
+        }
+        // For each ancestor depth d in [1..=me.depth], emit either `│ ` or
+        // two spaces depending on whether there is a later sibling at
+        // depth d (meaning the vertical line should continue).
+        let mut out = String::new();
+        // Walk parent chain backward to collect (depth → has_later_sibling).
+        for d in 1..=me.depth {
+            let is_last_rung = d == me.depth;
+            let has_later = Self::has_later_sibling_at_depth(nodes, idx, d);
+            if is_last_rung {
+                out.push_str(if has_later { "├─" } else { "└─" });
+            } else if has_later {
+                out.push_str("│ ");
+            } else {
+                out.push_str("  ");
+            }
+        }
+        out
+    }
+
+    /// Does `nodes` contain a later entry at exactly `depth` before the
+    /// render walk pops above `depth`?
+    fn has_later_sibling_at_depth(nodes: &[PlanNode], from: usize, depth: usize) -> bool {
+        for node in nodes.iter().skip(from + 1) {
+            if node.depth < depth {
+                return false;
+            }
+            if node.depth == depth {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn render(state: &mut PlanTreeState, area: Rect, frame: &mut Frame) {
         let items: Vec<ListItem<'_>> = state
             .nodes
             .iter()
-            .map(|n| {
-                let indent = "  ".repeat(n.depth);
-                let line = format!("{indent}{} {}", n.status.glyph(), n.label);
+            .enumerate()
+            .map(|(idx, n)| {
+                let prefix = Self::branch_prefix(&state.nodes, idx);
+                let line = format!("{prefix}{} {}", n.status.glyph(), n.label);
                 ListItem::new(Line::from(line))
             })
             .collect();
@@ -200,6 +244,35 @@ mod tests {
         assert!(
             grand_indent >= child_indent + 2,
             "grand (indent={grand_indent}) must be ≥ 2 spaces right of child (indent={child_indent})"
+        );
+    }
+
+    /// Design Brief §Tree-Drawn Subagent Hierarchy: non-root nodes render
+    /// with `├─` / `└─` branch glyphs and vertical continuation `│`.
+    #[test]
+    fn plan_tree_draws_branch_glyphs_for_subagents() {
+        let mut state = PlanTreeState::new();
+        let root = PlanNodeId::new();
+        let mid = PlanNodeId::new();
+        let last = PlanNodeId::new();
+        state.upsert_step(root, None, "root");
+        state.upsert_step(mid, Some(root), "mid");
+        state.upsert_step(last, Some(root), "last");
+
+        let backend = TestBackend::new(40, 10);
+        let mut term = Terminal::new(backend).expect("terminal");
+        term.draw(|f| PlanTreePane::render(&mut state, f.area(), f))
+            .expect("draw");
+
+        let rows = dump(&term);
+        // The non-last child ("mid") carries the branch `├─`; the last
+        // child ("last") carries `└─`.
+        let mid_row = rows.iter().find(|r| r.contains("mid")).expect("mid row");
+        let last_row = rows.iter().find(|r| r.contains("last")).expect("last row");
+        assert!(mid_row.contains("├─"), "mid row must carry ├─: {mid_row:?}");
+        assert!(
+            last_row.contains("└─"),
+            "last row must carry └─: {last_row:?}"
         );
     }
 

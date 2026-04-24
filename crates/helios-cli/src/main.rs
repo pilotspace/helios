@@ -16,7 +16,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Parser;
-use helios_cli::cli::{self, Cli, Commands};
+use helios_cli::cli::{self, Cli, Commands, ContrastFlag, MotionFlag};
 use helios_cli::exit::from_helios_error;
 use helios_cli::runner::{CliFlags, CliRunnerBuilder};
 use helios_cli::verify_tracker::VerifyTrackerSink;
@@ -132,11 +132,25 @@ async fn dispatch(
             cli::eval::run_all_benchmarks(subset, seed, output, model, two_tier, shared_flags).await
         },
         None => {
-            // No prompt and no subcommand → interactive TUI (plan 09-04).
-            // `shared_flags` is captured but not consumed yet; 09-05/06
-            // wires engine construction from it inside `run_interactive`.
+            // No prompt and no subcommand → interactive TUI.
+            // Build a TuiConfig from the design-brief flags and hand it
+            // off; `shared_flags` remains captured for later engine wiring.
             let _ = &shared_flags;
-            helios_tui::run_interactive().await
+            let motion = match cli.motion {
+                Some(MotionFlag::Reduced) => helios_tui::motion::MotionMode::Reduced,
+                _ => helios_tui::motion::MotionMode::Full,
+            };
+            let contrast = match cli.contrast {
+                Some(ContrastFlag::High) => helios_tui::theme::ContrastMode::High,
+                _ => helios_tui::theme::ContrastMode::Normal,
+            };
+            let tui_config = helios_tui::TuiConfig {
+                motion,
+                contrast,
+                colorblind: cli.colorblind,
+                cozy: cli.cozy,
+            };
+            helios_tui::run_interactive_with(tui_config).await
         },
     }
 }

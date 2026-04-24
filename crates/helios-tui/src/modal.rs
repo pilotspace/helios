@@ -1,29 +1,29 @@
 //! Modal overlay renderers — approval prompt + slash palette.
 //!
-//! ## Approval modal (UI-SPEC §7)
-//! Double-line magenta border. Rendered centered inside the transcript rect.
-//! Width `min(60, transcript_width − 4)`, height 7 rows.
+//! ## Approval modal (Design Brief §Amber-Ringed Approval)
+//! Rounded single-line amber border, `⚠` amber warning glyph, bold key
+//! legend `[a] approve / [d] deny / [e] explain / ↵ accept`. Rendered
+//! centered inside the transcript rect. Width `min(60, transcript − 4)`,
+//! height 7 rows. Legacy `y`/`n`/`Esc` keys remain accepted for
+//! back-compat with existing integrations.
 //!
 //! ## Slash palette (UI-SPEC §8)
 //! Single-line cyan border. Filters [`crate::commands::ALPHA_COMMANDS`] by
 //! substring on the `filter` field; highlighted entry has a `▸ ` prefix.
 //!
-//! `ApprovalResponse` is re-exported from `helios_core::traits` (plan 09-04
-//! landed the D-37 widening — the choke-point alias in `lib.rs` now points
-//! at the canonical helios-core type). `ApprovalRequest` remains local
-//! because it carries a `tokio::sync::oneshot::Sender` — not storable in
-//! helios-core without pulling tokio into that pure layer.
+//! `ApprovalResponse` is re-exported from `helios_core::traits`.
 
 pub use helios_core::traits::ApprovalResponse;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::border;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
 use tokio::sync::oneshot;
 
 use crate::commands::ALPHA_COMMANDS;
+use crate::theme::Theme;
 
 /// Pending tool-approval request routed through the UI command channel.
 #[derive(Debug)]
@@ -70,25 +70,66 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
     }
 }
 
-/// Render the approval modal with double-line magenta borders.
+/// Render the approval modal with a rounded amber border (Design Brief).
+///
+/// Uses the default theme for color resolution; [`render_approval_themed`]
+/// takes an explicit [`Theme`] when the App threads one through.
 pub fn render_approval(frame: &mut Frame, area: Rect, req: &ApprovalRequest) {
+    render_approval_themed(frame, area, req, Theme::default());
+}
+
+/// Render the approval modal with an explicit theme.
+pub fn render_approval_themed(frame: &mut Frame, area: Rect, req: &ApprovalRequest, theme: Theme) {
     let w = 60.min(area.width.saturating_sub(4));
     let modal = centered(area, w, 7);
     frame.render_widget(Clear, modal);
 
+    let amber = theme.amber;
+    let warm_white = theme.warm_white;
+
+    let warn_glyph = theme.glyph("⚠");
+    let title = Line::from(vec![
+        Span::styled(
+            format!("{warn_glyph} "),
+            Style::default().fg(amber).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "APPROVAL",
+            Style::default().fg(amber).add_modifier(Modifier::BOLD),
+        ),
+    ]);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_set(border::DOUBLE)
-        .style(Style::default().fg(Color::Magenta))
-        .title("APPROVAL");
+        .border_set(border::ROUNDED)
+        .border_style(Style::default().fg(amber))
+        .style(Style::default().fg(warm_white))
+        .title(title);
+
+    // Key-legend spans — each key bracket amber-bold, label warm-white.
+    let bold_amber = Style::default().fg(amber).add_modifier(Modifier::BOLD);
+    let plain = Style::default().fg(warm_white);
+    let legend = Line::from(vec![
+        Span::styled("[a]", bold_amber),
+        Span::styled(" approve  ", plain),
+        Span::styled("[d]", bold_amber),
+        Span::styled(" deny  ", plain),
+        Span::styled("[e]", bold_amber),
+        Span::styled(" explain  ", plain),
+        Span::styled("↵", bold_amber),
+        Span::styled(" accept", plain),
+    ])
+    .alignment(Alignment::Center);
 
     let lines = vec![
         Line::from("Tool requests approval"),
         Line::from(""),
         Line::from(req.summary.clone()).style(Style::default().add_modifier(Modifier::BOLD)),
         Line::from(""),
-        Line::from("[y] Approve     [n] Deny").alignment(Alignment::Center),
+        legend,
     ];
+    // `Color` intentionally referenced to silence unused import when theme
+    // lookups supply every color — but keep it available for the palette.
+    let _ = Color::Reset;
     frame.render_widget(Paragraph::new(lines).block(block), modal);
 }
 

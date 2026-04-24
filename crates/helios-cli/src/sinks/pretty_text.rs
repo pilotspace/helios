@@ -1,15 +1,22 @@
-//! `PrettyTextSink` — human-readable TTY output via `owo-colors`.
+//! `PrettyTextSink` — scrollback-safe inline sink aligned with the Helios
+//! CLI Design Brief.
 //!
-//! When `force_color = false`, emits plain text (ANSI stripped). The
-//! dispatcher (`CliRunnerBuilder::build_prompt_context`) decides the flag
-//! by consulting `std::io::stdout().is_terminal()`.
+//! Uses the brief's gutter / sun-prompt / tree vocabulary in plain text
+//! (no cursor-positioning escapes — only color + newlines). When
+//! `force_color = false`, ANSI is stripped and the output is pure text
+//! (safe for pipes, logs, and `tee` consumers).
+//!
+//! Glyph palette (kept in sync with `helios-tui` Design Brief):
+//! - `⊙` idle user event  - `⊕` streaming assistant
+//! - `├─` / `└─` tool-call tree  - `│` continuation
+//! - `✓` verify pass  - `✗` verify fail  - `⊘` skip
+//! - `·` memory recall  - `◈` consolidated fact
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use helios_core::event::AgentEvent;
 use helios_core::traits::{ApprovalPrompt, ApprovalResponse, EventSink};
-use owo_colors::OwoColorize;
 use tokio::io::{AsyncWrite, AsyncWriteExt, stdout};
 use tokio::sync::Mutex;
 
@@ -36,49 +43,62 @@ impl PrettyTextSink {
         }
     }
 
-    /// Render `ev` to a single text line (newline-terminated).
+    /// Render `ev` to a scrollback-safe line (newline-terminated).
+    ///
+    /// Glyph prefixes mirror the design brief's Radiance-Gutter / Sun-Prompt
+    /// vocabulary so inline (`-p`) output reads as a text analogue of the
+    /// full TUI. ANSI styling is applied only when `force_color` is true.
     fn render(&self, ev: &AgentEvent) -> String {
-        let summary = match ev {
-            AgentEvent::UserPrompt { text } => format!("user: {text}"),
-            AgentEvent::AssistantMessage(_) => "assistant: (message)".to_string(),
-            AgentEvent::Stream(_) => "stream: (delta)".to_string(),
-            AgentEvent::ToolCall { call } => format!("tool_call: {}", call.name),
-            AgentEvent::ToolProgress { .. } => "tool_progress".to_string(),
+        // (glyph, color-tag, label) tuples. The color tag drives
+        // owo-colors routing below — kept explicit for readability.
+        let (glyph, body): (&str, String) = match ev {
+            AgentEvent::UserPrompt { text } => ("⊙", format!("you: {text}")),
+            AgentEvent::AssistantMessage(_) => ("⊕", "helios: (message)".to_string()),
+            AgentEvent::Stream(_) => ("│ ", "…".to_string()),
+            AgentEvent::ToolCall { call } => ("├─", format!("tool {}", call.name)),
+            AgentEvent::ToolProgress { .. } => ("│ ", "tool progress".to_string()),
             AgentEvent::ToolResult(r) => {
                 if r.is_error {
-                    "tool_result: error".to_string()
+                    ("└─", "✗ tool error".to_string())
                 } else {
-                    "tool_result: ok".to_string()
+                    ("└─", "✓ tool ok".to_string())
                 }
             },
-            AgentEvent::Recalled { hits, .. } => format!("recalled: {hits} hits"),
-            AgentEvent::Consolidated(_) => "consolidated".to_string(),
+            AgentEvent::Recalled { hits, .. } => ("·", format!("recalled {hits} hits")),
+            AgentEvent::Consolidated(_) => ("◈", "consolidated".to_string()),
             AgentEvent::AsOfRead { episode_count, .. } => {
-                format!("as_of_read: {episode_count} episodes")
+                ("·", format!("as_of_read {episode_count} episodes"))
             },
-            AgentEvent::PlanStep { summary, .. } => format!("plan: {summary}"),
+            AgentEvent::PlanStep { summary, .. } => ("├─", format!("plan {summary}")),
             AgentEvent::VerifyResult(r) => {
                 if r.passed {
-                    "verify: pass".to_string()
+                    ("└─", "✓ verify pass".to_string())
                 } else {
-                    format!("verify: fail ({} failed)", r.failed_count)
+                    ("└─", format!("✗ verify fail ({} failed)", r.failed_count))
                 }
             },
-            AgentEvent::HookFired { .. } => "hook_fired".to_string(),
-            AgentEvent::SessionFinished { .. } => "session_finished".to_string(),
-            AgentEvent::SessionCancelled => "session_cancelled".to_string(),
-            AgentEvent::SessionError { error } => format!("session_error: {error}"),
+            AgentEvent::HookFired { .. } => ("·", "hook fired".to_string()),
+            AgentEvent::SessionFinished { .. } => ("⊙", "session finished".to_string()),
+            AgentEvent::SessionCancelled => ("⊙", "session cancelled".to_string()),
+            AgentEvent::SessionError { error } => ("⊙", format!("session error: {error}")),
             AgentEvent::CompactionStarted { trigger } => {
-                format!("compaction_started: {trigger}")
+                ("⊙", format!("compacting ({trigger})"))
             },
-            AgentEvent::CompactionResumed { lsn } => {
-                format!("compaction_resumed: lsn={}:{}", lsn.wall_ms, lsn.counter)
-            },
+            AgentEvent::CompactionResumed { lsn } => (
+                "⊙",
+                format!("resumed at lsn={}:{}", lsn.wall_ms, lsn.counter),
+            ),
         };
+
         if self.force_color {
-            format!("{}\n", summary.cyan())
+            // Amber (truecolor brand #FFA03C) for the glyph, warm-white body.
+            // Emit ANSI by hand — no cursor-moves, just SGR color/weight.
+            const AMBER: &str = "\x1b[1;38;2;255;160;60m";
+            const WARM: &str = "\x1b[0;38;2;236;228;215m";
+            const RESET: &str = "\x1b[0m";
+            format!("{AMBER}{glyph}{RESET} {WARM}{body}{RESET}\n")
         } else {
-            format!("{summary}\n")
+            format!("{glyph} {body}\n")
         }
     }
 }
@@ -156,7 +176,13 @@ mod tests {
         let s = String::from_utf8(g.clone()).expect("utf8");
         // No ANSI escape codes.
         assert!(!s.contains("\x1b["), "plain text expected, got: {s:?}");
-        assert!(s.contains("user: hi"));
+        assert!(s.contains("you: hi"), "design-brief vocabulary: {s:?}");
+        assert!(s.starts_with('⊙'), "user line leads with sun glyph: {s:?}");
+        // Scrollback-safe: no cursor-positioning escapes.
+        assert!(
+            !s.contains("\x1b[H") && !s.contains("\x1b[A") && !s.contains("\x1b[B"),
+            "no cursor-move escapes: {s:?}"
+        );
     }
 
     #[tokio::test]

@@ -18,9 +18,26 @@ pub mod commands;
 pub mod event;
 pub mod keymap;
 pub mod modal;
+pub mod motion;
 pub mod panes;
 pub mod render;
 pub mod sink;
+pub mod theme;
+
+/// Configuration bundle plumbed in from the CLI — selects motion mode,
+/// contrast, colorblind palette, and "cozy" extra-padding layout. The
+/// struct is intentionally small so future flags slot in without churn.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TuiConfig {
+    /// Motion mode (full vs reduced).
+    pub motion: motion::MotionMode,
+    /// High contrast toggle.
+    pub contrast: theme::ContrastMode,
+    /// Colorblind-safe palette.
+    pub colorblind: bool,
+    /// Cozy density — extra padding for marathon sessions.
+    pub cozy: bool,
+}
 
 /// Alias kept at the crate root as the single choke point for the
 /// `helios_core::ApprovalResponse` swap (plan 09-04 landed the D-37
@@ -48,6 +65,20 @@ use tokio_util::sync::CancellationToken;
 /// Returns the first IO error from terminal init / App run. The caller
 /// maps into an exit code via `helios-cli::exit`.
 pub async fn run_interactive() -> helios_core::HeliosResult<()> {
+    run_interactive_with(TuiConfig::default()).await
+}
+
+/// Entrypoint accepting an explicit [`TuiConfig`] — the CLI uses this so
+/// `--motion` / `--contrast` / `--cozy` / `--colorblind` flow through.
+///
+/// The App currently consumes [`TuiConfig`] only for configuration
+/// storage — pane wiring to the new Theme / Motion widgets is incremental
+/// and will follow (tracked in `DEFERRED.md`). The flag surface is
+/// locked here so downstream code can depend on it.
+///
+/// # Errors
+/// Propagates terminal init / App run errors, same as [`run_interactive`].
+pub async fn run_interactive_with(config: TuiConfig) -> helios_core::HeliosResult<()> {
     install_panic_hook();
     let terminal = init_terminal().map_err(helios_core::HeliosError::Io)?;
     let mut guard = TerminalGuard::new(terminal);
@@ -70,7 +101,7 @@ pub async fn run_interactive() -> helios_core::HeliosResult<()> {
         })
     };
 
-    let mut app = app::App::new();
+    let mut app = app::App::with_config(config);
     // Suppress the unused_rx warning: 09-05 will drive ui_cmd_rx in the
     // App state machine alongside the existing engine_rx arm. Keep it
     // in scope so the channel endpoints stay alive for the TuiSink.

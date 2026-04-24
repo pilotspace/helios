@@ -1,11 +1,12 @@
 ---
 source: crates/helios-tui/tests/integration_mock_session.rs
+assertion_line: 143
 expression: dump_str
 ---
 session xxxxx │ opus→haiku │ default │ ↑0 ↓0 │ $0.00 │ 00:00
 ┌TRANSCRIPT───────────────────────────────────────────────────────┐┌PLAN───────────────────────────┐
 │user: Refactor the cache layer.                                  ││✓ Refactor cache               │
-│assistant: I'll plan, then run the tests.                        ││  ✓ Read cache.rs              │
+│assistant: I'll plan, then run the tests.                        ││└─✓ Read cache.rs              │
 │• Read({"path":"cache.rs"})                                      ││                               │
 │  ⏳                                                              ││                               │
 │                                                                 ││                               │

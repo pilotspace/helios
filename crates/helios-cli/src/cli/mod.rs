@@ -63,9 +63,44 @@ pub struct Cli {
     #[arg(long)]
     pub debug_helios_md: bool,
 
+    /// Motion mode for the TUI — `full` (default) or `reduced` for users
+    /// with low vestibular tolerance / CI. Falls back to `HELIOS_MOTION`.
+    #[arg(long, value_enum, env = "HELIOS_MOTION")]
+    pub motion: Option<MotionFlag>,
+
+    /// Extra-padding "cozy" TUI density for long sessions.
+    #[arg(long, env = "HELIOS_COZY")]
+    pub cozy: bool,
+
+    /// Colorblind-safe palette (swaps copper→fog on the red/green axis).
+    #[arg(long, env = "HELIOS_COLORBLIND")]
+    pub colorblind: bool,
+
+    /// Contrast mode — `normal` (default) or `high`.
+    #[arg(long, value_enum, env = "HELIOS_CONTRAST")]
+    pub contrast: Option<ContrastFlag>,
+
     /// Subcommand (mutually exclusive with `-p`).
     #[command(subcommand)]
     pub command: Option<Commands>,
+}
+
+/// `--motion` flag values.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MotionFlag {
+    /// Full animation (default).
+    Full,
+    /// Reduced motion — every pattern locks to frame 0.
+    Reduced,
+}
+
+/// `--contrast` flag values.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContrastFlag {
+    /// Normal palette.
+    Normal,
+    /// High-contrast overrides for mid-luminance grays.
+    High,
 }
 
 /// Top-level subcommands.
