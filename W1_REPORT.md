@@ -2,7 +2,7 @@
 
 **Branch:** `w1-tui-redesign`
 **Base:** `95d2d24` (main)
-**Commits:** 3
+**Commits:** 5
 **Scope boundary held:** yes — no modifications to `helios-core`,
 `helios-engine`, `helios-memory`, `helios-provider`, `helios-tools`,
 `helios-sandbox`, or `helios-eval`.
@@ -66,9 +66,9 @@
   across 20 suites (doctests included). Workspace-wide run returned
   **903 passed** with one pre-existing `helios-memory` rustdoc ICE
   unrelated to this work (zero files modified in `helios-memory`).
-- **New tests added:** 17 (theme: 6, motion: 3, gutter: 4, sun-prompt:
+- **New tests added:** 18 (theme: 6, motion: 3, gutter: 4, sun-prompt:
   6, sparkline: 4, scrubber: 5, plan-tree: 1, pretty_text: 1
-  additional assertion).
+  additional assertion, app-motion-reduced: 1).
 
 ## Quality gates
 
@@ -106,6 +106,12 @@
 - **Flag parity**: `--motion` / `--cozy` / `--colorblind` / `--contrast`
   accept env-var fallbacks via clap's `env = "HELIOS_…"` attribute
   (added the `env` feature to `clap`).
+- **Runtime behavior**: `--motion reduced` is wired through to
+  `App::with_config` → `on_tick` so the status-bar Phase Wheel freezes
+  when requested (honest runtime contract, not just a parse target).
+  The other flags (`--cozy` / `--colorblind` / `--contrast`) still
+  parse-only; their consumers (new widgets, legacy pane theming) are
+  follow-ups tracked in `DEFERRED.md` §5.
 
 ## Final `cargo test` output
 
@@ -115,12 +121,14 @@ cargo test -p helios-tui -p helios-cli --all-features
   Running tests/integration_mock_session.rs (target/debug/deps/...)
 Doc-tests helios_cli
 Doc-tests helios_tui
-cargo test: 173 passed (20 suites, 1.30s)
+cargo test: 174 passed (20 suites, 1.55s)
 ```
 
 ## Commit chain
 
 ```
+<latest> feat(tui): honor --motion reduced at runtime
+21d1298 docs(tui): W1 redesign completion report
 4d581bc feat(cli): wire design-brief flags + inline pretty-text rewrite
 cfd8b93 feat(tui): rework approval modal + plan-tree tree-drawing
 1b5f0f7 feat(tui): land Helios CLI design-brief foundation widgets
