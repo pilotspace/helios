@@ -224,9 +224,17 @@ impl App {
     }
 
     fn handle_approval_key(&mut self, ev: KeyEvent) {
+        // Amber-ringed approval modal (Design Brief): primary keys are
+        // [a]pprove / [d]eny / [e]xplain / Enter(accept). Legacy y/n/Esc
+        // remain accepted so existing integrations keep working.
         let decision = match ev.code {
-            KeyCode::Char('y' | 'Y') => Some(ApprovalResponse::Approve),
-            KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(ApprovalResponse::Deny),
+            KeyCode::Char('a' | 'A' | 'y' | 'Y') | KeyCode::Enter => Some(ApprovalResponse::Approve),
+            KeyCode::Char('d' | 'D' | 'n' | 'N') | KeyCode::Esc => Some(ApprovalResponse::Deny),
+            KeyCode::Char('e' | 'E') => {
+                // Explain is a future hook — treat as "more info requested",
+                // keep the modal open for now. W1 shell only.
+                None
+            },
             _ => None,
         };
         let Some(decision) = decision else {
@@ -528,7 +536,9 @@ mod tests {
         assert!(has_content, "draw must render something after resize");
     }
 
-    /// UI-SPEC §11 #10: approval modal renders with double-line border.
+    /// Design Brief §Amber-Ringed Approval: modal renders with a rounded
+    /// single-line amber border and shows the `⚠` warning glyph. Legacy
+    /// test previously required double-line glyphs — reworked here.
     #[test]
     fn approval_modal_renders_centered() {
         let mut app = App::new();
@@ -543,20 +553,28 @@ mod tests {
         draw(&mut term, &mut app).expect("draw");
 
         let buf = term.backend().buffer();
-        let mut found_double_border = false;
+        let mut found_rounded_corner = false;
+        let mut found_warn_glyph = false;
         for y in 0..buf.area.height {
             for x in 0..buf.area.width {
                 if let Some(cell) = buf.cell(ratatui::layout::Position::new(x, y)) {
                     let s = cell.symbol();
-                    if matches!(s, "╔" | "╗" | "╚" | "╝" | "║" | "═") {
-                        found_double_border = true;
+                    if matches!(s, "╭" | "╮" | "╰" | "╯") {
+                        found_rounded_corner = true;
+                    }
+                    if s == "⚠" {
+                        found_warn_glyph = true;
                     }
                 }
             }
         }
         assert!(
-            found_double_border,
-            "approval modal must render with double-line border glyphs"
+            found_rounded_corner,
+            "approval modal must render with rounded corners (╭╮╰╯)"
+        );
+        assert!(
+            found_warn_glyph,
+            "approval modal must include the ⚠ warning glyph"
         );
     }
 

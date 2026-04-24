@@ -200,6 +200,8 @@ impl Theme {
 #[must_use]
 pub fn ascii_fallback(g: &str) -> &str {
     match g {
+        // Warning glyph.
+        "⚠" => "!",
         // Sun prompt glyphs.
         "⊙" => "@",
         "⊚" => "o",
