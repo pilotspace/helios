@@ -15,8 +15,13 @@
 //! - Keybinding dispatch goes through [`Keymap::lookup`] + [`Action`]; the
 //!   event loop's key arm is a `match Action {…}` table rather than a deep
 //!   match over `KeyCode` (D-36).
-//! - Press-only filter: only [`KeyEventKind::Press`] events are dispatched;
-//!   Release/Repeat are dropped (TRACE §9 pitfall #4).
+//! - `KeyEventKind` filter: [`KeyEventKind::Press`] and
+//!   [`KeyEventKind::Repeat`] are dispatched; `Release` is dropped. Repeat
+//!   was initially filtered (TRACE §9 pitfall #4) but crossterm 0.29
+//!   emits it on kitty-keyboard-protocol / Windows `ConPTY` / `iTerm2`-CSI-u
+//!   terminals and dropping it left the TUI fully unresponsive there
+//!   (UAT test 8 blocker, plan 09-07). For a chat TUI "hold key" = "tap
+//!   repeatedly" is the correct UX.
 //! - 33 ms tick drives spinner frames + transcript coalescing (D-08, D-26).
 
 use std::time::{Duration, Instant};
@@ -102,8 +107,21 @@ impl App {
 
     /// Handle a single key press. `now` is injected (not `Instant::now()`
     /// internally) so tests can drive deterministic quit-latch windows.
+    ///
+    /// ## `KeyEventKind` gate
+    ///
+    /// Accepts `Press` AND `Repeat`. Crossterm 0.29 delivers `Repeat`
+    /// events on several terminals — kitty keyboard protocol, Windows
+    /// `ConPTY`, `iTerm2` with CSI u — and filtering it out leaves the TUI
+    /// fully unresponsive on those surfaces (UAT 09-UAT.md test 8
+    /// "blocker": "I can not do anything" → plan 09-07). For a chat TUI
+    /// holding a key should behave identically to tapping it repeatedly;
+    /// treating Repeat as Press is both correct and required.
+    ///
+    /// `Release` remains filtered — pressing and releasing a key must
+    /// fire the bound action exactly once (on Press), not twice.
     pub fn on_key(&mut self, ev: KeyEvent, now: Instant) {
-        if ev.kind != KeyEventKind::Press {
+        if !matches!(ev.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return;
         }
 
