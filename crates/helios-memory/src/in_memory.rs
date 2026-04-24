@@ -288,6 +288,13 @@ impl MemoryPort for InMemoryPort {
         Ok(CompactionReport::default())
     }
 
+    async fn wait_for_compaction(&self, _session_id: SessionId, _lsn: Lsn) -> HeliosResult<()> {
+        // D-06 dev fallback: no async consolidation pipeline, nothing to
+        // wait for. Return immediately so reactive-compaction paths that
+        // run under the in-memory port stay deterministic.
+        Ok(())
+    }
+
     async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
         let matched: Vec<Episode> = {
             let eps = self.lock_episodes()?;
