@@ -18,7 +18,7 @@
 #![allow(dead_code, missing_docs)]
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use tui_textarea::TextArea;
 
@@ -75,6 +75,25 @@ impl InputPane {
         let body: String = self.textarea.lines().join("\n");
         let block = Block::default().borders(Borders::ALL).title("INPUT");
         frame.render_widget(Paragraph::new(body).block(block), area);
+
+        // Cursor positioning — the Paragraph fallback doesn't own cursor
+        // state, so we compute it from textarea state and place it via
+        // frame.set_cursor_position. Without this call ratatui hides the
+        // cursor each draw, leaving the input pane cursor-less.
+        // See 09-02 SUMMARY deviation #1 and UAT test 7 ("no cursor").
+        let (row, col) = self.textarea.cursor();
+        // Borders consume one cell on each side; clamp cursor to the
+        // drawable interior so an over-long line or over-tall content
+        // doesn't paint the cursor outside the pane's Rect. This trades
+        // correct horizontal/vertical scrolling (not implemented by our
+        // Paragraph fallback) for a visually pinned edge cursor, which is
+        // acceptable for the alpha. Proper scrolling lands when upstream
+        // tui-textarea ships a ratatui-0.30-compatible widget.
+        let max_x = area.x + area.width.saturating_sub(2);
+        let max_y = area.y + area.height.saturating_sub(2);
+        let cx = (area.x + 1 + u16::try_from(col).unwrap_or(u16::MAX)).min(max_x);
+        let cy = (area.y + 1 + u16::try_from(row).unwrap_or(u16::MAX)).min(max_y);
+        frame.set_cursor_position(Position::new(cx, cy));
     }
 }
 
@@ -89,9 +108,9 @@ mod tests {
     ///
     /// After rendering, the terminal cursor MUST be positioned at the text-
     /// entry point within the input pane's bordered interior. For content
-    /// "hello" in Rect { x:0, y:4, w:30, h:4 }, textarea.cursor() returns
-    /// (0, 5) and the expected terminal position is
-    /// Position::new(0+1+5, 4+1+0) = Position::new(6, 5).
+    /// `"hello"` in `Rect { x:0, y:4, w:30, h:4 }`, `textarea.cursor()`
+    /// returns `(0, 5)` and the expected terminal position is
+    /// `Position::new(0+1+5, 4+1+0)` = `Position::new(6, 5)`.
     #[test]
     fn input_pane_sets_cursor_at_text_entry_position() {
         let backend = TestBackend::new(30, 10);
@@ -111,9 +130,9 @@ mod tests {
 
     /// RED gate for plan 09-09 multi-line case.
     ///
-    /// "line1" + newline + "ab" → textarea.cursor() == (1, 2).
-    /// Expected terminal position in Rect { x:0, y:4, w:30, h:5 } is
-    /// Position::new(0+1+2, 4+1+1) = Position::new(3, 6).
+    /// `"line1"` + newline + `"ab"` → `textarea.cursor() == (1, 2)`.
+    /// Expected terminal position in `Rect { x:0, y:4, w:30, h:5 }` is
+    /// `Position::new(0+1+2, 4+1+1)` = `Position::new(3, 6)`.
     #[test]
     fn input_pane_cursor_follows_newline() {
         let backend = TestBackend::new(30, 10);
