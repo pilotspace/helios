@@ -81,6 +81,58 @@ impl InputPane {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::layout::Position;
+
+    /// RED gate for plan 09-09 (UAT test 7 "no cursor").
+    ///
+    /// After rendering, the terminal cursor MUST be positioned at the text-
+    /// entry point within the input pane's bordered interior. For content
+    /// "hello" in Rect { x:0, y:4, w:30, h:4 }, textarea.cursor() returns
+    /// (0, 5) and the expected terminal position is
+    /// Position::new(0+1+5, 4+1+0) = Position::new(6, 5).
+    #[test]
+    fn input_pane_sets_cursor_at_text_entry_position() {
+        let backend = TestBackend::new(30, 10);
+        let mut terminal = Terminal::new(backend).expect("TestBackend terminal");
+        let mut pane = InputPane::new();
+        pane.textarea_mut().insert_str("hello");
+
+        terminal
+            .draw(|f| pane.render(Rect::new(0, 4, 30, 4), f))
+            .expect("draw succeeds");
+
+        let got = terminal
+            .get_cursor_position()
+            .expect("backend cursor position");
+        assert_eq!(got, Position::new(6, 5), "cursor after 'hello'");
+    }
+
+    /// RED gate for plan 09-09 multi-line case.
+    ///
+    /// "line1" + newline + "ab" → textarea.cursor() == (1, 2).
+    /// Expected terminal position in Rect { x:0, y:4, w:30, h:5 } is
+    /// Position::new(0+1+2, 4+1+1) = Position::new(3, 6).
+    #[test]
+    fn input_pane_cursor_follows_newline() {
+        let backend = TestBackend::new(30, 10);
+        let mut terminal = Terminal::new(backend).expect("TestBackend terminal");
+        let mut pane = InputPane::new();
+        pane.textarea_mut().insert_str("line1");
+        pane.textarea_mut().insert_newline();
+        pane.textarea_mut().insert_str("ab");
+        assert_eq!(pane.textarea().cursor(), (1, 2), "pre-render cursor state");
+
+        terminal
+            .draw(|f| pane.render(Rect::new(0, 4, 30, 5), f))
+            .expect("draw succeeds");
+
+        let got = terminal
+            .get_cursor_position()
+            .expect("backend cursor position");
+        assert_eq!(got, Position::new(3, 6), "cursor after newline + 'ab'");
+    }
 
     /// UI-SPEC §11 #8: input pane grows from 3 rows to 8 rows as content
     /// lines exceed 3. `height_rows()` is clamped to `3..=8`.
