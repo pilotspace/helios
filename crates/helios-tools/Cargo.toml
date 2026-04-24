@@ -13,9 +13,13 @@ default = []
 # engine tests. Forwards helios-core's `testing` feature so `MockScratchpadPort`
 # etc. are visible. Off by default — production builds MUST NOT enable.
 test-util = ["helios-core/testing"]
+# Enables `ToolRegistry::with_mcp` bridge to `helios-mcp`. Off by default so
+# builds that don't need MCP don't pull in the rmcp dep chain.
+mcp = ["dep:helios-mcp"]
 
 [dependencies]
 helios-core   = { path = "../helios-core" }
+helios-mcp    = { path = "../helios-mcp", optional = true }
 async-stream  = { workspace = true }
 async-trait   = { workspace = true }
 futures       = { workspace = true }

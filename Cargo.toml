@@ -4,6 +4,7 @@ members = [
     "crates/helios-memory",
     "crates/helios-provider",
     "crates/helios-tools",
+    "crates/helios-mcp",
     "crates/helios-engine",
     "crates/helios-sandbox",
     "crates/helios-eval",
