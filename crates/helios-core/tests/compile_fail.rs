@@ -22,5 +22,6 @@ fn typestate_compile_fail() {
     t.compile_fail("tests/compile_fail/cancelled_is_terminal.rs");
     t.compile_fail("tests/compile_fail/id_newtype_mismatch.rs");
     t.compile_fail("tests/compile_fail/seal_escape.rs");
+    t.compile_fail("tests/compile_fail/idle_cannot_begin_compact.rs");
     t.pass("tests/compile_fail/session_clone_preserved.rs");
 }

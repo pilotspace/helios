@@ -238,6 +238,30 @@ pub trait MemoryPort: Send + Sync + 'static {
     /// [`CompactionReport`].
     async fn compact(&self, session_id: SessionId) -> HeliosResult<CompactionReport>;
 
+    /// Block until the consolidator's `lsn` is visible to recall — the
+    /// reactive-compaction ordering gate (W3 scope).
+    ///
+    /// Production adapters (`LunarisPort`) poll their consolidator handle
+    /// with exponential backoff bounded at 60 s (the consolidation-freshness
+    /// SLO). The default implementation here is a **weak fallback**: it
+    /// performs a single [`MemoryPort::build_context`] probe to confirm the
+    /// port is responsive and returns. It does NOT verify that `lsn` has
+    /// been folded into the retriever's working set — callers that require
+    /// strict ordering MUST override (the trait-default contract explicitly
+    /// documents this weakness).
+    ///
+    /// Intentional restrictions on the default body:
+    /// - no `tokio::time::sleep` (helios-core is pure, no runtime dep),
+    /// - no spin-wait loop (would pin a task for 60 s without cancellation).
+    ///
+    /// # Errors
+    /// Returns a [`crate::error::MemoryError`] if the single probe fails.
+    async fn wait_for_compaction(&self, session_id: SessionId, _lsn: Lsn) -> HeliosResult<()> {
+        // Weak fallback: single probe. Production adapters override.
+        let _ = self.build_context(session_id, 0).await?;
+        Ok(())
+    }
+
     /// Bi-temporal replay: return the episodes visible at `hlc` for
     /// `session_id`.
     async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>>;

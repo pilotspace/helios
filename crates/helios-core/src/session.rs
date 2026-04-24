@@ -335,6 +335,18 @@ impl Session<state::Compacting> {
     pub fn finish_compact(self) -> Session<state::Planning> {
         rebuild(self)
     }
+
+    /// Reactive compaction finished; resume the interrupted Streaming phase
+    /// without re-entering Planning. Used by the engine when the
+    /// provider returns `StopReason::MaxTokens` mid-turn — after the
+    /// consolidator's LSN is visible (via
+    /// [`crate::traits::MemoryPort::wait_for_compaction`]) the engine
+    /// re-issues the model stream with the rebuilt context (W3 scope).
+    #[inline]
+    #[must_use]
+    pub fn resume_stream(self) -> Session<state::Streaming> {
+        rebuild(self)
+    }
 }
 
 // NOTE: `Session<state::Cancelled>` and `Session<state::Finished>` intentionally
@@ -475,6 +487,18 @@ mod tests {
         assert_eq!(compacting.depth(), 0);
         let planning: Session<Planning> = compacting.finish_compact();
         assert_eq!(planning.turn_idx(), 0);
+    }
+
+    #[test]
+    fn test_reactive_compact_resume_stream_edge() {
+        // W3: Streaming -> Compacting -> Streaming via resume_stream.
+        // This is the reactive-compaction edge that preserves the in-flight
+        // turn instead of re-entering Planning.
+        let compacting: Session<Compacting> =
+            mk_session().begin_planning().begin_stream().begin_compact();
+        let resumed: Session<Streaming> = compacting.resume_stream();
+        assert_eq!(resumed.turn_idx(), 0);
+        assert_eq!(resumed.depth(), 0);
     }
 
     #[test]
