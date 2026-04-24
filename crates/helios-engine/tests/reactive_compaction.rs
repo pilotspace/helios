@@ -243,7 +243,7 @@ async fn test_reactive_compaction_retry_cap_is_one_per_turn() {
     // Exactly one in-turn compaction per MaxTokens turn; two MaxTokens turns
     // yields two compactions, not an unbounded in-turn retry explosion.
     assert!(
-        started_count >= 1 && started_count <= 2,
+        (1..=2).contains(&started_count),
         "retry cap violated — CompactionStarted fired {started_count} times, \
          expected 1 (single turn ran) or 2 (second turn re-compacted): {evs:?}"
     );

@@ -140,7 +140,7 @@ mod tests {
             state.push(f64::from(i));
         }
         assert_eq!(state.samples.len(), SPARKLINE_CELLS);
-        assert_eq!(state.peak, 49.0);
+        assert!((state.peak - 49.0).abs() < f64::EPSILON);
     }
 
     #[test]
