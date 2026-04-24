@@ -1,0 +1,42 @@
+[package]
+name         = "helios-mcp"
+version      = { workspace = true }
+edition      = { workspace = true }
+rust-version = { workspace = true }
+license      = { workspace = true }
+authors      = { workspace = true }
+description  = "Model Context Protocol (MCP) client support for Helios — rmcp-backed stdio + streamable-HTTP transports, OAuth, namespaced tools."
+
+[lints]
+
+[dependencies]
+helios-core  = { path = "../helios-core" }
+
+# rmcp 1.5: client + stdio subprocess + streamable HTTP (+ SSE) + OAuth.
+rmcp = { version = "1.5", features = [
+    "client",
+    "client-side-sse",
+    "transport-child-process",
+    "transport-streamable-http-client-reqwest",
+    "auth",
+    "reqwest",
+] }
+
+async-trait        = { workspace = true }
+arc-swap           = "1.7"
+chrono             = { workspace = true }
+futures            = { workspace = true }
+secrecy            = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+thiserror          = { workspace = true }
+tokio              = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "process", "fs", "time", "io-util"] }
+tokio-util         = { workspace = true }
+tracing            = { workspace = true }
+dirs               = "6.0"
+
+[dev-dependencies]
+tempfile     = { workspace = true }
+tokio        = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "process", "fs", "time", "io-util", "test-util"] }
+tracing-test = { workspace = true }
+wiremock     = { workspace = true }

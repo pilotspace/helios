@@ -22,7 +22,8 @@ helios-engine   = { path = "../helios-engine" }
 helios-provider = { path = "../helios-provider" }
 helios-sandbox  = { path = "../helios-sandbox" }
 helios-memory   = { path = "../helios-memory" }
-helios-tools    = { path = "../helios-tools" }
+helios-tools    = { path = "../helios-tools", features = ["mcp"] }
+helios-mcp      = { path = "../helios-mcp" }
 helios-eval     = { path = "../helios-eval" }
 helios-tui      = { path = "../helios-tui" }
 

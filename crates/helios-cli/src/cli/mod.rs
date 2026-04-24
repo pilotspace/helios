@@ -14,6 +14,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 
 pub mod eval;
+pub mod mcp;
 pub mod replay;
 pub mod session;
 
@@ -106,6 +107,13 @@ pub enum Commands {
         action: SessionCmd,
     },
 
+    /// MCP (Model Context Protocol) server management.
+    Mcp {
+        /// MCP action.
+        #[command(subcommand)]
+        action: McpCmd,
+    },
+
     /// Emit a shell completion script to stdout.
     Completion {
         /// Target shell.
@@ -160,6 +168,34 @@ pub enum Commands {
         /// Route through two-tier composition (default).
         #[arg(long, default_value_t = true)]
         two_tier: bool,
+    },
+}
+
+/// `helios mcp <action>` subcommands.
+#[derive(Subcommand, Debug)]
+pub enum McpCmd {
+    /// List configured MCP servers with tool count + connection status.
+    List,
+    /// Append a new MCP server to the project-local settings file.
+    Add {
+        /// Server name.
+        name: String,
+        /// Stdio command (mutually exclusive with --http).
+        #[arg(long, conflicts_with = "http", num_args = 1..)]
+        stdio: Option<Vec<String>>,
+        /// HTTP endpoint URL (mutually exclusive with --stdio).
+        #[arg(long, conflicts_with = "stdio")]
+        http: Option<String>,
+    },
+    /// Remove a configured MCP server from the project-local settings file.
+    Remove {
+        /// Server name.
+        name: String,
+    },
+    /// Connect, list tools, then disconnect — print a summary.
+    Test {
+        /// Server name.
+        name: String,
     },
 }
 

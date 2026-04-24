@@ -124,6 +124,37 @@ impl ToolRegistry {
         }
         out.into_values().collect()
     }
+
+    /// Attach MCP tools as an SDK-tier snapshot. Each MCP tool's
+    /// namespaced name (`mcp__<server>__<tool>`) is validated against the
+    /// `builtins` tier; collisions are **rejected with a WARN** and
+    /// dropped from the registry (invariant: builtins always win).
+    ///
+    /// Returns a count of MCP tools accepted.
+    ///
+    /// Gated behind the `mcp` feature so MCP-free builds don't pay the
+    /// `rmcp` dep cost.
+    #[cfg(feature = "mcp")]
+    pub fn with_mcp(mut self, mcp_registry: &helios_mcp::McpRegistry) -> (Self, usize) {
+        let snapshot = mcp_registry.snapshot();
+        let mut accepted = 0usize;
+        for (name, tool) in snapshot.iter() {
+            if self.builtins.contains_key(name) {
+                tracing::warn!(
+                    target: "helios-tools",
+                    tier = "mcp",
+                    name = %name,
+                    "MCP tool name collides with builtin — refused"
+                );
+                continue;
+            }
+            // Re-wrap the `Arc<McpTool>` as `Arc<dyn Tool>`.
+            let arc_dyn: Arc<dyn Tool> = tool.clone();
+            self.sdk.insert(name.clone(), arc_dyn);
+            accepted += 1;
+        }
+        (self, accepted)
+    }
 }
 
 #[cfg(test)]
@@ -254,5 +285,54 @@ mod tests {
                 "{name} read_only flag mismatch"
             );
         }
+    }
+
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn test_with_mcp_attaches_namespaced_tools_and_rejects_builtin_collision() {
+        use helios_mcp::client::McpClientHandle;
+        use helios_mcp::{McpRegistry, McpTool};
+        use serde_json::json;
+        use std::time::Duration;
+
+        // Compose MCP registry with one unique tool and one that collides
+        // by namespaced name with a builtin (set up via register_builtin).
+        let mcp_reg = McpRegistry::new();
+        let unique = Arc::new(McpTool::new(
+            "git",
+            "status",
+            "git status",
+            json!({"type": "object"}),
+            McpClientHandle::disconnected_for_test("git"),
+            Duration::from_millis(1000),
+            false,
+        ));
+        // Deliberately pick a name equal to a builtin to exercise the
+        // collision branch (builtins use un-namespaced names, so we
+        // rely on a contrived builtin having a namespaced name).
+        let collide = Arc::new(McpTool::new(
+            "x",
+            "t",
+            "collides",
+            json!({"type": "object"}),
+            McpClientHandle::disconnected_for_test("x"),
+            Duration::from_millis(1000),
+            false,
+        ));
+        mcp_reg.install([unique, collide.clone()]);
+
+        // Construct a base registry whose builtins include the same
+        // namespaced name as `collide`.
+        let mut base = ToolRegistry::new();
+        base.register_builtin("mcp__x__t", collide as Arc<dyn Tool>);
+
+        let (merged, accepted) = base.with_mcp(&mcp_reg);
+        assert_eq!(
+            accepted, 1,
+            "only one mcp tool should be accepted (the other collides)"
+        );
+        assert!(merged.resolve("mcp__git__status").is_some());
+        // Builtin wins the collision.
+        assert!(merged.resolve("mcp__x__t").is_some());
     }
 }
