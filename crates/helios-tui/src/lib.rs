@@ -18,9 +18,26 @@ pub mod commands;
 pub mod event;
 pub mod keymap;
 pub mod modal;
+pub mod motion;
 pub mod panes;
 pub mod render;
 pub mod sink;
+pub mod theme;
+
+/// Configuration bundle plumbed in from the CLI — selects motion mode,
+/// contrast, colorblind palette, and "cozy" extra-padding layout. The
+/// struct is intentionally small so future flags slot in without churn.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TuiConfig {
+    /// Motion mode (full vs reduced).
+    pub motion: motion::MotionMode,
+    /// High contrast toggle.
+    pub contrast: theme::ContrastMode,
+    /// Colorblind-safe palette.
+    pub colorblind: bool,
+    /// Cozy density — extra padding for marathon sessions.
+    pub cozy: bool,
+}
 
 /// Alias kept at the crate root as the single choke point for the
 /// `helios_core::ApprovalResponse` swap (plan 09-04 landed the D-37
