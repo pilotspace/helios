@@ -77,7 +77,8 @@ pub async fn run_interactive() -> helios_core::HeliosResult<()> {
     let _ = &ui_cmd_rx;
     let run_result = {
         let term = guard.terminal_mut();
-        app::run(term, &mut app, event_rx, cancel.clone()).await
+        let mut events = ratatui::crossterm::event::EventStream::new();
+        app::run(term, &mut app, &mut events, event_rx, cancel.clone()).await
     };
 
     cancel.cancel();

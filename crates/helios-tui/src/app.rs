@@ -25,7 +25,7 @@ use helios_core::event::AgentEvent;
 use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::Backend;
-use ratatui::crossterm::event::{Event as CtEvent, EventStream, KeyCode, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{Event as CtEvent, KeyCode, KeyEvent, KeyEventKind};
 use tokio_util::sync::CancellationToken;
 
 use crate::event::{QuitDecision, QuitLatch};
@@ -392,18 +392,19 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
 /// Returns the first IO / backend error encountered. The caller is expected
 /// to have installed the crash-safety panic hook before invoking this.
 #[allow(dead_code)] // reserved for 09-04 sink wiring; kept here to lock the shape.
-pub async fn run<B: Backend>(
+pub async fn run<B, S>(
     term: &mut Terminal<B>,
     app: &mut App,
+    events: &mut S,
     mut engine_rx: tokio::sync::mpsc::UnboundedReceiver<AgentEvent>,
     cancel: CancellationToken,
 ) -> Result<(), <B as Backend>::Error>
 where
-    <B as Backend>::Error: From<std::io::Error>,
+    B: Backend,
+    S: futures::Stream<Item = std::io::Result<CtEvent>> + Unpin + Send,
 {
     use futures::StreamExt;
 
-    let mut reader = EventStream::new();
     let mut interval = tokio::time::interval(Duration::from_millis(33));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -424,7 +425,7 @@ where
             },
 
             // Crossterm events.
-            maybe_ev = reader.next() => {
+            maybe_ev = events.next() => {
                 match maybe_ev {
                     Some(Ok(ct)) => handle_ct_event(app, ct),
                     Some(Err(_)) | None => {
