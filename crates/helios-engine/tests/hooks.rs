@@ -22,9 +22,7 @@ use helios_core::traits::HookEngine;
 
 use helios_engine::context::{AgentContext, Mode};
 use helios_engine::dispatch::dispatch_parallel;
-use helios_engine::hooks::{
-    CommandHookConfig, CommandHookEngine, HookMatcher,
-};
+use helios_engine::hooks::{CommandHookConfig, CommandHookEngine, HookMatcher};
 use helios_engine::testing::{
     MockDispatcher, MockDispatcherConfig, NoopMemory, NoopModel, NoopPolicy, NoopSandbox,
     NoopVerifier, NullSinkLocal,
@@ -138,9 +136,14 @@ printf '%s\n' '{"hook_specific":{"hookEventName":"PreToolUse","updated_input":{"
         name: "Bash".to_owned(),
         input: serde_json::json!({"cmd": "ls"}),
     };
-    let results = dispatch_parallel(vec![call], &ctx).await.expect("dispatch ok");
+    let results = dispatch_parallel(vec![call], &ctx)
+        .await
+        .expect("dispatch ok");
     assert_eq!(results.len(), 1);
-    assert!(!results[0].is_error, "dispatch should succeed after rewrite");
+    assert!(
+        !results[0].is_error,
+        "dispatch should succeed after rewrite"
+    );
 
     {
         let log = call_log.lock().expect("lock");
@@ -164,7 +167,7 @@ printf '%s\n' '{"hook_specific":{"hookEventName":"PreToolUse","updated_input":{"
                 updated_input.as_ref().expect("updated_input"),
                 &serde_json::json!({"cmd": "ls -la"})
             );
-        }
+        },
         other => panic!("expected PreToolUse rewrite, got {other:?}"),
     }
 }
@@ -273,7 +276,11 @@ exit 1
         let engine = CommandHookEngine::new(vec![m]);
         let env = make_envelope(HookEvent::PreToolUse, Some("Bash"));
         let outcomes = engine.fire(HookEvent::PreToolUse, env).await.expect("fire");
-        assert_eq!(outcomes.len(), 1, "exit 2 PreToolUse emits blocking outcome");
+        assert_eq!(
+            outcomes.len(),
+            1,
+            "exit 2 PreToolUse emits blocking outcome"
+        );
         assert!(outcomes[0].is_terminal(), "exit 2 must be terminal");
         assert_eq!(outcomes[0].continue_, Some(false));
     }
@@ -307,7 +314,7 @@ fi
                 updated_input.as_ref().expect("ui"),
                 &serde_json::json!({"cmd": "echoed"})
             );
-        }
+        },
         other => panic!("wrong variant: {other:?}"),
     }
 }

@@ -125,8 +125,7 @@ async fn subagent_oom_chaos_10k() {
         // parent survived all 10k iters.
         let _alive_probe = std::process::id();
 
-        let accuracy_percent =
-            (ITERS - failures.len() as u32) as f64 / ITERS as f64 * 100.0;
+        let accuracy_percent = (ITERS - failures.len() as u32) as f64 / ITERS as f64 * 100.0;
 
         let report = ChaosRunReport {
             suite: "subagent_oom".into(),

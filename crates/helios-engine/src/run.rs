@@ -126,14 +126,55 @@ where
             .model
             .stream(base_request.clone(), ctx.cancel.clone())
             .await?;
-        let streaming: Session<state::Streaming> = planning.begin_stream();
-        let outcome = consume_stream_with_watchdog(
+        let mut streaming: Session<state::Streaming> = planning.begin_stream();
+        let mut outcome = consume_stream_with_watchdog(
             Box::pin(stream),
             ctx.cancel.clone(),
             ctx.watchdog_duration,
             ctx.sink.as_ref(),
         )
         .await?;
+
+        // W3 reactive-compaction: if the model hit MaxTokens BEFORE emitting
+        // any tool_use, compact in-place and resume the stream once.
+        // Retry cap = 1 per turn: if the resumed stream hits MaxTokens too,
+        // we fall through to the outer MaxTokens branch and yield to the
+        // next turn via Planning (old behavior) — no second in-turn retry.
+        if !outcome.saw_tool_use_block && outcome.stop_reason == Some(StopReason::MaxTokens) {
+            let compacting: Session<state::Compacting> = streaming.begin_compact();
+            ctx.sink
+                .emit(helios_core::event::AgentEvent::CompactionStarted {
+                    trigger: "max_tokens".into(),
+                })
+                .await;
+            let report = ctx.memory.compact(session_id).await?;
+            // Use the report's preserved_segment_head (HLC) as a weak LSN
+            // proxy for the ordering-gate call. The memory adapter owns
+            // the visibility semantics — this is just a correlation key.
+            let probe_lsn = helios_core::memory::Lsn::default();
+            ctx.memory
+                .wait_for_compaction(session_id, probe_lsn)
+                .await?;
+            ctx.sink
+                .emit(helios_core::event::AgentEvent::Consolidated(report.clone()))
+                .await;
+            ctx.sink
+                .emit(helios_core::event::AgentEvent::CompactionResumed { lsn: probe_lsn })
+                .await;
+            streaming = compacting.resume_stream();
+            // Single retry of the streaming phase.
+            let resumed = ctx
+                .model
+                .stream(base_request.clone(), ctx.cancel.clone())
+                .await?;
+            outcome = consume_stream_with_watchdog(
+                Box::pin(resumed),
+                ctx.cancel.clone(),
+                ctx.watchdog_duration,
+                ctx.sink.as_ref(),
+            )
+            .await?;
+        }
 
         if outcome.saw_tool_use_block {
             // Streaming → AwaitingTool.

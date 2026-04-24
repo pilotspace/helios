@@ -22,11 +22,13 @@ fn test_composer_order() {
     .expect("write user");
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).expect("mk proj");
-    std::fs::write(project.join("HELIOS.md"), "# Overview\nproject body\n")
-        .expect("write project");
+    std::fs::write(project.join("HELIOS.md"), "# Overview\nproject body\n").expect("write project");
     let md = HeliosMd::default();
     let s = md.compose(&project, &user_dir).expect("compose");
-    assert!(s.contains("project body"), "project layer must win on last-write");
+    assert!(
+        s.contains("project body"),
+        "project layer must win on last-write"
+    );
 }
 
 #[test]
