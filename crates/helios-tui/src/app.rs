@@ -228,7 +228,9 @@ impl App {
         // [a]pprove / [d]eny / [e]xplain / Enter(accept). Legacy y/n/Esc
         // remain accepted so existing integrations keep working.
         let decision = match ev.code {
-            KeyCode::Char('a' | 'A' | 'y' | 'Y') | KeyCode::Enter => Some(ApprovalResponse::Approve),
+            KeyCode::Char('a' | 'A' | 'y' | 'Y') | KeyCode::Enter => {
+                Some(ApprovalResponse::Approve)
+            },
             KeyCode::Char('d' | 'D' | 'n' | 'N') | KeyCode::Esc => Some(ApprovalResponse::Deny),
             KeyCode::Char('e' | 'E') => {
                 // Explain is a future hook — treat as "more info requested",

@@ -46,7 +46,9 @@ impl SparklineState {
     #[must_use]
     pub fn cells(&self, theme: Theme) -> Vec<(String, Style)> {
         let dot = theme.glyph("·").to_string();
-        let dim = Style::default().fg(theme.warm_gray).add_modifier(Modifier::DIM);
+        let dim = Style::default()
+            .fg(theme.warm_gray)
+            .add_modifier(Modifier::DIM);
         let live = Style::default().fg(theme.amber);
 
         let mut out = Vec::with_capacity(SPARKLINE_CELLS);
@@ -56,10 +58,12 @@ impl SparklineState {
         }
         // Avoid division by zero: default peak of 1.0 when nothing recorded.
         let peak = if self.peak > 0.0 { self.peak } else { 1.0 };
+        #[allow(clippy::cast_precision_loss)]
+        let block_len = BLOCKS.len() as f64;
         for s in &self.samples {
             let ratio = (s / peak).clamp(0.0, 1.0);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let mut idx = (ratio * (BLOCKS.len() as f64)) as usize;
+            let mut idx = (ratio * block_len) as usize;
             if idx >= BLOCKS.len() {
                 idx = BLOCKS.len() - 1;
             }

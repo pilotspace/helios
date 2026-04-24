@@ -70,13 +70,13 @@ impl ScrubberState {
             return;
         }
         match self.cursor {
-            None => {}
+            None => {},
             Some(i) if i + 1 >= len => {
                 self.cursor = None;
-            }
+            },
             Some(i) => {
                 self.cursor = Some(i + 1);
-            }
+            },
         }
     }
 
@@ -118,8 +118,12 @@ impl ScrubberPane {
         let mut spans: Vec<Span<'_>> = Vec::new();
         let dot = theme.glyph("·").to_string();
         let diamond = if theme.unicode { "◆" } else { "*" };
-        let live_style = Style::default().fg(theme.amber).add_modifier(Modifier::BOLD);
-        let dim_style = Style::default().fg(theme.warm_gray).add_modifier(Modifier::DIM);
+        let live_style = Style::default()
+            .fg(theme.amber)
+            .add_modifier(Modifier::BOLD);
+        let dim_style = Style::default()
+            .fg(theme.warm_gray)
+            .add_modifier(Modifier::DIM);
         if total == 0 {
             for _ in 0..track_w {
                 spans.push(Span::styled(dot.clone(), dim_style));

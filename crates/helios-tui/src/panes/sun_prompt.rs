@@ -109,7 +109,10 @@ impl SunPromptPane {
             Modifier::empty()
         };
         let glyph = prompt.glyph(theme, motion);
-        let span = Span::styled(glyph.to_string(), Style::default().fg(color).add_modifier(modifier));
+        let span = Span::styled(
+            glyph.to_string(),
+            Style::default().fg(color).add_modifier(modifier),
+        );
         frame.render_widget(Paragraph::new(span), area);
     }
 }

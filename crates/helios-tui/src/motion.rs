@@ -26,8 +26,10 @@ impl MotionMode {
         if matches!(self, Self::Reduced) {
             return frames[0];
         }
-        let len = frames.len() as u64;
-        frames[(tick % len) as usize]
+        let len = frames.len();
+        #[allow(clippy::cast_possible_truncation)]
+        let idx = (tick % (len as u64)) as usize;
+        frames[idx]
     }
 }
 
@@ -49,8 +51,7 @@ pub const SUN_PROMPT_STREAMING: &str = "⊕";
 pub const STATUS_DOT_BREATHING: &[&str] = &["·", "•", "●", "•"];
 
 /// Thinking spinner — braille frames identical to the existing Phase Wheel.
-pub const THINKING_SPINNER_BRAILLE: &[&str] =
-    &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+pub const THINKING_SPINNER_BRAILLE: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /// Minimum tick interval (ms) for sun-prompt rotation per brief (200 ms).
 pub const SUN_PROMPT_TICK_MS: u64 = 200;

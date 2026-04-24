@@ -268,12 +268,12 @@ mod tests {
         // The non-last child ("mid") carries the branch `├─`; the last
         // child ("last") carries `└─`.
         let mid_row = rows.iter().find(|r| r.contains("mid")).expect("mid row");
-        let last_row = rows
-            .iter()
-            .find(|r| r.contains("last"))
-            .expect("last row");
+        let last_row = rows.iter().find(|r| r.contains("last")).expect("last row");
         assert!(mid_row.contains("├─"), "mid row must carry ├─: {mid_row:?}");
-        assert!(last_row.contains("└─"), "last row must carry └─: {last_row:?}");
+        assert!(
+            last_row.contains("└─"),
+            "last row must carry └─: {last_row:?}"
+        );
     }
 
     /// Plan-acceptance grep + UI-SPEC §11 #5 (ROADMAP success criterion #1):

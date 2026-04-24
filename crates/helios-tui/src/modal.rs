@@ -79,12 +79,7 @@ pub fn render_approval(frame: &mut Frame, area: Rect, req: &ApprovalRequest) {
 }
 
 /// Render the approval modal with an explicit theme.
-pub fn render_approval_themed(
-    frame: &mut Frame,
-    area: Rect,
-    req: &ApprovalRequest,
-    theme: Theme,
-) {
+pub fn render_approval_themed(frame: &mut Frame, area: Rect, req: &ApprovalRequest, theme: Theme) {
     let w = 60.min(area.width.saturating_sub(4));
     let modal = centered(area, w, 7);
     frame.render_widget(Clear, modal);
@@ -98,7 +93,10 @@ pub fn render_approval_themed(
             format!("{warn_glyph} "),
             Style::default().fg(amber).add_modifier(Modifier::BOLD),
         ),
-        Span::styled("APPROVAL", Style::default().fg(amber).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            "APPROVAL",
+            Style::default().fg(amber).add_modifier(Modifier::BOLD),
+        ),
     ]);
     let block = Block::default()
         .borders(Borders::ALL)

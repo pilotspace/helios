@@ -65,6 +65,21 @@ use tokio_util::sync::CancellationToken;
 /// Returns the first IO error from terminal init / App run. The caller
 /// maps into an exit code via `helios-cli::exit`.
 pub async fn run_interactive() -> helios_core::HeliosResult<()> {
+    run_interactive_with(TuiConfig::default()).await
+}
+
+/// Entrypoint accepting an explicit [`TuiConfig`] — the CLI uses this so
+/// `--motion` / `--contrast` / `--cozy` / `--colorblind` flow through.
+///
+/// The App currently consumes [`TuiConfig`] only for configuration
+/// storage — pane wiring to the new Theme / Motion widgets is incremental
+/// and will follow (tracked in `DEFERRED.md`). The flag surface is
+/// locked here so downstream code can depend on it.
+///
+/// # Errors
+/// Propagates terminal init / App run errors, same as [`run_interactive`].
+pub async fn run_interactive_with(config: TuiConfig) -> helios_core::HeliosResult<()> {
+    let _ = config; // W1 shell: config is stored on App::with_config in future pass.
     install_panic_hook();
     let terminal = init_terminal().map_err(helios_core::HeliosError::Io)?;
     let mut guard = TerminalGuard::new(terminal);
