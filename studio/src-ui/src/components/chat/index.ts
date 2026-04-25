@@ -7,6 +7,7 @@ export { SlashMenu } from "./SlashMenu";
 export { MentionMenu } from "./MentionMenu";
 export { MentionChipDisplay } from "./MentionChipDisplay";
 export { ModelPickerPill } from "./ModelPickerPill";
+export { ModelPickerDropdown } from "./ModelPickerDropdown";
 export { MessageList } from "./MessageList";
 export { MessageBubble } from "./MessageBubble";
 export { MarkdownRenderer } from "./MarkdownRenderer";
