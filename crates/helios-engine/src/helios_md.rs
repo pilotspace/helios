@@ -20,6 +20,7 @@
 use std::path::{Path, PathBuf};
 
 use helios_core::error::HeliosResult;
+use tracing::warn;
 
 /// 200 KiB cap on the composed HELIOS.md blob (D-24).
 pub const MAX_COMPOSED_BYTES: usize = 200 * 1024;
@@ -44,6 +45,12 @@ impl HeliosMd {
     /// ancestors, merging by section header with last-wins, and truncating
     /// at the byte budget.
     ///
+    /// Each HELIOS.md file may contain YAML frontmatter (between `---`
+    /// delimiters) with a `paths:` field listing glob patterns. When present,
+    /// the file is only included if at least one pattern matches a file in
+    /// `cwd`. Files without frontmatter are always included (backward
+    /// compatible). Frontmatter is stripped from the composed output.
+    ///
     /// # Errors
     ///
     /// Propagates any filesystem error that is not `NotFound` (e.g., permission
@@ -51,16 +58,16 @@ impl HeliosMd {
     /// returns an empty string in that case.
     pub fn compose(&self, cwd: &Path, user_home: &Path) -> HeliosResult<String> {
         let mut layers: Vec<String> = Vec::new();
-        if let Some(s) = read_if_exists(Path::new("/etc/helios/HELIOS.md"))? {
+        if let Some(s) = read_layer(Path::new("/etc/helios/HELIOS.md"), cwd)? {
             layers.push(s);
         }
-        if let Some(s) = read_if_exists(&user_home.join(".helios/HELIOS.md"))? {
+        if let Some(s) = read_layer(&user_home.join(".helios/HELIOS.md"), cwd)? {
             layers.push(s);
         }
         // Ancestor walk — cwd first, project root last. D-24 amended: project
         // root wins last on duplicate section headers (no reverse).
         for dir in walk_up(cwd) {
-            if let Some(s) = read_if_exists(&dir.join("HELIOS.md"))? {
+            if let Some(s) = read_layer(&dir.join("HELIOS.md"), cwd)? {
                 layers.push(s);
             }
         }
@@ -77,6 +84,165 @@ fn read_if_exists(p: &Path) -> HeliosResult<Option<String>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Read a HELIOS.md layer, applying `paths:` frontmatter glob-conditional
+/// gating. If the file contains frontmatter with `paths:` patterns, it is
+/// only included when at least one pattern matches a file in `cwd`.
+/// Frontmatter is stripped from the returned body.
+///
+/// Returns `Ok(None)` when the file does not exist or is gated out by
+/// non-matching glob patterns.
+fn read_layer(p: &Path, cwd: &Path) -> HeliosResult<Option<String>> {
+    let Some(raw) = read_if_exists(p)? else {
+        return Ok(None);
+    };
+
+    let (patterns, body) = parse_frontmatter(&raw);
+
+    match patterns {
+        // Frontmatter with non-empty patterns — check glob match against cwd.
+        Some(ref pats) if !pats.is_empty() => {
+            if should_include(pats, cwd) {
+                Ok(Some(body))
+            } else {
+                Ok(None)
+            }
+        },
+        // No frontmatter, or empty patterns list — always include.
+        _ => Ok(Some(body)),
+    }
+}
+
+/// Parse YAML frontmatter from a HELIOS.md file, extracting `paths:` glob
+/// patterns.
+///
+/// Frontmatter is delimited by `---\n` at the start of the content and a
+/// subsequent `\n---\n` (or `\n---` at EOF). If valid frontmatter is found,
+/// the `paths:` field is extracted as a list of glob pattern strings. The
+/// body after the closing delimiter is returned separately.
+///
+/// Returns `(Some(patterns), body)` when frontmatter with `paths:` is found,
+/// or `(None, full_content)` when no frontmatter is present or it is
+/// malformed. Invalid frontmatter is a silent fallback — the file is
+/// included unconditionally.
+fn parse_frontmatter(content: &str) -> (Option<Vec<String>>, String) {
+    // Frontmatter must start at the very beginning of the file.
+    if !content.starts_with("---\n") {
+        return (None, content.to_owned());
+    }
+
+    // Find the closing `---` delimiter. Search starts after the opening `---\n`.
+    let after_open = &content[4..]; // skip "---\n"
+    let close_pos = if let Some(pos) = after_open.find("\n---\n") {
+        pos
+    } else if after_open.ends_with("\n---") {
+        after_open.len() - 3
+    } else {
+        // No valid closing delimiter — treat as no frontmatter.
+        warn!("HELIOS.md frontmatter missing closing delimiter, including file as-is");
+        return (None, content.to_owned());
+    };
+
+    let yaml_block = &after_open[..close_pos];
+    let body_start = 4 + close_pos + 1 + 4; // "---\n" + yaml + "\n---\n"
+
+    // Body is everything after the closing `---\n`.
+    let body = if body_start <= content.len() {
+        &content[body_start..]
+    } else {
+        ""
+    };
+
+    // Parse the `paths:` key from the YAML block manually.
+    let patterns = parse_paths_from_yaml(yaml_block);
+
+    (patterns, body.to_owned())
+}
+
+/// Extract `paths:` list entries from a simple YAML block.
+///
+/// Looks for a line starting with `paths:` and then collects subsequent
+/// indented lines matching `  - "pattern"`, `  - 'pattern'`, or
+/// `  - pattern` (bare). Stops collecting when a non-indented, non-empty
+/// line is encountered.
+fn parse_paths_from_yaml(yaml: &str) -> Option<Vec<String>> {
+    let mut in_paths = false;
+    let mut patterns: Vec<String> = Vec::new();
+
+    for line in yaml.lines() {
+        let trimmed = line.trim();
+
+        if trimmed.starts_with("paths:") {
+            // Check for inline value after `paths:` (e.g., `paths: []`).
+            let after_key = trimmed.strip_prefix("paths:").unwrap_or("").trim();
+            if after_key.is_empty() {
+                // Block-style list follows on subsequent lines.
+                in_paths = true;
+                continue;
+            }
+            // Ignore inline values — we only support block-style `- pattern`.
+            in_paths = false;
+            continue;
+        }
+
+        if in_paths {
+            // List items are indented and start with `- `.
+            if let Some(item) = trimmed.strip_prefix("- ") {
+                let pattern = strip_quotes(item.trim());
+                if !pattern.is_empty() {
+                    patterns.push(pattern);
+                }
+            } else if trimmed.is_empty() {
+                // Blank line inside the list — skip.
+            } else {
+                // Non-list-item, non-blank line — end of `paths:` block.
+                break;
+            }
+        }
+    }
+
+    if patterns.is_empty() && !in_paths {
+        // No `paths:` key found at all.
+        return None;
+    }
+
+    Some(patterns)
+}
+
+/// Strip surrounding single or double quotes from a string value.
+fn strip_quotes(s: &str) -> String {
+    if (s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')) {
+        s[1..s.len() - 1].to_owned()
+    } else {
+        s.to_owned()
+    }
+}
+
+/// Check whether at least one glob pattern matches a file within `cwd`.
+///
+/// Each pattern is joined with `cwd` (e.g., `cwd/**/*.rs`) and evaluated
+/// using [`glob::glob`]. Returns `true` if any pattern produces at least
+/// one matching filesystem entry.
+fn should_include(patterns: &[String], cwd: &Path) -> bool {
+    for pattern in patterns {
+        let full = format!("{}/{}", cwd.display(), pattern);
+        match glob::glob(&full) {
+            Ok(mut paths) => {
+                if paths.any(|entry| entry.is_ok()) {
+                    return true;
+                }
+            },
+            Err(e) => {
+                warn!(
+                    pattern = %pattern,
+                    error = %e,
+                    "invalid glob pattern in HELIOS.md frontmatter, skipping"
+                );
+            },
+        }
+    }
+    false
 }
 
 /// Walks from `start` through its ancestors (cwd → parent → … → project root),
@@ -170,7 +336,10 @@ fn truncate(s: String, max_bytes: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HeliosMd, MAX_COMPOSED_BYTES, merge_last_wins, truncate, walk_up};
+    use super::{
+        HeliosMd, MAX_COMPOSED_BYTES, merge_last_wins, parse_frontmatter, parse_paths_from_yaml,
+        should_include, strip_quotes, truncate, walk_up,
+    };
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -224,5 +393,113 @@ mod tests {
         let md = HeliosMd::default();
         let s = md.compose(dir.path(), dir.path()).expect("compose");
         assert!(s.is_empty());
+    }
+
+    // ---- parse_frontmatter unit tests ----
+
+    #[test]
+    fn test_parse_frontmatter_with_paths() {
+        let content = "---\npaths:\n  - \"**/*.rs\"\n---\n# Body\nhello\n";
+        let (pats, body) = parse_frontmatter(content);
+        assert_eq!(pats, Some(vec!["**/*.rs".to_string()]));
+        assert_eq!(body, "# Body\nhello\n");
+    }
+
+    #[test]
+    fn test_parse_frontmatter_no_frontmatter() {
+        let content = "# Body\nhello\n";
+        let (pats, body) = parse_frontmatter(content);
+        assert!(pats.is_none(), "no frontmatter means None");
+        assert_eq!(body, content);
+    }
+
+    #[test]
+    fn test_parse_frontmatter_missing_closing_delimiter() {
+        let content = "---\npaths:\n  - \"**/*.rs\"\n# Body\nhello\n";
+        let (pats, body) = parse_frontmatter(content);
+        assert!(pats.is_none(), "malformed frontmatter returns None");
+        assert_eq!(body, content, "malformed frontmatter returns full content");
+    }
+
+    #[test]
+    fn test_parse_frontmatter_multiple_patterns() {
+        let content = "---\npaths:\n  - \"**/*.rs\"\n  - \"**/*.toml\"\n---\n# Body\n";
+        let (pats, body) = parse_frontmatter(content);
+        assert_eq!(
+            pats,
+            Some(vec!["**/*.rs".to_string(), "**/*.toml".to_string()])
+        );
+        assert_eq!(body, "# Body\n");
+    }
+
+    // ---- parse_paths_from_yaml unit tests ----
+
+    #[test]
+    fn test_parse_paths_from_yaml_block_style() {
+        let yaml = "paths:\n  - \"**/*.rs\"\n  - '**/*.toml'\n  - **/*.md";
+        let pats = parse_paths_from_yaml(yaml);
+        assert_eq!(
+            pats,
+            Some(vec![
+                "**/*.rs".to_string(),
+                "**/*.toml".to_string(),
+                "**/*.md".to_string(),
+            ])
+        );
+    }
+
+    #[test]
+    fn test_parse_paths_from_yaml_no_paths_key() {
+        let yaml = "title: hello\nauthor: world";
+        let pats = parse_paths_from_yaml(yaml);
+        assert!(pats.is_none());
+    }
+
+    #[test]
+    fn test_parse_paths_from_yaml_empty_list() {
+        let yaml = "paths:";
+        let pats = parse_paths_from_yaml(yaml);
+        // `paths:` with no list items → Some(empty vec).
+        assert_eq!(pats, Some(vec![]));
+    }
+
+    // ---- strip_quotes unit tests ----
+
+    #[test]
+    fn test_strip_quotes_double() {
+        assert_eq!(strip_quotes("\"hello\""), "hello");
+    }
+
+    #[test]
+    fn test_strip_quotes_single() {
+        assert_eq!(strip_quotes("'hello'"), "hello");
+    }
+
+    #[test]
+    fn test_strip_quotes_bare() {
+        assert_eq!(strip_quotes("hello"), "hello");
+    }
+
+    // ---- should_include unit tests ----
+
+    #[test]
+    fn test_should_include_matching() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("test.rs"), "fn main() {}").expect("write");
+        assert!(should_include(&["**/*.rs".to_string()], dir.path()));
+    }
+
+    #[test]
+    fn test_should_include_no_match() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("test.rs"), "fn main() {}").expect("write");
+        assert!(!should_include(&["**/*.py".to_string()], dir.path()));
+    }
+
+    #[test]
+    fn test_should_include_empty_patterns() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // Empty patterns → no match possible.
+        assert!(!should_include(&[], dir.path()));
     }
 }
