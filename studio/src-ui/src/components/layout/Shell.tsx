@@ -3,9 +3,10 @@ import { TitleBar } from "./TitleBar";
 import { Sidebar } from "./Sidebar";
 import { ChatPane } from "./ChatPane";
 import { Gutter } from "./Gutter";
-import { ArtifactPane } from "./ArtifactPane";
+import { ArtifactPane } from "../artifact/ArtifactPane";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
+import { useArtifactStore } from "../../stores/artifact-store";
 import { SettingsOverlay } from "../settings/SettingsOverlay";
 
 /**
@@ -16,22 +17,24 @@ import { SettingsOverlay } from "../settings/SettingsOverlay";
  * |  Title Bar (40px, data-tauri-drag-region)          |
  * +----------+-----------------+--+-------------------+
  * | Sidebar  |   Chat Pane     |G | Artifact Pane     |
- * | 280px    |   flex-1        |u | 40% (hidden       |
- * | (56px    |   max 760px     |t |  by default)      |
- * |  rail)   |   centered      |  |                   |
+ * | 280px    |   flex-1        |u | store-driven width|
+ * | (56px    |   max 760px     |t |  (hidden          |
+ * |  rail)   |   centered      |  |   by default)     |
  * +----------+-----------------+--+-------------------+
  * ```
  *
- * Phase 4 Plan 07: sidebar collapsed state lifted here so Cmd+\ and Cmd+F
- * shortcuts (registered via useKeyboardShortcuts) can control sidebar from
- * the Shell level. searchRef threaded to Sidebar -> SessionList -> SessionSearch.
+ * Phase 7: artifact pane state driven by useArtifactStore (not local useState).
+ * Debug toggle removed. Gutter drag resizes via setPaneWidth.
  */
 export function Shell() {
-  // Artifact pane starts hidden -- will be toggled by agent events in Phase 7
-  const [artifactVisible, setArtifactVisible] = useState(false);
-
   // Settings overlay -- temporary for Phase 5, replaced by Phase 12 (SET-03)
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // ---------------------------------------------------------------------------
+  // Artifact pane state from store (replaces Phase 2 local useState)
+  // ---------------------------------------------------------------------------
+  const paneVisible = useArtifactStore((s) => s.paneVisible);
+  const paneWidth = useArtifactStore((s) => s.paneWidth);
 
   // ---------------------------------------------------------------------------
   // Sidebar state -- lifted from Sidebar for keyboard shortcut control
@@ -51,11 +54,73 @@ export function Shell() {
   }, [sidebarCollapsed]);
 
   // ---------------------------------------------------------------------------
-  // Global keyboard shortcuts (Cmd+Shift+O, Cmd+F, Cmd+\)
+  // Gutter drag handler -- updates artifact pane width via store
+  // ---------------------------------------------------------------------------
+  const handleGutterDrag = useCallback(
+    (deltaX: number) => {
+      // Negative delta = dragging left = widening artifact pane (pane is on right)
+      const newWidth = paneWidth - deltaX;
+      useArtifactStore.getState().setPaneWidth(newWidth);
+    },
+    [paneWidth],
+  );
+
+  const handleGutterDragEnd = useCallback(() => {
+    // Persist width to localStorage for per-project persistence
+    // Key: helios.artifactPaneWidth (project-scoped in Phase 8)
+    try {
+      const currentWidth = useArtifactStore.getState().paneWidth;
+      localStorage.setItem("helios.artifactPaneWidth", String(currentWidth));
+    } catch {
+      // localStorage may not be available in all environments; fail silently
+    }
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Phase 7 artifact pane shortcuts
+  // ---------------------------------------------------------------------------
+  const handleToggleArtifactPane = useCallback(() => {
+    const store = useArtifactStore.getState();
+    store.setPaneVisible(!store.paneVisible);
+  }, []);
+
+  const handleCloseArtifactTab = useCallback(() => {
+    const store = useArtifactStore.getState();
+    if (store.paneVisible && store.activeTabId) {
+      store.closeTab(store.activeTabId);
+    }
+  }, []);
+
+  const handleJumpToTab = useCallback((index: number) => {
+    const store = useArtifactStore.getState();
+    const visible = store.visibleTabs();
+    const tab = visible[index];
+    if (tab) {
+      store.switchTab(tab.artifactId);
+    }
+  }, []);
+
+  const handleTogglePreviewCode = useCallback(() => {
+    const store = useArtifactStore.getState();
+    const active = store.activeTab();
+    if (active) {
+      store.setPreviewMode(
+        active.artifactId,
+        active.previewMode === "preview" ? "code" : "preview",
+      );
+    }
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Global keyboard shortcuts (Phase 4 + Phase 7)
   // ---------------------------------------------------------------------------
   useKeyboardShortcuts({
     onToggleSidebar: handleToggleSidebar,
     onFocusSearch: handleFocusSearch,
+    onToggleArtifactPane: handleToggleArtifactPane,
+    onCloseArtifactTab: handleCloseArtifactTab,
+    onJumpToTab: handleJumpToTab,
+    onTogglePreviewCode: handleTogglePreviewCode,
   });
 
   return (
@@ -71,25 +136,16 @@ export function Shell() {
             onOpenSettings={() => setSettingsOpen(true)}
           />
           <ChatPane />
-          {artifactVisible && (
+          {paneVisible && (
             <>
-              <Gutter />
-              <ArtifactPane visible={artifactVisible} />
+              <Gutter onDrag={handleGutterDrag} onDragEnd={handleGutterDragEnd} />
+              <ArtifactPane />
             </>
           )}
         </div>
 
         {/* Settings overlay -- Phase 5 temporary, replaced by Phase 12 */}
         <SettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} />
-
-        {/* Debug toggle for artifact pane visibility (remove in Phase 7) */}
-        <button
-          onClick={() => setArtifactVisible(!artifactVisible)}
-          className="fixed bottom-4 right-4 px-3 py-1 text-ui-micro bg-[var(--color-bg-raised)] border border-[var(--color-border-subtle)] rounded-[var(--radius-md)] text-[var(--color-fg-secondary)] hover:text-[var(--color-fg-primary)] z-50"
-          style={{ transitionDuration: "var(--duration-fast)" }}
-        >
-          {artifactVisible ? "Hide" : "Show"} Artifact Pane
-        </button>
       </div>
     </TooltipProvider>
   );
