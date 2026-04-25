@@ -88,6 +88,12 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
   },
 
   removeAttachment(id) {
+    // T-03-20: revoke Object URL to prevent memory leak when removing image attachments
+    const { attachments } = get();
+    const target = attachments.find((a) => a.id === id);
+    if (target?.thumbnailUrl) {
+      URL.revokeObjectURL(target.thumbnailUrl);
+    }
     set((state) => ({
       attachments: state.attachments.filter((a) => a.id !== id),
     }));
@@ -112,6 +118,13 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
   },
 
   reset() {
+    // T-03-20: revoke all thumbnail Object URLs before clearing attachments
+    const { attachments } = get();
+    for (const a of attachments) {
+      if (a.thumbnailUrl) {
+        URL.revokeObjectURL(a.thumbnailUrl);
+      }
+    }
     set({
       text: "",
       attachments: [],

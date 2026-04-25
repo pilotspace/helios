@@ -25,16 +25,16 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ArrowUp, Square, Plus, AtSign } from "lucide-react";
-import { open } from "@tauri-apps/plugin-dialog";
 import { useComposerStore } from "@/stores/composer-store";
 import { useStreamStore } from "@/stores/stream-store";
 import { useMessageStore } from "@/stores/message-store";
-import { IMAGE_MIME_TYPES, FILE_EXTENSIONS } from "@/types/chat";
+import { MAX_IMAGE_ATTACHMENTS } from "@/types/chat";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { ModelPickerPill } from "./ModelPickerPill";
 import { SlashMenu } from "./SlashMenu";
 import { MentionMenu } from "./MentionMenu";
 import { MentionChipDisplay } from "./MentionChipDisplay";
+import { useFileAttach } from "../../hooks/use-file-attach";
 import { useEventStream } from "../../hooks/use-event-stream";
 
 /** Placeholder strings that rotate on an 8-second interval. */
@@ -54,7 +54,6 @@ export function Composer() {
   const mentionChips = useComposerStore((s) => s.mentionChips);
   const removeChip = useComposerStore((s) => s.removeChip);
   const canSend = useComposerStore((s) => s.canSend);
-  const addAttachment = useComposerStore((s) => s.addAttachment);
   const setMentionMenuOpen = useComposerStore((s) => s.setMentionMenuOpen);
   const setSlashMenuOpen = useComposerStore((s) => s.setSlashMenuOpen);
   const addChip = useComposerStore((s) => s.addChip);
@@ -218,62 +217,10 @@ export function Composer() {
   );
 
   // ---------------------------------------------------------------------------
-  // File picker — T-03-04: validate mimeType against allowlist
+  // File attachment — useFileAttach hook (03-07)
+  // Handles paste, drag-drop, and file picker with validation + PDF extraction.
   // ---------------------------------------------------------------------------
-  const handleAttach = useCallback(async () => {
-    try {
-      const selected = await open({
-        multiple: true,
-        filters: [
-          {
-            name: "Images & Documents",
-            extensions: [
-              "jpg",
-              "jpeg",
-              "png",
-              "gif",
-              "webp",
-              ...FILE_EXTENSIONS,
-            ],
-          },
-        ],
-      });
-
-      if (!selected) return;
-
-      const files = Array.isArray(selected) ? selected : [selected];
-
-      for (const filePath of files) {
-        // Derive the type from file extension
-        const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
-        const isImage = ["jpg", "jpeg", "png", "gif", "webp"].includes(ext);
-        const mimeType = isImage
-          ? (`image/${ext === "jpg" ? "jpeg" : ext}` as string)
-          : "application/octet-stream";
-
-        // T-03-04: validate mimeType for images against allowlist
-        if (isImage && !IMAGE_MIME_TYPES.includes(mimeType as (typeof IMAGE_MIME_TYPES)[number])) {
-          continue; // Skip disallowed types silently
-        }
-
-        // T-03-04: validate extension for files
-        if (!isImage && !FILE_EXTENSIONS.includes(ext as (typeof FILE_EXTENSIONS)[number])) {
-          continue;
-        }
-
-        const fileName = filePath.split("/").pop() ?? filePath;
-        addAttachment({
-          id: crypto.randomUUID(),
-          type: isImage ? "image" : "file",
-          name: fileName,
-          size: 0, // Real size requires fs.stat — wired in Wave 2
-          mimeType,
-        });
-      }
-    } catch {
-      // User cancelled dialog or permission denied — no-op
-    }
-  }, [addAttachment]);
+  const { handlePaste, handleDragOver, handleDrop, openFilePicker } = useFileAttach();
 
   // ---------------------------------------------------------------------------
   // Derived state
@@ -328,10 +275,12 @@ export function Composer() {
         anchorRef={composerWrapperRef}
       />
 
-      {/* Composer chrome */}
+      {/* Composer chrome — drag-drop target (03-07) */}
       <div
         ref={composerWrapperRef}
         className="relative flex flex-col"
+        onDrop={(e) => handleDrop(e.nativeEvent)}
+        onDragOver={(e) => handleDragOver(e.nativeEvent)}
         style={{
           background: "var(--color-bg-deep)",
           border: `1px solid ${hasFocusBorder ? "var(--color-border-strong)" : "var(--color-border-subtle)"}`,
@@ -364,12 +313,13 @@ export function Composer() {
           />
         )}
 
-        {/* Textarea row */}
+        {/* Textarea row — paste handler wired for image/file paste (03-07) */}
         <textarea
           ref={textareaRef}
           value={text}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
+          onPaste={(e) => handlePaste(e.nativeEvent)}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
           placeholder={placeholder}
@@ -395,12 +345,16 @@ export function Composer() {
         >
           {/* Left controls */}
           <div className="flex items-center gap-[var(--spacing-xs)]">
-            {/* Attach (+) button */}
+            {/* Attach (+) button — wired to useFileAttach (03-07) */}
             <button
               type="button"
-              aria-label="Attach file or image"
-              onClick={handleAttach}
-              disabled={attachments.filter((a) => a.type === "image").length >= 10}
+              aria-label={
+                attachments.filter((a) => a.type === "image").length >= MAX_IMAGE_ATTACHMENTS
+                  ? "10 images attached — the limit per message"
+                  : "Attach file or image"
+              }
+              onClick={openFilePicker}
+              disabled={attachments.filter((a) => a.type === "image").length >= MAX_IMAGE_ATTACHMENTS}
               className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center text-[var(--color-fg-secondary)] hover:text-[var(--color-fg-primary)] hover:bg-[var(--color-bg-raised)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               style={{ transitionDuration: "var(--duration-instant)" }}
             >
