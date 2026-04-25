@@ -1,15 +1,23 @@
 /**
- * SessionList -- virtualized session list with time-bucketed groups.
+ * SessionList -- virtualized session list with time-bucketed groups and project folders.
  *
  * Uses @tanstack/react-virtual `useVirtualizer` for efficient rendering
  * of large session lists. Builds a flat item list from grouped sessions
- * where each item is either a section header or a session row.
+ * where each item is a section header, session row, folder header, or folder session.
  *
  * Visual spec (UI-SPEC Sidebar):
  * - Section headers: 24px height
  * - Session rows: 32px height
+ * - Folder headers: 32px height
+ * - Folder sessions: 32px height
  * - Search: 150ms debounced filtering via useRef + setTimeout
  * - Overscan: 5 items for smooth scrolling
+ *
+ * Folder integration (Plan 06):
+ * - Sessions with projectId !== null are grouped under folder headers
+ * - Sessions with projectId === null are time-grouped as before
+ * - Folders appear after "Pinned", before time groups
+ * - Folder expand/collapse tracked via expandedFolders Set<string>
  *
  * Security mitigations:
  * - T-04-14 (DoS): @tanstack/react-virtual limits DOM nodes via overscan
@@ -21,13 +29,16 @@ import { useSessionStore } from "../../stores/session-store";
 import { SessionRow } from "./SessionRow";
 import { SectionHeader } from "./SectionHeader";
 import { SessionSearch } from "./SessionSearch";
+import { ProjectFolder } from "./ProjectFolder";
 import { TIME_GROUP_LABELS } from "../../types/session";
 import type { SessionMetadata, TimeGroup } from "../../types/session";
 
-/** A flat item in the virtualized list -- either a group header or a session row. */
-type ListItem =
-  | { type: "header"; group: TimeGroup; label: string }
-  | { type: "session"; session: SessionMetadata };
+/** A flat item in the virtualized list. */
+type FlatItem =
+  | { type: "section-header"; group: TimeGroup; label: string }
+  | { type: "session"; session: SessionMetadata }
+  | { type: "folder-header"; projectId: string; name: string; expanded: boolean }
+  | { type: "folder-session"; session: SessionMetadata };
 
 interface SessionListProps {
   /** Called when user clicks a session row to select/resume. */
@@ -68,30 +79,103 @@ export function SessionList({ onSelect }: SessionListProps) {
   });
 
   // ---------------------------------------------------------------------------
+  // Folder expansion state
+  // ---------------------------------------------------------------------------
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
+    new Set(),
+  );
+
+  const toggleFolder = useCallback((projectId: string) => {
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) {
+        next.delete(projectId);
+      } else {
+        next.add(projectId);
+      }
+      return next;
+    });
+  }, []);
+
+  // ---------------------------------------------------------------------------
   // Build flat item list from grouped or searched sessions
   // ---------------------------------------------------------------------------
-  const items: ListItem[] = useMemo(() => {
+  const items: FlatItem[] = useMemo(() => {
     if (debouncedQuery.trim() !== "") {
-      // Search mode: flat list of matching sessions (no group headers)
+      // Search mode: flat list of matching sessions (no group headers or folders)
       const results = searchSessions(debouncedQuery);
       return results.map((session) => ({ type: "session" as const, session }));
     }
 
-    // Grouped mode: interleave headers and session rows
+    // Separate project sessions from ungrouped sessions
+    const projectSessions = new Map<string, SessionMetadata[]>();
+    const ungroupedSessions: SessionMetadata[] = [];
+
+    for (const session of sessions) {
+      if (session.projectId !== null) {
+        const existing = projectSessions.get(session.projectId);
+        if (existing) {
+          existing.push(session);
+        } else {
+          projectSessions.set(session.projectId, [session]);
+        }
+      } else {
+        ungroupedSessions.push(session);
+      }
+    }
+
+    const flat: FlatItem[] = [];
+
+    // 1. Folder headers + folder sessions (projects appear before time groups)
+    if (projectSessions.size > 0) {
+      for (const [projectId, projectSessionList] of projectSessions) {
+        const isExpanded = expandedFolders.has(projectId);
+        flat.push({
+          type: "folder-header",
+          projectId,
+          name: projectId, // projectId used as display name (no project store yet)
+          expanded: isExpanded,
+        });
+        if (isExpanded) {
+          // Sort folder sessions by updatedAt descending
+          const sorted = [...projectSessionList].sort(
+            (a, b) => b.updatedAt - a.updatedAt,
+          );
+          for (const session of sorted) {
+            flat.push({ type: "folder-session", session });
+          }
+        }
+      }
+    }
+
+    // 2. Time-grouped sessions (only ungrouped/non-project sessions)
+    // Re-use the store's grouping but filter to ungrouped sessions only
     const groups = getGroupedSessions();
-    const flat: ListItem[] = [];
     for (const group of groups) {
+      // Filter to only sessions without a project
+      const filteredSessions = group.sessions.filter(
+        (s) => s.projectId === null,
+      );
+      if (filteredSessions.length === 0) continue;
+
       flat.push({
-        type: "header",
+        type: "section-header",
         group: group.group,
         label: TIME_GROUP_LABELS[group.group],
       });
-      for (const session of group.sessions) {
+      for (const session of filteredSessions) {
         flat.push({ type: "session", session });
       }
     }
+
     return flat;
-  }, [sessions, debouncedQuery, getGroupedSessions, searchSessions]);
+  }, [
+    sessions,
+    debouncedQuery,
+    getGroupedSessions,
+    searchSessions,
+    expandedFolders,
+  ]);
 
   // ---------------------------------------------------------------------------
   // Virtualizer
@@ -103,8 +187,8 @@ export function SessionList({ onSelect }: SessionListProps) {
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: (index) => {
       const item = items[index];
-      // Headers are 24px, session rows are 32px. Margin handled via style.
-      if (item?.type === "header") return 24;
+      // Section headers are 24px, all other types are 32px
+      if (item?.type === "section-header") return 24;
       return 32;
     },
     overscan: 5,
@@ -186,8 +270,18 @@ export function SessionList({ onSelect }: SessionListProps) {
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
                 >
-                  {item.type === "header" ? (
+                  {item.type === "section-header" ? (
                     <SectionHeader label={item.label} />
+                  ) : item.type === "folder-header" ? (
+                    <ProjectFolder
+                      projectId={item.projectId}
+                      name={item.name}
+                      isActive={false}
+                      expanded={item.expanded}
+                      onSelect={toggleFolder}
+                    >
+                      {null}
+                    </ProjectFolder>
                   ) : (
                     <SessionRow
                       session={item.session}
