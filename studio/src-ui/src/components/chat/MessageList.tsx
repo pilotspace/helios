@@ -15,7 +15,7 @@
  * @tanstack/virtual can replace the flat map in a future phase.
  */
 
-import { useRef, useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { useMessageStore } from "../../stores/message-store";
 import { useStreamStore } from "../../stores/stream-store";
 import { MessageBubble } from "./MessageBubble";
@@ -24,7 +24,13 @@ import type { Message } from "../../types/chat";
 
 export function MessageList() {
   const messages = useMessageStore((s) => s.messages);
+  const activeBranches = useMessageStore((s) => s.activeBranches);
   const streamState = useStreamStore((s) => s.state);
+
+  const visibleMessages = useMemo(
+    () => filterByActiveBranches(messages, activeBranches),
+    [messages, activeBranches],
+  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
@@ -68,12 +74,11 @@ export function MessageList() {
   // ---------------------------------------------------------------------------
   useEffect(() => {
     if (!isUserScrolledUp.current) {
-      // Instant scroll for first message; smooth for subsequent
       const behavior: ScrollBehavior =
-        messages.length <= 1 ? "instant" : "smooth";
+        visibleMessages.length <= 1 ? "instant" : "smooth";
       scrollToBottom(behavior);
     }
-  }, [messages, scrollToBottom]);
+  }, [visibleMessages, scrollToBottom]);
 
   // ---------------------------------------------------------------------------
   // Hide jump-to-bottom pill once streaming ends
@@ -87,7 +92,7 @@ export function MessageList() {
   // ---------------------------------------------------------------------------
   // Identify the last assistant message for the streaming caret
   // ---------------------------------------------------------------------------
-  const lastAssistantIndex = getLastAssistantIndex(messages);
+  const lastAssistantIndex = getLastAssistantIndex(visibleMessages);
 
   const handleJumpToBottom = useCallback(() => {
     isUserScrolledUp.current = false;
@@ -95,7 +100,7 @@ export function MessageList() {
     scrollToBottom("smooth");
   }, [scrollToBottom]);
 
-  if (messages.length === 0) {
+  if (visibleMessages.length === 0) {
     return null;
   }
 
@@ -114,7 +119,7 @@ export function MessageList() {
           className="mx-auto w-full py-[var(--spacing-md)]"
           style={{ maxWidth: "var(--layout-chat-max-width)" }}
         >
-          {messages.map((message, index) => (
+          {visibleMessages.map((message, index) => (
             <MessageBubble
               key={message.id}
               message={message}
@@ -145,4 +150,24 @@ function getLastAssistantIndex(messages: Message[]): number {
     if (messages[i]?.role === "assistant") return i;
   }
   return -1;
+}
+
+/**
+ * Filter messages to show only the active sibling at each branch point.
+ * Messages without siblings pass through unchanged.
+ */
+function filterByActiveBranches(
+  messages: Message[],
+  activeBranches: Record<string, string>,
+): Message[] {
+  if (Object.keys(activeBranches).length === 0) return messages;
+
+  return messages.filter((msg) => {
+    if (msg.role === "system") return true;
+    const siblings = "siblingIds" in msg ? msg.siblingIds : undefined;
+    if (!siblings || siblings.length <= 1) return true;
+    const branchKey = siblings[0]!;
+    const activeId = activeBranches[branchKey] ?? branchKey;
+    return msg.id === activeId;
+  });
 }

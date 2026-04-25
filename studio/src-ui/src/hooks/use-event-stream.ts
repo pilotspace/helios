@@ -186,7 +186,8 @@ export function useEventStream() {
       channel.onmessage = handleEvent(stopBatchTimer);
 
       try {
-        const result = await commands.sendMessage(content, channel);
+        const sessionId = (await import("../stores/session-store")).useSessionStore.getState().activeSessionId;
+        const result = await commands.sendMessage(content, sessionId, channel);
         if (result.status === "error") {
           // Backend returned an error synchronously — interrupt locally.
           useStreamStore.getState().interrupt();

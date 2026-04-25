@@ -300,6 +300,7 @@ pub async fn test_stream(channel: Channel<StudioEvent>) -> Result<(), String> {
 #[specta::specta]
 pub async fn send_message(
     content: String,
+    session_id: Option<String>,
     channel: Channel<StudioEvent>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
@@ -308,7 +309,7 @@ pub async fn send_message(
     use helios_provider::MockModel;
 
     let cancel = CancellationToken::new();
-    let session_id = Uuid::new_v4().to_string();
+    let session_id = session_id.unwrap_or_else(|| Uuid::new_v4().to_string());
     let message_id = Uuid::new_v4().to_string();
 
     // --- Store active session (T-03-09: prevent concurrent sessions) ----
