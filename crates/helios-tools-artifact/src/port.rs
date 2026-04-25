@@ -9,7 +9,9 @@ use async_trait::async_trait;
 use helios_core::error::HeliosResult;
 use helios_core::id::HlcStamp;
 
-use crate::types::{Artifact, ArtifactId, ArtifactKind, ArtifactSummary, ArtifactVersion, SessionId, VersionId};
+use crate::types::{
+    Artifact, ArtifactId, ArtifactKind, ArtifactSummary, ArtifactVersion, SessionId, VersionId,
+};
 
 /// Async MVCC storage contract for artifacts.
 ///

@@ -49,9 +49,18 @@ impl ArtifactKind {
     ///
     /// Used by tool results to tell the client which renderer to mount.
     #[must_use]
-    pub fn renderer_name(&self) -> &'static str {
-        // TODO: implement renderer_name mapping
-        todo!("renderer_name not yet implemented")
+    pub fn renderer_name(self) -> &'static str {
+        match self {
+            Self::Code => "code",
+            Self::Markdown => "markdown",
+            Self::Html => "html",
+            Self::React => "react",
+            Self::Svg => "svg",
+            Self::Mermaid => "mermaid",
+            Self::Python => "python",
+            Self::Json => "json",
+            Self::Csv => "csv",
+        }
     }
 }
 
