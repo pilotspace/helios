@@ -20,7 +20,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useStreamStore } from "../../stores/stream-store";
 import { useMessageStore } from "../../stores/message-store";
-import type { StudioEvent } from "../../ipc/bindings";
+import type { AssistantMessage } from "../../types/chat";
 
 // ---------------------------------------------------------------------------
 // Mock @tauri-apps/api/core — jsdom has no Tauri runtime
@@ -184,7 +184,7 @@ describe("useEventStream — event handler + 24ms batching", () => {
     onmsg({ type: "error", message: "Interrupted", code: "cancelled" });
 
     expect(useStreamStore.getState().state).toBe("idle");
-    const msg = useMessageStore.getState().messages.find((m) => m.id === msgId);
+    const msg = useMessageStore.getState().messages.find((m) => m.id === msgId) as AssistantMessage | undefined;
     expect(msg?.status).toBe("interrupted");
     expect(stopTimer).toHaveBeenCalledOnce();
   });

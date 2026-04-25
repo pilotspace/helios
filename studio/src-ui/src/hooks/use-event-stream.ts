@@ -1,0 +1,216 @@
+/**
+ * useEventStream — wires a Tauri Channel<StudioEvent> to Zustand stores
+ * with 24ms token batching (CHAT-06 requirement).
+ *
+ * # Exports
+ *
+ * - `useEventStream()` — React hook returning { sendMessage, stopGeneration }
+ * - `handleEvent(stopTimer)` — pure event-handler factory (exported for unit tests)
+ * - `BATCH_INTERVAL_MS` — 24ms batch interval constant (exported for unit tests)
+ *
+ * # 24ms batching design
+ *
+ * Token chunks arrive at high frequency during fast model responses.
+ * Calling React setState on every token causes per-character re-renders
+ * that saturate the main thread. Instead:
+ *
+ * 1. `onmessage` handler calls `bufferChunk(text)` — O(1) string concat,
+ *    no React state update.
+ * 2. A `setInterval(flush, 24)` timer runs while streaming is active.
+ *    At each tick, `flush()` dispatches all buffered text to the message
+ *    store in a single mutation → one React re-render per 24ms (~40 fps).
+ * 3. Timer is started in `sendMessage`, stopped in all terminal paths
+ *    (assistant_message, error, IPC error, unmount).
+ *
+ * # Security
+ *
+ * T-03-11 (timer leak): cleanup function returned from useEffect stops
+ * the interval on component unmount. Timer is also stopped explicitly
+ * on each terminal stream event.
+ *
+ * T-03-09 (race / concurrent sessions): the backend enforces single-session
+ * serialisation. The frontend also tracks the timer ref to avoid double-start.
+ */
+import { useEffect, useRef, useCallback } from "react";
+import { Channel } from "@tauri-apps/api/core";
+import type { StudioEvent } from "../ipc/bindings";
+import { useStreamStore } from "../stores/stream-store";
+import { useMessageStore } from "../stores/message-store";
+
+/** Token batching interval in milliseconds — ~40 fps (CHAT-06). */
+export const BATCH_INTERVAL_MS = 24;
+
+/**
+ * Pure event-handler factory.
+ *
+ * Returns a `(event: StudioEvent) => void` function that dispatches
+ * channel events into the Zustand stores. Exported so unit tests can
+ * exercise batching behaviour without React.
+ *
+ * @param stopTimer - callback to stop the 24ms batch interval timer
+ */
+export function handleEvent(
+  stopTimer: () => void,
+): (event: StudioEvent) => void {
+  return function onMessage(event: StudioEvent) {
+    switch (event.type) {
+      case "token_chunk": {
+        // Buffer the chunk — do NOT flush immediately.
+        // The 24ms timer calls flush() to batch multiple chunks per tick.
+        useStreamStore.getState().bufferChunk(event.text);
+        break;
+      }
+
+      case "assistant_message": {
+        // Full message assembled — stop streaming and timer.
+        // stopStreaming() flushes any remaining buffered text before
+        // marking the message complete.
+        useStreamStore.getState().stopStreaming();
+        stopTimer();
+        break;
+      }
+
+      case "phase_start":
+      case "phase_complete": {
+        // Phase lifecycle events — not consumed in Phase 3.
+        // Phase 10 wires UI phase indicators.
+        break;
+      }
+
+      case "error": {
+        if (event.code === "cancelled") {
+          // User-cancelled stream — interrupt() flushes remaining buffer
+          // and marks the message as interrupted (status: "interrupted").
+          useStreamStore.getState().interrupt();
+        } else {
+          // Backend error — mark message as error state.
+          const activeId = useStreamStore.getState().activeMessageId;
+          if (activeId) {
+            useMessageStore.getState().errorMessage(activeId, event.message);
+          }
+          useStreamStore.getState().stopStreaming();
+        }
+        stopTimer();
+        break;
+      }
+
+      case "cost_update": {
+        // Cost tracking — wired in Phase 10 (AGT-12).
+        break;
+      }
+
+      default: {
+        // Other events (tool_dispatch, tool_result, recalled, etc.) not
+        // consumed by the chat pipeline in Phase 3.
+        break;
+      }
+    }
+  };
+}
+
+/**
+ * React hook that manages the Tauri Channel lifecycle and 24ms batching.
+ *
+ * @returns `{ sendMessage, stopGeneration }`
+ *
+ * ## sendMessage(content)
+ *
+ * 1. Adds assistant message placeholder to the message store.
+ * 2. Starts streaming state in the stream store.
+ * 3. Starts the 24ms batch timer.
+ * 4. Creates a `Channel<StudioEvent>` and invokes `send_message` on the backend.
+ * 5. On IPC error, forces a local interrupt to recover the UI.
+ *
+ * ## stopGeneration()
+ *
+ * Calls `commands.stopSession()` on the backend which triggers
+ * `CancellationToken::cancel()`. The backend emits `Error { code: "cancelled" }`
+ * which the channel handler observes and calls `interrupt()` locally.
+ * If the IPC call fails (e.g., no active session), forces interrupt locally.
+ */
+export function useEventStream() {
+  const batchTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Start the 24ms flush timer — idempotent (no-op if already running).
+  const startBatchTimer = useCallback(() => {
+    if (batchTimerRef.current !== null) return;
+    batchTimerRef.current = setInterval(() => {
+      const { buffer, flush, state } = useStreamStore.getState();
+      if (state === "streaming" && buffer.length > 0) {
+        flush();
+      }
+    }, BATCH_INTERVAL_MS);
+  }, []);
+
+  // Stop the 24ms flush timer and clear the ref.
+  const stopBatchTimer = useCallback(() => {
+    if (batchTimerRef.current !== null) {
+      clearInterval(batchTimerRef.current);
+      batchTimerRef.current = null;
+    }
+  }, []);
+
+  // T-03-11: Clean up timer on unmount so no interval leaks.
+  useEffect(() => {
+    return () => stopBatchTimer();
+  }, [stopBatchTimer]);
+
+  /**
+   * Send a user message and begin streaming the assistant response.
+   */
+  const sendMessage = useCallback(
+    async (content: string) => {
+      const { commands } = await import("../ipc/bindings");
+      const messageId = crypto.randomUUID();
+
+      // Add streaming assistant message placeholder to the message store.
+      useMessageStore.getState().addAssistantMessage(messageId, "mock-studio");
+
+      // Begin streaming state in the stream store.
+      useStreamStore.getState().startStreaming(messageId);
+
+      // Start the 24ms batch flush timer.
+      startBatchTimer();
+
+      // Create IPC channel and wire the event handler.
+      const channel = new Channel<StudioEvent>();
+      channel.onmessage = handleEvent(stopBatchTimer);
+
+      try {
+        const result = await commands.sendMessage(content, channel);
+        if (result.status === "error") {
+          // Backend returned an error synchronously — interrupt locally.
+          useStreamStore.getState().interrupt();
+          stopBatchTimer();
+        }
+      } catch {
+        // IPC invocation threw (e.g., channel send failure, deserialization
+        // error) — force interrupt so the UI recovers from the streaming state.
+        useStreamStore.getState().interrupt();
+        stopBatchTimer();
+      }
+    },
+    [startBatchTimer, stopBatchTimer],
+  );
+
+  /**
+   * Cancel the currently active session.
+   *
+   * Sends `stop_session` to the backend which calls `CancellationToken::cancel()`.
+   * The backend emits `Error { code: "cancelled" }` on the channel, which
+   * `handleEvent` converts to `interrupt()`. If the IPC call fails (no active
+   * session), we force interrupt locally to ensure the UI exits streaming state.
+   */
+  const stopGeneration = useCallback(async () => {
+    const { commands } = await import("../ipc/bindings");
+    try {
+      await commands.stopSession();
+    } catch {
+      // No active session or backend error — interrupt locally.
+      useStreamStore.getState().interrupt();
+      stopBatchTimer();
+    }
+  }, [stopBatchTimer]);
+
+  return { sendMessage, stopGeneration };
+}
