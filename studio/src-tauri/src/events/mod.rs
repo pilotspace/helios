@@ -152,6 +152,14 @@ pub enum StudioEvent {
         message_count: u32,
     },
 
+    /// A session title was auto-generated (CHAT-14).
+    SessionTitled {
+        /// Session identifier.
+        session_id: String,
+        /// The auto-generated title.
+        title: String,
+    },
+
     /// An error occurred in the backend.
     Error {
         /// Human-readable error message.
@@ -238,12 +246,10 @@ mod tests {
         assert_eq!(variants.len(), 14, "must cover all 14 StudioEvent variants");
 
         for variant in &variants {
-            let json =
-                serde_json::to_string(variant).expect("serialize StudioEvent variant");
+            let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
             let round_trip: StudioEvent =
                 serde_json::from_str(&json).expect("deserialize StudioEvent variant");
-            let json2 =
-                serde_json::to_string(&round_trip).expect("re-serialize StudioEvent");
+            let json2 = serde_json::to_string(&round_trip).expect("re-serialize StudioEvent");
             assert_eq!(json, json2, "Round-trip failed for: {json}");
         }
     }

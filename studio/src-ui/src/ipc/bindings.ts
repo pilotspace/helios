@@ -194,6 +194,12 @@ steps: number } |
 session_id: string; 
 // Number of messages restored from memory.
 message_count: number } | 
+// A session title was auto-generated (CHAT-14).
+{ type: "session_titled"; 
+// Session identifier.
+session_id: string; 
+// The auto-generated title.
+title: string } | 
 // An error occurred in the backend.
 { type: "error"; 
 // Human-readable error message.

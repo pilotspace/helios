@@ -2,7 +2,7 @@
 //!
 //! Each service manager is a stub in Phase 2. Real implementations
 //! are wired in their respective phases:
-//! - SessionManager: Phase 3 (Chat Composer)
+//! - SessionManager: Phase 4 (Session Management)
 //! - ArtifactManager: Phase 6 (Artifact Tools)
 //! - SkillManager: Phase 12 (Skills)
 //! - ApprovalRouter: Phase 10 (Human-in-the-loop)
@@ -11,17 +11,140 @@
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
-/// Stub session manager. Placeholder for Phase 3.
+/// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
+/// Fields map 1:1 to Lunaris Episode attributes for drop-in Phase 9 replacement.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct StoredMessage {
+    /// Message identifier.
+    pub id: String,
+    /// Role: `"user"`, `"assistant"`, or `"system"`.
+    pub role: String,
+    /// Text content.
+    pub content: String,
+    /// Model that generated this message (assistant only).
+    pub model: Option<String>,
+    /// Unix timestamp (ms).
+    pub created_at: i64,
+}
+
+/// Session metadata for sidebar display and lifecycle operations.
+/// In-memory in Phase 4; Lunaris-backed in Phase 9.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct SessionMeta {
+    /// Session identifier (UUID).
+    pub id: String,
+    /// Display title (CHAT-14: AI-generated after 50 tokens of user input).
+    pub title: String,
+    /// Whether pinned to top of sidebar.
+    pub pinned: bool,
+    /// Unix timestamp (ms) when created.
+    pub created_at: i64,
+    /// Unix timestamp (ms) when last updated.
+    pub updated_at: i64,
+    /// Project this session belongs to.
+    pub project_id: Option<String>,
+    /// Parent session ID if forked (SESS-03).
+    pub parent_session_id: Option<String>,
+    /// Whether auto-title has been generated (fire once).
+    #[serde(default)]
+    pub titled: bool,
+    /// Stored messages for resume (in-memory; Lunaris replaces in Phase 9).
+    #[serde(default)]
+    #[specta(skip)]
+    pub messages: Vec<StoredMessage>,
+}
+
+/// Session lifecycle manager with in-memory storage.
+///
+/// Holds `Vec<SessionMeta>` with CRUD operations. In Phase 4 this is
+/// pure in-memory; Phase 9 wires `LunarisPort::recall()` for persistence.
 #[derive(Debug, Default)]
-pub struct SessionManager;
+pub struct SessionManager {
+    sessions: Vec<SessionMeta>,
+}
 
 impl SessionManager {
-    /// Create a new session manager.
+    /// Create a new empty session manager.
     pub fn new() -> Self {
-        Self
+        Self {
+            sessions: Vec::new(),
+        }
+    }
+
+    /// Return a slice of all sessions.
+    pub fn list(&self) -> &[SessionMeta] {
+        &self.sessions
+    }
+
+    /// Find a session by id (immutable).
+    pub fn get(&self, id: &str) -> Option<&SessionMeta> {
+        self.sessions.iter().find(|s| s.id == id)
+    }
+
+    /// Find a session by id (mutable).
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut SessionMeta> {
+        self.sessions.iter_mut().find(|s| s.id == id)
+    }
+
+    /// Create a new session with default title and timestamps.
+    pub fn create(&mut self, project_id: Option<String>) -> SessionMeta {
+        let now = chrono::Utc::now().timestamp_millis();
+        let meta = SessionMeta {
+            id: Uuid::new_v4().to_string(),
+            title: "New chat".to_string(),
+            pinned: false,
+            created_at: now,
+            updated_at: now,
+            project_id,
+            parent_session_id: None,
+            titled: false,
+            messages: Vec::new(),
+        };
+        self.sessions.push(meta.clone());
+        meta
+    }
+
+    /// Remove a session by id, returning it if found.
+    pub fn remove(&mut self, id: &str) -> Option<SessionMeta> {
+        let idx = self.sessions.iter().position(|s| s.id == id)?;
+        Some(self.sessions.remove(idx))
+    }
+
+    /// Fork a session from a parent, copying messages up to `from_turn`.
+    ///
+    /// Returns `None` if the parent session does not exist.
+    pub fn fork(&mut self, parent_id: &str, from_turn: usize) -> Option<SessionMeta> {
+        let parent = self.get(parent_id)?.clone();
+        let now = chrono::Utc::now().timestamp_millis();
+        let messages: Vec<StoredMessage> =
+            parent.messages.iter().take(from_turn).cloned().collect();
+        let meta = SessionMeta {
+            id: Uuid::new_v4().to_string(),
+            title: format!("{} (fork)", parent.title),
+            pinned: false,
+            created_at: now,
+            updated_at: now,
+            project_id: parent.project_id.clone(),
+            parent_session_id: Some(parent_id.to_string()),
+            titled: false,
+            messages,
+        };
+        self.sessions.push(meta.clone());
+        Some(meta)
+    }
+
+    /// Insert a pre-built [`SessionMeta`].
+    ///
+    /// Used when `send_message` promotes a locally-generated session_id
+    /// into SessionManager. Callers build the meta externally because
+    /// the id is already known.
+    pub fn insert(&mut self, meta: SessionMeta) {
+        self.sessions.push(meta);
     }
 }
 
@@ -233,7 +356,11 @@ mod tests {
             for i in 0..5 {
                 parent.messages.push(StoredMessage {
                     id: format!("msg-{i}"),
-                    role: if i % 2 == 0 { "user".to_string() } else { "assistant".to_string() },
+                    role: if i % 2 == 0 {
+                        "user".to_string()
+                    } else {
+                        "assistant".to_string()
+                    },
                     content: format!("Message {i}"),
                     model: None,
                     created_at: chrono::Utc::now().timestamp_millis(),
@@ -243,7 +370,10 @@ mod tests {
 
         let forked = mgr.fork(&parent_id, 3).expect("fork should succeed");
         assert_eq!(forked.messages.len(), 3);
-        assert_eq!(forked.parent_session_id.as_deref(), Some(parent_id.as_str()));
+        assert_eq!(
+            forked.parent_session_id.as_deref(),
+            Some(parent_id.as_str())
+        );
         assert!(forked.title.contains("fork"));
         assert!(!forked.titled);
     }

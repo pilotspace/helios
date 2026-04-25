@@ -34,7 +34,7 @@ pub fn to_studio_event(event: &AgentEvent) -> Option<StudioEvent> {
                 text: text.clone(),
                 index: *index,
             })
-        }
+        },
 
         // Other StreamEvent variants (Ping, ContentBlockStart, etc.) are
         // not surfaced to the frontend in Phase 2.
@@ -57,14 +57,13 @@ pub fn to_studio_event(event: &AgentEvent) -> Option<StudioEvent> {
                 content,
                 model: msg.model.clone(),
             })
-        }
+        },
 
         // --- Tool dispatch ---
         AgentEvent::ToolCall { call } => Some(StudioEvent::ToolDispatch {
             call_id: call.id.to_string(),
             tool_name: call.name.clone(),
-            input_preview: serde_json::to_string(&call.input)
-                .unwrap_or_else(|_| "{}".to_string()),
+            input_preview: serde_json::to_string(&call.input).unwrap_or_else(|_| "{}".to_string()),
         }),
 
         // --- Tool result ---
@@ -73,12 +72,7 @@ pub fn to_studio_event(event: &AgentEvent) -> Option<StudioEvent> {
         AgentEvent::ToolResult(result) => Some(StudioEvent::ToolResult {
             call_id: result.call_id.to_string(),
             success: !result.is_error,
-            summary: result
-                .output
-                .to_string()
-                .chars()
-                .take(500)
-                .collect(),
+            summary: result.output.to_string().chars().take(500).collect(),
         }),
 
         // --- Memory recall ---
@@ -161,7 +155,7 @@ mod tests {
             StudioEvent::TokenChunk { text, index } => {
                 assert_eq!(text, "hello");
                 assert_eq!(index, 0);
-            }
+            },
             other => panic!("Expected TokenChunk, got: {other:?}"),
         }
     }
@@ -194,7 +188,7 @@ mod tests {
             StudioEvent::Error { message, code } => {
                 assert_eq!(message, "timeout");
                 assert_eq!(code, "session_error");
-            }
+            },
             other => panic!("Expected Error, got: {other:?}"),
         }
     }
@@ -207,7 +201,7 @@ mod tests {
         match studio {
             StudioEvent::Error { code, .. } => {
                 assert_eq!(code, "cancelled");
-            }
+            },
             other => panic!("Expected Error, got: {other:?}"),
         }
     }
@@ -230,7 +224,7 @@ mod tests {
                 assert_eq!(call_id, call.id.to_string());
                 assert_eq!(tool_name, "Read");
                 assert!(input_preview.contains("path"));
-            }
+            },
             other => panic!("Expected ToolDispatch, got: {other:?}"),
         }
     }
@@ -253,7 +247,7 @@ mod tests {
             } => {
                 assert_eq!(out_id, call_id.to_string());
                 assert!(success, "is_error=false should map to success=true");
-            }
+            },
             other => panic!("Expected ToolResult, got: {other:?}"),
         }
     }
@@ -270,7 +264,7 @@ mod tests {
         match studio {
             StudioEvent::ToolResult { success, .. } => {
                 assert!(!success, "is_error=true should map to success=false");
-            }
+            },
             other => panic!("Expected ToolResult, got: {other:?}"),
         }
     }
@@ -280,11 +274,9 @@ mod tests {
         let msg = AssistantMessage {
             id: MessageId::new(),
             model: "claude-opus-4-7".to_string(),
-            content: vec![
-                ContentBlock::Text {
-                    text: "Hello, world!".to_string(),
-                },
-            ],
+            content: vec![ContentBlock::Text {
+                text: "Hello, world!".to_string(),
+            }],
             stop_reason: None,
             usage: None,
         };
@@ -295,7 +287,7 @@ mod tests {
             StudioEvent::AssistantMessage { content, model, .. } => {
                 assert_eq!(content, "Hello, world!");
                 assert_eq!(model, "claude-opus-4-7");
-            }
+            },
             other => panic!("Expected AssistantMessage, got: {other:?}"),
         }
     }
@@ -309,8 +301,7 @@ mod tests {
             cache_creation_tokens: 0,
         };
         let event = AgentEvent::SessionFinished { usage };
-        let studio =
-            to_studio_event(&event).expect("SessionFinished should produce a StudioEvent");
+        let studio = to_studio_event(&event).expect("SessionFinished should produce a StudioEvent");
         match studio {
             StudioEvent::CostUpdate {
                 input_tokens,
@@ -321,7 +312,7 @@ mod tests {
                 assert_eq!(input_tokens, 100);
                 assert_eq!(output_tokens, 50);
                 assert_eq!(cost_usd, 0.0);
-            }
+            },
             other => panic!("Expected CostUpdate, got: {other:?}"),
         }
     }
