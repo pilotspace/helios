@@ -111,8 +111,6 @@ pub struct CircuitBreaker {
     config: ResilienceConfig,
 }
 
-// Stub implementations — Task 1 RED: these are intentionally wrong/empty
-// so tests fail. GREEN phase fills them in.
 impl CircuitBreaker {
     /// Create a new circuit breaker with the given configuration.
     pub fn new(config: ResilienceConfig) -> Self {
@@ -127,32 +125,105 @@ impl CircuitBreaker {
     }
 
     /// Check if a call is permitted through the circuit.
+    ///
+    /// - `Closed`: always permitted.
+    /// - `Open`: permitted only after `pause_duration` has elapsed since the
+    ///   circuit opened, in which case the state transitions to `HalfOpen`.
+    /// - `HalfOpen`: permitted (the single probe request).
     pub fn is_call_permitted(&self) -> bool {
-        // Stub: always returns true (will fail tests 5, 6)
-        true
+        let mut guard = self.inner.lock().expect("circuit breaker lock poisoned");
+        match guard.state {
+            CircuitState::Closed | CircuitState::HalfOpen => true,
+            CircuitState::Open => {
+                // Check if pause has expired
+                if let Some(opened_at) = guard.opened_at {
+                    if opened_at.elapsed() >= self.config.pause_duration {
+                        guard.state = CircuitState::HalfOpen;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    // Should not happen, but be safe
+                    false
+                }
+            }
+        }
     }
 
-    /// Record a successful call.
+    /// Record a successful call. Resets failure count and closes the circuit
+    /// if in `HalfOpen`.
     pub fn record_success(&self) {
-        // Stub: no-op (will fail test 7)
+        let mut guard = self.inner.lock().expect("circuit breaker lock poisoned");
+        guard.failure_count = 0;
+        match guard.state {
+            CircuitState::HalfOpen => {
+                guard.state = CircuitState::Closed;
+                guard.opened_at = None;
+            }
+            CircuitState::Closed => {
+                // Already closed, just reset failure count (done above)
+            }
+            CircuitState::Open => {
+                // Unexpected but safe — reset to Closed
+                guard.state = CircuitState::Closed;
+                guard.opened_at = None;
+            }
+        }
     }
 
-    /// Record a failed call.
+    /// Record a failed call. Increments the failure counter and opens the
+    /// circuit when the threshold is reached. In `HalfOpen`, immediately
+    /// reopens with a fresh timestamp.
     pub fn record_failure(&self) {
-        // Stub: no-op (will fail test 3)
+        let mut guard = self.inner.lock().expect("circuit breaker lock poisoned");
+        match guard.state {
+            CircuitState::Closed => {
+                guard.failure_count += 1;
+                if guard.failure_count >= self.config.failure_threshold {
+                    guard.state = CircuitState::Open;
+                    guard.opened_at = Some(Instant::now());
+                }
+            }
+            CircuitState::HalfOpen => {
+                // Probe failed — reopen with fresh timestamp
+                guard.state = CircuitState::Open;
+                guard.opened_at = Some(Instant::now());
+                guard.failure_count = self.config.failure_threshold; // keep at threshold
+            }
+            CircuitState::Open => {
+                // Already open, count the failure anyway
+                guard.failure_count += 1;
+            }
+        }
     }
 
     /// Get the current circuit state.
     pub fn state(&self) -> CircuitState {
-        // Stub: always returns Closed (will fail test 3)
-        CircuitState::Closed
+        let guard = self.inner.lock().expect("circuit breaker lock poisoned");
+        guard.state
     }
 
     /// Get the time remaining until the circuit will probe.
     /// Returns `Some(duration)` when in `Open` state, `None` otherwise.
     pub fn time_until_probe(&self) -> Option<Duration> {
-        // Stub: always returns None (will fail test 9)
-        None
+        let guard = self.inner.lock().expect("circuit breaker lock poisoned");
+        match guard.state {
+            CircuitState::Open => {
+                if let Some(opened_at) = guard.opened_at {
+                    let elapsed = opened_at.elapsed();
+                    if elapsed < self.config.pause_duration {
+                        Some(self.config.pause_duration - elapsed)
+                    } else {
+                        // Pause already expired, probe is imminent
+                        Some(Duration::ZERO)
+                    }
+                } else {
+                    None
+                }
+            }
+            CircuitState::Closed | CircuitState::HalfOpen => None,
+        }
     }
 }
 
