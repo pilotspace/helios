@@ -6,4 +6,5 @@
 //! respective phases (3, 5, 6, 10, 11).
 
 pub mod health;
+pub mod model;
 pub mod session;

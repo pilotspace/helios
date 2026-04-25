@@ -43,6 +43,12 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// - [`ipc::session::rename_session`] -- Rename session title (Phase 4)
 /// - [`ipc::session::delete_session`] -- Delete a session (Phase 4)
 /// - [`ipc::session::pin_session`] -- Toggle pin status (Phase 4)
+/// - [`ipc::model::list_providers`] -- List all BYOK providers (Phase 5)
+/// - [`ipc::model::add_provider`] -- Add provider with keychain storage (Phase 5)
+/// - [`ipc::model::remove_provider`] -- Remove provider and keychain entry (Phase 5)
+/// - [`ipc::model::validate_provider`] -- Test API key with provider call (Phase 5)
+/// - [`ipc::model::list_models`] -- List models from active providers (Phase 5)
+/// - [`ipc::model::set_default_model`] -- Set default model selection (Phase 5)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -57,6 +63,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::session::rename_session,
             ipc::session::delete_session,
             ipc::session::pin_session,
+            ipc::model::list_providers,
+            ipc::model::add_provider,
+            ipc::model::remove_provider,
+            ipc::model::validate_provider,
+            ipc::model::list_models,
+            ipc::model::set_default_model,
         ])
         .events(collect_events![])
 }

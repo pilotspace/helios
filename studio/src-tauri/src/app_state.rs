@@ -16,6 +16,7 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::services::keychain::KeychainService;
 use crate::services::model_config::ProviderConfigStore;
 
 /// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
@@ -227,6 +228,8 @@ pub struct AppState {
     pub mcp: Arc<RwLock<McpService>>,
     /// Model provider management (BYOK). Replaced ModelService stub in Phase 5.
     pub models: Arc<RwLock<ProviderConfigStore>>,
+    /// OS keychain service for secure API key storage.
+    pub keychain: Arc<KeychainService>,
     /// Currently active session (if any). `None` when no chat is running.
     pub active_session: Arc<RwLock<Option<ActiveSession>>>,
 }
@@ -241,6 +244,7 @@ impl AppState {
             approval: Arc::new(RwLock::new(ApprovalRouter::new())),
             mcp: Arc::new(RwLock::new(McpService::new())),
             models: Arc::new(RwLock::new(ProviderConfigStore::new())),
+            keychain: Arc::new(KeychainService::new()),
             active_session: Arc::new(RwLock::new(None)),
         }
     }
@@ -266,6 +270,7 @@ mod tests {
         assert!(Arc::strong_count(&state.approval) >= 1);
         assert!(Arc::strong_count(&state.mcp) >= 1);
         assert!(Arc::strong_count(&state.models) >= 1);
+        assert!(Arc::strong_count(&state.keychain) >= 1);
         assert!(Arc::strong_count(&state.active_session) >= 1);
     }
 

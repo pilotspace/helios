@@ -143,6 +143,26 @@ pub struct ProviderEntry {
     pub has_key: bool,
 }
 
+/// Validate API key format before testing against the provider API.
+///
+/// Returns `Ok(())` if the format is acceptable, or `Err` with an
+/// actionable hint per the UI-SPEC copywriting guidelines.
+///
+/// Local providers (`ollama`, `vllm`, `lmstudio`) skip format checks
+/// since they do not require API keys.
+pub fn validate_key_format(_provider_id: &str, _key: &str) -> Result<(), String> {
+    // RED phase: stub -- always returns Ok, tests will fail
+    Ok(())
+}
+
+/// Validate endpoint URL format for local providers.
+///
+/// Accepts URLs starting with `http://` or `https://`.
+pub fn validate_endpoint_url(_url: &str) -> Result<(), String> {
+    // RED phase: stub -- always returns Ok, tests will fail
+    Ok(())
+}
+
 /// BYOK provider configuration store.
 ///
 /// Manages provider entries and their metadata. API keys live in
@@ -156,6 +176,9 @@ pub struct ProviderEntry {
 #[derive(Debug)]
 pub struct ProviderConfigStore {
     entries: Vec<ProviderEntry>,
+    /// Global default model ID selection. Persisted per-session from
+    /// the frontend; backend holds the authoritative value.
+    default_model_id: Option<String>,
 }
 
 impl Default for ProviderConfigStore {
@@ -174,7 +197,29 @@ impl ProviderConfigStore {
     pub fn new() -> Self {
         Self {
             entries: default_providers(),
+            default_model_id: None,
         }
+    }
+
+    /// Get the current default model ID.
+    pub fn default_model_id(&self) -> Option<&str> {
+        self.default_model_id.as_deref()
+    }
+
+    /// Set the default model ID.
+    ///
+    /// Returns `Err` if the model ID is not found in any active provider.
+    pub fn set_default_model(&mut self, model_id: &str) -> Result<(), String> {
+        // Verify the model exists in any provider (active or not)
+        let exists = self
+            .entries
+            .iter()
+            .any(|e| e.models.iter().any(|m| m.id == model_id));
+        if !exists {
+            return Err(format!("Model not found: {model_id}"));
+        }
+        self.default_model_id = Some(model_id.to_string());
+        Ok(())
     }
 
     /// Return a slice of all provider entries.
@@ -587,6 +632,178 @@ mod tests {
             Some("http://localhost:11434"),
             "endpoint must be set after set_endpoint"
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Key format validation tests (Plan 05-04, behaviors 1-4)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_validate_key_format_anthropic_valid() {
+        // Behavior 1: sk-ant-api03-xxx is valid for Anthropic
+        assert!(
+            validate_key_format("anthropic", "sk-ant-api03-abc123def456").is_ok(),
+            "Anthropic key with sk-ant- prefix should be valid"
+        );
+    }
+
+    #[test]
+    fn test_validate_key_format_anthropic_invalid() {
+        // Behavior 2: sk-xxx should fail with hint about sk-ant-api03-
+        let result = validate_key_format("anthropic", "sk-xxx");
+        assert!(result.is_err(), "Anthropic key without sk-ant- prefix must be rejected");
+        let err = result.unwrap_err();
+        assert!(
+            err.contains("sk-ant"),
+            "error hint must mention sk-ant prefix, got: {err}"
+        );
+    }
+
+    #[test]
+    fn test_validate_key_format_openai_valid() {
+        // Behavior 3: sk-proj-xxx is valid for OpenAI
+        assert!(
+            validate_key_format("openai", "sk-proj-abc123").is_ok(),
+            "OpenAI key with sk- prefix should be valid"
+        );
+    }
+
+    #[test]
+    fn test_validate_key_format_local_provider_empty() {
+        // Behavior 4: local providers skip format check
+        assert!(
+            validate_key_format("ollama", "").is_ok(),
+            "Ollama (local) should accept empty key"
+        );
+        assert!(
+            validate_key_format("vllm", "").is_ok(),
+            "vLLM (local) should accept empty key"
+        );
+        assert!(
+            validate_key_format("lmstudio", "").is_ok(),
+            "LM Studio (local) should accept empty key"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Endpoint URL validation tests (Plan 05-04, behaviors 5-6)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_validate_endpoint_url_valid() {
+        // Behavior 5: http://localhost:11434 is valid
+        assert!(
+            validate_endpoint_url("http://localhost:11434").is_ok(),
+            "http:// URL should be valid"
+        );
+        assert!(
+            validate_endpoint_url("https://my-server.com:8080").is_ok(),
+            "https:// URL should be valid"
+        );
+    }
+
+    #[test]
+    fn test_validate_endpoint_url_invalid() {
+        // Behavior 6: not-a-url should fail with hint
+        let result = validate_endpoint_url("not-a-url");
+        assert!(result.is_err(), "non-URL string must be rejected");
+        let err = result.unwrap_err();
+        assert!(
+            err.contains("http"),
+            "error hint must mention http, got: {err}"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Provider store operation tests (Plan 05-04, behaviors 7-10)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_list_providers_returns_all_8_with_correct_defaults() {
+        // Behavior 7: list returns all 8 entries with correct has_key and status
+        let store = ProviderConfigStore::new();
+        let entries = store.list();
+        assert_eq!(entries.len(), 8, "must have 8 default providers");
+        for entry in entries {
+            assert!(!entry.has_key, "initially has_key must be false for {}", entry.id);
+            assert_eq!(
+                entry.status,
+                ProviderStatus::Unconfigured,
+                "initially status must be Unconfigured for {}",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
+    fn test_add_provider_flow_updates_store() {
+        // Behavior 8: add_provider for cloud provider updates has_key=true and status=Active
+        let mut store = ProviderConfigStore::new();
+        // Simulate add_provider business logic
+        store.set_has_key("anthropic", true);
+        store.update_status("anthropic", ProviderStatus::Active);
+        let entry = store.get("anthropic").expect("anthropic must exist");
+        assert!(entry.has_key, "has_key must be true after add");
+        assert_eq!(entry.status, ProviderStatus::Active, "status must be Active after add");
+    }
+
+    #[test]
+    fn test_remove_provider_flow_updates_store() {
+        // Behavior 9: remove_provider sets has_key=false and status=Unconfigured
+        let mut store = ProviderConfigStore::new();
+        // First activate
+        store.set_has_key("openai", true);
+        store.update_status("openai", ProviderStatus::Active);
+        // Then remove
+        store.set_has_key("openai", false);
+        store.update_status("openai", ProviderStatus::Unconfigured);
+        let entry = store.get("openai").expect("openai must exist");
+        assert!(!entry.has_key, "has_key must be false after remove");
+        assert_eq!(
+            entry.status,
+            ProviderStatus::Unconfigured,
+            "status must be Unconfigured after remove"
+        );
+    }
+
+    #[test]
+    fn test_list_models_returns_only_from_active_providers() {
+        // Behavior 10: list_models returns only models from active providers
+        let mut store = ProviderConfigStore::new();
+        // No active providers initially
+        assert!(
+            store.all_active_models().is_empty(),
+            "no models when all providers are Unconfigured"
+        );
+
+        // Activate Anthropic only
+        store.update_status("anthropic", ProviderStatus::Active);
+        let models = store.all_active_models();
+        assert_eq!(models.len(), 3, "Anthropic has 3 models");
+        for (pid, _) in &models {
+            assert_eq!(pid, "anthropic", "only anthropic models should be returned");
+        }
+
+        // Activate OpenAI too
+        store.update_status("openai", ProviderStatus::Active);
+        let models = store.all_active_models();
+        assert_eq!(models.len(), 6, "Anthropic (3) + OpenAI (3) = 6 models");
+    }
+
+    #[test]
+    fn test_set_default_model_valid() {
+        let mut store = ProviderConfigStore::new();
+        assert!(store.default_model_id().is_none(), "initially no default model");
+        let result = store.set_default_model("claude-opus-4");
+        assert!(result.is_ok(), "setting known model should succeed");
+        assert_eq!(store.default_model_id(), Some("claude-opus-4"));
+    }
+
+    #[test]
+    fn test_set_default_model_invalid() {
+        let mut store = ProviderConfigStore::new();
+        let result = store.set_default_model("nonexistent-model");
+        assert!(result.is_err(), "setting unknown model should fail");
     }
 
     #[test]
