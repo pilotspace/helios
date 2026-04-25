@@ -209,7 +209,8 @@ describe("useArtifactStore", () => {
       title: "Fetched",
       version_id: "ver_fetch",
     });
-    // fire-and-forget: artifactGet called asynchronously
+    // fire-and-forget: dynamic import is async, flush microtask queue
+    await vi.dynamicImportSettled();
     expect(commands.artifactGet).toHaveBeenCalledWith("art_fetch");
   });
 
@@ -221,6 +222,8 @@ describe("useArtifactStore", () => {
     store.handleArtifactUpdated({ artifact_id: "art_upd", version_id: "ver_new" });
     const tab = useArtifactStore.getState().tabs[0];
     expect(tab?.versionId).toBe("ver_new");
+    // fire-and-forget: dynamic import is async, flush microtask queue
+    await vi.dynamicImportSettled();
     expect(commands.artifactGet).toHaveBeenCalledWith("art_upd");
   });
 
