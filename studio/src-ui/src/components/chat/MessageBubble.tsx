@@ -12,9 +12,14 @@
  * Status indicators: 'interrupted' → warning text; 'error' → destructive text.
  */
 
+import { useState } from "react";
 import type { Message, Attachment } from "../../types/chat";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { StreamingCaret } from "./StreamingCaret";
+import { BranchNavigator } from "./BranchNavigator";
+import { MessageActions } from "./MessageActions";
+import { useMessageStore } from "../../stores/message-store";
+import { useComposerStore } from "../../stores/composer-store";
 
 interface MessageBubbleProps {
   message: Message;
@@ -43,12 +48,33 @@ export function MessageBubble({ message, isLastAssistant = false }: MessageBubbl
 // ---------------------------------------------------------------------------
 
 function UserBubble({ message }: { message: Extract<Message, { role: "user" }> }) {
+  const [hovered, setHovered] = useState(false);
+  const branchInfo = useMessageStore.getState().getBranchInfo(message.id);
+
   return (
-    <div className="flex justify-end px-[var(--spacing-md)] py-[12px]">
+    <div
+      className="flex justify-end px-[var(--spacing-md)] py-[12px]"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       <div
-        className="max-w-[75%] rounded-[var(--radius-lg)] bg-[var(--color-bg-raised)] px-[var(--spacing-md)] py-[10px]"
+        className="relative max-w-[75%] rounded-[var(--radius-lg)] bg-[var(--color-bg-raised)] px-[var(--spacing-md)] py-[10px]"
         data-testid="message-bubble-user"
       >
+        {/* Hover actions — edit button */}
+        <div className="absolute right-0 -top-[32px]">
+          <MessageActions
+            visible={hovered}
+            role="user"
+            messageId={message.id}
+            content={message.content}
+            onEdit={(msgId, content) => {
+              useComposerStore.getState().setText(content);
+              useComposerStore.getState().setEditingMessageId(msgId);
+            }}
+          />
+        </div>
+
         {/* Attachments row */}
         {message.attachments.length > 0 && (
           <AttachmentRow attachments={message.attachments} />
@@ -57,6 +83,19 @@ function UserBubble({ message }: { message: Extract<Message, { role: "user" }> }
         <p className="text-body text-[var(--color-fg-primary)] whitespace-pre-wrap break-words">
           {message.content}
         </p>
+
+        {/* Branch navigation — only when message has siblings */}
+        {branchInfo.total > 1 && (
+          <div className="flex justify-end mt-[4px]">
+            <BranchNavigator
+              current={branchInfo.current}
+              total={branchInfo.total}
+              siblingIds={branchInfo.siblingIds}
+              messageId={message.id}
+              onSwitch={useMessageStore.getState().switchBranch}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -73,15 +112,32 @@ function AssistantBubble({
   message: Extract<Message, { role: "assistant" }>;
   isLastAssistant: boolean;
 }) {
+  const [hovered, setHovered] = useState(false);
   const isStreaming = message.status === "streaming";
   const showCaret = isStreaming && isLastAssistant;
+  const branchInfo = useMessageStore.getState().getBranchInfo(message.id);
 
   return (
     <div
       className="flex justify-start px-[var(--spacing-md)] py-[12px]"
       data-testid="message-bubble-assistant"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
-      <div className="max-w-full" style={{ maxWidth: "var(--layout-chat-max-width)" }}>
+      <div className="relative max-w-full" style={{ maxWidth: "var(--layout-chat-max-width)" }}>
+        {/* Hover actions — copy + regenerate */}
+        <div className="absolute right-0 -top-[32px]">
+          <MessageActions
+            visible={hovered && !isStreaming}
+            role="assistant"
+            messageId={message.id}
+            content={message.content}
+            onRegenerate={(msgId) => {
+              useMessageStore.getState().regenerateMessage(msgId);
+            }}
+          />
+        </div>
+
         {/* Content */}
         <div className="relative">
           <MarkdownRenderer
@@ -118,6 +174,19 @@ function AssistantBubble({
           <p className="text-[11px] text-[var(--color-fg-tertiary)] mt-[6px]">
             {message.model}
           </p>
+        )}
+
+        {/* Branch navigation — only when message has siblings */}
+        {branchInfo.total > 1 && (
+          <div className="mt-[4px]">
+            <BranchNavigator
+              current={branchInfo.current}
+              total={branchInfo.total}
+              siblingIds={branchInfo.siblingIds}
+              messageId={message.id}
+              onSwitch={useMessageStore.getState().switchBranch}
+            />
+          </div>
         )}
       </div>
     </div>
