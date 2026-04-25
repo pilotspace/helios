@@ -40,3 +40,4 @@ chrono = { workspace = true }
 secrecy = { workspace = true }
 keyring = { version = "3.6", features = ["apple-native"] }
 reqwest = { workspace = true }
+async-trait.workspace = true

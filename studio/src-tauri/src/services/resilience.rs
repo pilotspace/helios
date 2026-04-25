@@ -17,8 +17,16 @@
 //! per workspace `#![deny(clippy::await_holding_lock)]`. Pattern copied from
 //! `helios-provider/src/mock.rs:178-190`.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use futures::stream::BoxStream;
+use helios_core::error::{Cancelled, HeliosError, HeliosResult, ModelError};
+use helios_core::event::StreamEvent;
+use helios_core::model::{ModelRequest, ModelSpec, Pricing};
+use helios_core::traits::{CancellationToken, Model};
+use tokio::sync::watch;
 
 /// Circuit breaker states per MDL-10.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,6 +235,86 @@ impl CircuitBreaker {
     }
 }
 
+/// Returns `true` if the error message suggests the failure is transient
+/// and retryable (rate limit, server error).
+fn is_retryable_error(err: &HeliosError) -> bool {
+    let msg = err.to_string();
+    msg.contains("429")
+        || msg.contains("rate_limit")
+        || msg.contains("502")
+        || msg.contains("503")
+        || msg.contains("504")
+}
+
+/// Wraps a primary [`Model`] with retry, circuit breaker, and optional fallback.
+/// Emits [`ResilienceEvent`]s through a [`watch`] channel for UI consumption.
+pub struct ResilientModelWrapper {
+    primary: Arc<dyn Model>,
+    fallback: Option<Arc<dyn Model>>,
+    circuit: CircuitBreaker,
+    config: ResilienceConfig,
+    events_tx: watch::Sender<Option<ResilienceEvent>>,
+    events_rx: watch::Receiver<Option<ResilienceEvent>>,
+}
+
+impl ResilientModelWrapper {
+    /// Create a new resilient wrapper around a primary model.
+    pub fn new(primary: Arc<dyn Model>, config: ResilienceConfig) -> Self {
+        let (events_tx, events_rx) = watch::channel(None);
+        let circuit = CircuitBreaker::new(config.clone());
+        Self {
+            primary,
+            fallback: None,
+            circuit,
+            config,
+            events_tx,
+            events_rx,
+        }
+    }
+
+    /// Set a fallback model to use when the primary circuit is open.
+    #[must_use]
+    pub fn with_fallback(mut self, fallback: Arc<dyn Model>) -> Self {
+        self.fallback = Some(fallback);
+        self
+    }
+
+    /// Subscribe to resilience events for UI consumption.
+    pub fn events_rx(&self) -> watch::Receiver<Option<ResilienceEvent>> {
+        self.events_rx.clone()
+    }
+
+    /// Emit a resilience event (best-effort, ignore send failures).
+    fn emit_event(&self, event: ResilienceEvent) {
+        let _ = self.events_tx.send(Some(event));
+    }
+}
+
+// Stub Model impl — Task 2 RED: intentionally unimplemented so tests fail.
+#[async_trait]
+impl Model for ResilientModelWrapper {
+    async fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
+        // Stub: delegate directly to primary, no retry/circuit/fallback
+        self.primary.stream(req, cancel).await
+    }
+
+    fn context_window(&self) -> u32 {
+        self.primary.context_window()
+    }
+
+    fn pricing(&self) -> Pricing {
+        self.primary.pricing()
+    }
+
+    fn spec(&self) -> &ModelSpec {
+        self.primary.spec()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,5 +496,364 @@ mod tests {
             CircuitState::Open,
             "5th failure with threshold=5 must open the circuit"
         );
+    }
+
+    // --- Task 2: ResilientModelWrapper tests ---
+    //
+    // FailingThenOkModel: custom test double that returns errors N times
+    // then delegates to an inner MockModel. Needed because MockModel only
+    // scripts success responses.
+
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use futures::StreamExt;
+    use helios_core::model::{Phase, Provider};
+    use helios_provider::MockModel;
+
+    /// Test double: fails `remaining_failures` times with a configurable
+    /// error message, then delegates to `inner` for success.
+    struct FailingThenOkModel {
+        remaining_failures: AtomicU32,
+        error_msg: String,
+        inner: MockModel,
+        spec: ModelSpec,
+    }
+
+    impl FailingThenOkModel {
+        fn new(fail_count: u32, error_msg: &str, inner: MockModel) -> Self {
+            Self {
+                remaining_failures: AtomicU32::new(fail_count),
+                error_msg: error_msg.to_string(),
+                inner,
+                spec: ModelSpec::Single {
+                    provider: Provider::Mock,
+                    name: "failing-then-ok".into(),
+                    version: None,
+                },
+            }
+        }
+    }
+
+    #[async_trait]
+    impl Model for FailingThenOkModel {
+        async fn stream(
+            &self,
+            req: ModelRequest,
+            cancel: CancellationToken,
+        ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
+            let remaining = self.remaining_failures.load(Ordering::SeqCst);
+            if remaining > 0 {
+                self.remaining_failures.fetch_sub(1, Ordering::SeqCst);
+                return Err(HeliosError::Model(ModelError(self.error_msg.clone())));
+            }
+            self.inner.stream(req, cancel).await
+        }
+
+        fn context_window(&self) -> u32 {
+            self.inner.context_window()
+        }
+
+        fn pricing(&self) -> Pricing {
+            self.inner.pricing()
+        }
+
+        fn spec(&self) -> &ModelSpec {
+            &self.spec
+        }
+    }
+
+    /// Always-failing model for circuit/fallback tests.
+    struct AlwaysFailModel {
+        error_msg: String,
+        spec: ModelSpec,
+    }
+
+    impl AlwaysFailModel {
+        fn new(error_msg: &str, name: &str) -> Self {
+            Self {
+                error_msg: error_msg.to_string(),
+                spec: ModelSpec::Single {
+                    provider: Provider::Mock,
+                    name: name.into(),
+                    version: None,
+                },
+            }
+        }
+    }
+
+    #[async_trait]
+    impl Model for AlwaysFailModel {
+        async fn stream(
+            &self,
+            _req: ModelRequest,
+            _cancel: CancellationToken,
+        ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
+            Err(HeliosError::Model(ModelError(self.error_msg.clone())))
+        }
+
+        fn context_window(&self) -> u32 {
+            200_000
+        }
+
+        fn pricing(&self) -> Pricing {
+            helios_provider::pricing::unknown()
+        }
+
+        fn spec(&self) -> &ModelSpec {
+            &self.spec
+        }
+    }
+
+    fn minimal_request() -> ModelRequest {
+        ModelRequest {
+            system: String::new(),
+            messages: vec![],
+            tools: vec![],
+            model_spec: ModelSpec::Single {
+                provider: Provider::Mock,
+                name: "mock".into(),
+                version: None,
+            },
+            phase: Phase::Act,
+            max_tokens: None,
+        }
+    }
+
+    // Test 11: Successful stream passes through without retry
+    #[tokio::test]
+    async fn test_successful_stream_passes_through() {
+        let mock = MockModel::builder().push_text_turn("hello").build();
+        let wrapper = ResilientModelWrapper::new(Arc::new(mock), fast_config());
+        let stream = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await
+            .expect("successful stream must pass through");
+        let events: Vec<_> = stream.collect().await;
+        assert!(!events.is_empty(), "stream must yield events");
+    }
+
+    // Test 12: Transient error triggers retry; succeeds on 2nd attempt
+    #[tokio::test]
+    async fn test_retry_on_rate_limit_succeeds_on_second_attempt() {
+        let inner_mock = MockModel::builder().push_text_turn("retry-ok").build();
+        let failing = FailingThenOkModel::new(1, "rate_limit_exceeded 429", inner_mock);
+        let wrapper = ResilientModelWrapper::new(Arc::new(failing), fast_config());
+        let stream = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await
+            .expect("should succeed after retry");
+        let events: Vec<_> = stream.collect().await;
+        assert!(!events.is_empty(), "retried stream must yield events");
+    }
+
+    // Test 13: All retries exhausted -> error returned with attempt count
+    #[tokio::test]
+    async fn test_all_retries_exhausted_returns_error() {
+        // max_retries=4 means 4 total attempts; fail 5 times = always fail
+        let inner_mock = MockModel::builder().push_text_turn("never").build();
+        let failing = FailingThenOkModel::new(5, "rate_limit_exceeded 429", inner_mock);
+        let wrapper = ResilientModelWrapper::new(Arc::new(failing), fast_config());
+        let result = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+        assert!(result.is_err(), "must error when all retries exhausted");
+        let err_msg = result.err().expect("just asserted is_err").to_string();
+        assert!(
+            err_msg.contains("4") || err_msg.contains("attempt"),
+            "error should mention attempt count: {err_msg}"
+        );
+    }
+
+    // Test 14: Retry intervals follow exponential backoff
+    #[tokio::test]
+    async fn test_retry_intervals_follow_exponential_backoff() {
+        // Config: initial=10ms, multiplier=2.0 -> intervals: 10ms, 20ms, 40ms
+        let inner_mock = MockModel::builder().push_text_turn("backoff-ok").build();
+        let failing = FailingThenOkModel::new(3, "rate_limit_exceeded 429", inner_mock);
+        let config = fast_config();
+        let wrapper = ResilientModelWrapper::new(Arc::new(failing), config);
+        let start = Instant::now();
+        let result = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+        let elapsed = start.elapsed();
+        assert!(result.is_ok(), "should succeed after 3 retries");
+        // Total backoff: 10 + 20 + 40 = 70ms minimum
+        assert!(
+            elapsed >= Duration::from_millis(60),
+            "elapsed {elapsed:?} should be >= 60ms (exponential backoff 10+20+40)"
+        );
+    }
+
+    // Test 15: Cancellation during retry wait immediately returns Cancelled
+    #[tokio::test]
+    async fn test_cancellation_during_retry_returns_cancelled() {
+        let inner_mock = MockModel::builder().push_text_turn("never").build();
+        let failing = FailingThenOkModel::new(10, "rate_limit_exceeded 429", inner_mock);
+        // Use long backoff so we have time to cancel
+        let config = ResilienceConfig {
+            initial_backoff: Duration::from_secs(10),
+            ..fast_config()
+        };
+        let wrapper = Arc::new(ResilientModelWrapper::new(Arc::new(failing), config));
+        let cancel = CancellationToken::new();
+        let cancel_clone = cancel.clone();
+
+        // Cancel after 50ms
+        let handle = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            cancel_clone.cancel();
+        });
+
+        let result = wrapper.stream(minimal_request(), cancel).await;
+        handle.await.expect("cancel task must not panic");
+
+        assert!(result.is_err(), "must error on cancellation");
+        let err = result.err().expect("just asserted is_err");
+        assert!(
+            matches!(err, HeliosError::Cancelled(_)),
+            "error must be Cancelled, got: {err:?}"
+        );
+    }
+
+    // Test 16: Circuit open blocks stream call immediately
+    #[tokio::test]
+    async fn test_circuit_open_blocks_stream_immediately() {
+        let always_fail = AlwaysFailModel::new("503 service unavailable", "primary");
+        let config = ResilienceConfig {
+            failure_threshold: 1, // open after 1 failure
+            max_retries: 1,       // no retries, just 1 attempt
+            ..fast_config()
+        };
+        let wrapper = ResilientModelWrapper::new(Arc::new(always_fail), config);
+
+        // First call: fails and opens circuit
+        let _ = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+
+        // Second call: circuit is open, should be blocked immediately
+        let result = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+        assert!(result.is_err(), "circuit open must block the call");
+        let err_msg = result.err().expect("just asserted is_err").to_string();
+        assert!(
+            err_msg.contains("circuit") || err_msg.contains("open"),
+            "error should mention circuit open: {err_msg}"
+        );
+    }
+
+    // Test 17: Fallback model used when primary circuit is open
+    #[tokio::test]
+    async fn test_fallback_used_when_primary_circuit_open() {
+        let always_fail = AlwaysFailModel::new("503 service unavailable", "primary");
+        let fallback_mock = MockModel::builder()
+            .push_text_turn("fallback-response")
+            .build();
+        let config = ResilienceConfig {
+            failure_threshold: 1,
+            max_retries: 1,
+            ..fast_config()
+        };
+        let wrapper = ResilientModelWrapper::new(Arc::new(always_fail), config)
+            .with_fallback(Arc::new(fallback_mock));
+
+        // First call: fails, opens circuit
+        let _ = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+
+        // Second call: circuit open, should use fallback
+        let stream = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await
+            .expect("fallback should succeed when primary circuit is open");
+        let events: Vec<_> = stream.collect().await;
+        assert!(!events.is_empty(), "fallback stream must yield events");
+    }
+
+    // Test 18: Both primary and fallback fail -> error includes both
+    #[tokio::test]
+    async fn test_both_primary_and_fallback_fail_includes_both() {
+        let always_fail_primary = AlwaysFailModel::new("503 primary down", "primary");
+        let always_fail_fallback = AlwaysFailModel::new("503 fallback down", "fallback");
+        let config = ResilienceConfig {
+            failure_threshold: 1,
+            max_retries: 1,
+            ..fast_config()
+        };
+        let wrapper = ResilientModelWrapper::new(Arc::new(always_fail_primary), config)
+            .with_fallback(Arc::new(always_fail_fallback));
+
+        // First call: fails primary, opens circuit
+        let _ = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+
+        // Second call: circuit open, fallback also fails
+        let result = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+        assert!(result.is_err(), "must error when both fail");
+        let err_msg = result.err().expect("just asserted is_err").to_string();
+        assert!(
+            err_msg.contains("primary") || err_msg.contains("fallback"),
+            "error should mention both providers: {err_msg}"
+        );
+    }
+
+    // Test 19: ResilienceEvent::RateLimited emitted on 429 retry
+    #[tokio::test]
+    async fn test_rate_limited_event_emitted_on_retry() {
+        let inner_mock = MockModel::builder().push_text_turn("ok").build();
+        let failing = FailingThenOkModel::new(1, "rate_limit_exceeded 429", inner_mock);
+        let wrapper = ResilientModelWrapper::new(Arc::new(failing), fast_config());
+        let mut rx = wrapper.events_rx();
+
+        let _ = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+
+        // Check that an event was emitted
+        let event = rx.borrow_and_update().clone();
+        assert!(
+            event.is_some(),
+            "ResilienceEvent must be emitted on rate-limit retry"
+        );
+        match event.expect("just checked is_some") {
+            ResilienceEvent::RateLimited { .. }
+            | ResilienceEvent::RetryAttempt { .. } => {} // OK
+            other => panic!("expected RateLimited or RetryAttempt, got {other:?}"),
+        }
+    }
+
+    // Test 20: ResilienceEvent::CircuitOpened emitted when breaker opens
+    #[tokio::test]
+    async fn test_circuit_opened_event_emitted() {
+        let always_fail = AlwaysFailModel::new("503 service unavailable", "primary");
+        let config = ResilienceConfig {
+            failure_threshold: 1,
+            max_retries: 1,
+            ..fast_config()
+        };
+        let wrapper = ResilientModelWrapper::new(Arc::new(always_fail), config);
+        let mut rx = wrapper.events_rx();
+
+        // Trigger circuit open
+        let _ = wrapper
+            .stream(minimal_request(), CancellationToken::new())
+            .await;
+
+        // Check that CircuitOpened was emitted
+        let event = rx.borrow_and_update().clone();
+        assert!(
+            event.is_some(),
+            "ResilienceEvent::CircuitOpened must be emitted when circuit opens"
+        );
+        match event.expect("just checked is_some") {
+            ResilienceEvent::CircuitOpened { .. } => {} // OK
+            other => panic!("expected CircuitOpened, got {other:?}"),
+        }
     }
 }

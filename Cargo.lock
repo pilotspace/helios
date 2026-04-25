@@ -3413,6 +3413,7 @@ version = "0.1.0-alpha.0"
 name = "helios-studio"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "async-trait",
  "chrono",
  "futures",
  "helios-core",
