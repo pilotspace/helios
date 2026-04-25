@@ -32,6 +32,7 @@ import { useMessageStore } from "@/stores/message-store";
 import { IMAGE_MIME_TYPES, FILE_EXTENSIONS } from "@/types/chat";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { ModelPickerPill } from "./ModelPickerPill";
+import { useEventStream } from "../../hooks/use-event-stream";
 
 /** Placeholder strings that rotate on an 8-second interval. */
 const PLACEHOLDERS = [
@@ -57,6 +58,8 @@ export function Composer() {
 
   const streamingState = useStreamStore((s) => s.state);
   const isStreaming = streamingState === "streaming";
+
+  const { sendMessage, stopGeneration } = useEventStream();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [isFocused, setIsFocused] = useState(false);
@@ -87,41 +90,43 @@ export function Composer() {
   }, [isFocused, text]);
 
   // ---------------------------------------------------------------------------
-  // Global Cmd+Shift+. → stop streaming
+  // Global Cmd+Shift+. → stop streaming via IPC CancellationToken
   // ---------------------------------------------------------------------------
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.metaKey && e.shiftKey && e.key === ".") {
         e.preventDefault();
-        useStreamStore.getState().interrupt();
+        void stopGeneration();
       }
     };
     window.addEventListener("keydown", handler as unknown as EventListener);
     return () =>
       window.removeEventListener("keydown", handler as unknown as EventListener);
-  }, []);
+  }, [stopGeneration]);
 
   // ---------------------------------------------------------------------------
-  // Send handler
+  // Send handler — adds user message then streams via IPC
   // ---------------------------------------------------------------------------
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback(async () => {
     const store = useComposerStore.getState();
     if (!store.text.trim() && store.attachments.length === 0) return;
+    const userContent = store.text;
     useMessageStore.getState().addUserMessage(
       store.text,
       store.attachments,
       store.mentionChips,
     );
     reset();
-    // IPC send_message call wired in Wave 2 (Plan 04)
-  }, [reset]);
+    // Wire IPC send_message — useEventStream handles channel + 24ms batching
+    await sendMessage(userContent);
+  }, [reset, sendMessage]);
 
   // ---------------------------------------------------------------------------
-  // Stop handler — placeholder; IPC abort wired in Wave 2
+  // Stop handler — cancel via IPC CancellationToken
   // ---------------------------------------------------------------------------
-  const handleStop = useCallback(() => {
-    useStreamStore.getState().interrupt();
-  }, []);
+  const handleStop = useCallback(async () => {
+    await stopGeneration();
+  }, [stopGeneration]);
 
   // ---------------------------------------------------------------------------
   // Keyboard shortcuts
