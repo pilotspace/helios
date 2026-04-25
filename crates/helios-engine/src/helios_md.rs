@@ -28,6 +28,9 @@
 use std::path::{Path, PathBuf};
 
 use helios_core::error::HeliosResult;
+use helios_core::id::SessionId;
+use helios_core::memory::RecallQuery;
+use helios_core::traits::MemoryPort;
 use tracing::warn;
 
 /// 200 KiB cap on the composed HELIOS.md blob (D-24).
@@ -79,6 +82,83 @@ impl HeliosMd {
                 layers.push(s);
             }
         }
+        let merged = merge_last_wins(&layers);
+        Ok(truncate(merged, self.max_bytes))
+    }
+
+    /// Compose the final HELIOS.md with Lunaris consolidated facts injected as
+    /// a layer between the user layer and the project ancestor walk.
+    ///
+    /// The 7-layer merge order is (later layers win on duplicate section
+    /// headers):
+    ///
+    /// - Layer 1: `/etc/helios/HELIOS.md` (enterprise)
+    /// - Layer 2: `$USER_HOME/.helios/HELIOS.md` (user)
+    /// - Layer 3: **Consolidated facts** — episodes recalled from `memory`
+    ///   with source prefix `helios:consolidate` (scoped to `session_id`).
+    ///   Multiple episodes are concatenated with `\n`; an empty recall is
+    ///   silently skipped so output is byte-identical to [`compose`].
+    /// - Layers 4–N: Project ancestor walk — same as [`compose`]
+    ///   (deepest-first, project root last so it wins on conflicts).
+    ///
+    /// Section-header collision semantics: later layers win (last-wins merge
+    /// via [`merge_last_wins`]). Project root still overrides consolidated
+    /// facts because it is pushed into `layers` after the consolidated layer.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`MemoryPort::recall`] errors and any filesystem error from
+    /// the ancestor walk that is not `NotFound`.
+    pub async fn compose_with_memory<M: MemoryPort>(
+        &self,
+        cwd: &Path,
+        user_home: &Path,
+        memory: &M,
+        session_id: SessionId,
+    ) -> HeliosResult<String> {
+        let mut layers: Vec<String> = Vec::new();
+
+        // Layer 1: enterprise
+        if let Some(s) = read_layer(Path::new("/etc/helios/HELIOS.md"), cwd)? {
+            layers.push(s);
+        }
+        // Layer 2: user
+        if let Some(s) = read_layer(&user_home.join(".helios/HELIOS.md"), cwd)? {
+            layers.push(s);
+        }
+
+        // Layer 3: consolidated facts from Lunaris.
+        // top_k=50 bounds the fetch; source filter isolates consolidator output.
+        let episodes = memory
+            .recall(RecallQuery {
+                session_id,
+                query: "helios:consolidate".to_owned(),
+                top_k: 50,
+                filter: Some("source LIKE 'helios:consolidate/%'".to_owned()),
+                as_of: None,
+            })
+            .await?;
+        if !episodes.is_empty() {
+            let mut consolidated = episodes
+                .iter()
+                .map(|e| e.content.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            // Ensure the consolidated block ends with a newline so section
+            // headers in the next layer are not glued to the last line.
+            if !consolidated.ends_with('\n') {
+                consolidated.push('\n');
+            }
+            layers.push(consolidated);
+        }
+
+        // Layers 4–N: project ancestor walk (deepest-first, root last).
+        for dir in walk_up(cwd) {
+            if let Some(s) = read_layer(&dir.join("HELIOS.md"), cwd)? {
+                layers.push(s);
+            }
+        }
+
         let merged = merge_last_wins(&layers);
         Ok(truncate(merged, self.max_bytes))
     }
