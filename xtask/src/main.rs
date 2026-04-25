@@ -21,6 +21,7 @@
 //! | 2    | `helios-engine`                                               |
 //! | 3    | `helios-eval`                                                 |
 //! | 4    | `helios-cli`, `helios-tui`, `helios-sdk-py`                   |
+//! | 5    | `helios-studio`                                               |
 //! | —    | `xtask` — no helios-\* deps permitted                         |
 //!
 //! Rule: a crate at tier `N` may depend on `helios-*` crates at tier `< N`.
@@ -54,6 +55,7 @@ fn tier_for(crate_name: &str) -> Option<u8> {
         "helios-engine" => Some(2),
         "helios-eval" => Some(3),
         "helios-cli" | "helios-tui" | "helios-sdk-py" => Some(4),
+        "helios-studio" => Some(5),
         _ => None,
     }
 }
@@ -218,6 +220,7 @@ mod tests {
         for c in ["helios-cli", "helios-tui", "helios-sdk-py"] {
             assert_eq!(tier_for(c), Some(4), "expected tier 4 for {c}");
         }
+        assert_eq!(tier_for("helios-studio"), Some(5));
     }
 
     #[test]

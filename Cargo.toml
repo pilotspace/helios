@@ -12,6 +12,7 @@ members = [
     "crates/helios-tui",
     "crates/helios-sdk-py",
     "xtask",
+    "studio/src-tauri",
 ]
 resolver = "3"
 
