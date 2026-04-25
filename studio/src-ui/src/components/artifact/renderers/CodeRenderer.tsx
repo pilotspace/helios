@@ -93,12 +93,15 @@ export default function CodeRenderer({
     (editor) => {
       editorRef.current = editor;
 
-      // Click-to-edit: when readOnly, mouse down starts editing
-      editor.onMouseDown(() => {
-        if (editor.getOption(/* readOnly */ 90) && onStartEditing) {
+      // Click-to-edit: when readOnly, mouse down starts editing.
+      // startEditing is idempotent (re-setting "editing" is harmless),
+      // so no guard needed. Once editing starts, onEdit prop flips
+      // readOnly off and this handler becomes a no-op on subsequent clicks.
+      if (onStartEditing) {
+        editor.onMouseDown(() => {
           onStartEditing();
-        }
-      });
+        });
+      }
     },
     [onStartEditing],
   );
