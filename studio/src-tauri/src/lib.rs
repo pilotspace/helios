@@ -31,10 +31,17 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 ///
 /// # Commands registered
 ///
-/// - [`ipc::health::health_check`] — AppState access verification
-/// - [`ipc::session::test_stream`] — `Channel<StudioEvent>` streaming demo (Phase 2)
-/// - [`ipc::session::send_message`] — MockModel streaming pipeline (Phase 3)
-/// - [`ipc::session::stop_session`] — CancellationToken abort (Phase 3)
+/// - [`ipc::health::health_check`] -- AppState access verification
+/// - [`ipc::session::test_stream`] -- `Channel<StudioEvent>` streaming demo (Phase 2)
+/// - [`ipc::session::send_message`] -- MockModel streaming pipeline (Phase 3)
+/// - [`ipc::session::stop_session`] -- CancellationToken abort (Phase 3)
+/// - [`ipc::session::list_sessions`] -- List all session metadata (Phase 4)
+/// - [`ipc::session::create_session`] -- Create a new empty session (Phase 4)
+/// - [`ipc::session::resume_session`] -- Resume session with stored messages (Phase 4)
+/// - [`ipc::session::fork_session`] -- Fork session from parent turn (Phase 4)
+/// - [`ipc::session::rename_session`] -- Rename session title (Phase 4)
+/// - [`ipc::session::delete_session`] -- Delete a session (Phase 4)
+/// - [`ipc::session::pin_session`] -- Toggle pin status (Phase 4)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -42,6 +49,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::session::test_stream,
             ipc::session::send_message,
             ipc::session::stop_session,
+            ipc::session::list_sessions,
+            ipc::session::create_session,
+            ipc::session::resume_session,
+            ipc::session::fork_session,
+            ipc::session::rename_session,
+            ipc::session::delete_session,
+            ipc::session::pin_session,
         ])
         .events(collect_events![])
 }

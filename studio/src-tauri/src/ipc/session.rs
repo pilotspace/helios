@@ -1,9 +1,16 @@
-//! Session IPC commands — streaming pipeline wired in Phase 3.
+//! Session IPC commands -- streaming pipeline + lifecycle management.
 //!
 //! This module provides:
 //! - [`test_stream`]: Phase 2 demo command (kept for backwards compatibility)
-//! - [`send_message`]: Full streaming pipeline via MockModel (Phase 3 → Phase 5 BYOK)
+//! - [`send_message`]: Full streaming pipeline via MockModel (Phase 3 -> Phase 5 BYOK)
 //! - [`stop_session`]: CancellationToken abort for in-flight sessions
+//! - [`list_sessions`]: List all session metadata for sidebar display
+//! - [`create_session`]: Create a new empty session
+//! - [`resume_session`]: Resume a session, returning stored messages
+//! - [`fork_session`]: Fork a session from a parent turn
+//! - [`rename_session`]: Rename a session title
+//! - [`delete_session`]: Delete a session
+//! - [`pin_session`]: Toggle pin status on a session
 //!
 //! # Design
 //!
@@ -20,16 +27,202 @@
 //! # Phase note
 //!
 //! Phase 3 uses `MockModel` with a scripted response. Real API providers
-//! (Anthropic, OpenAI) are wired in Phase 5 (BYOK).
+//! (Anthropic, OpenAI) are wired in Phase 5 (BYOK). Auto-titling uses
+//! `generate_mock_title` in Phase 4; real model-based titling in Phase 5.
 
 use futures::StreamExt;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::app_state::{ActiveSession, AppState};
+use crate::app_state::{ActiveSession, AppState, SessionMeta, StoredMessage};
 use crate::events::StudioEvent;
+
+/// Session metadata response for frontend consumption.
+/// Excludes internal fields (messages, titled) that the frontend doesn't need.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct SessionMetaResponse {
+    /// Session identifier.
+    pub id: String,
+    /// Display title.
+    pub title: String,
+    /// Whether pinned to sidebar top.
+    pub pinned: bool,
+    /// Unix timestamp (ms) when created.
+    pub created_at: i64,
+    /// Unix timestamp (ms) when last updated.
+    pub updated_at: i64,
+    /// Project this session belongs to.
+    pub project_id: Option<String>,
+    /// Parent session ID if forked.
+    pub parent_session_id: Option<String>,
+}
+
+impl From<&SessionMeta> for SessionMetaResponse {
+    fn from(meta: &SessionMeta) -> Self {
+        Self {
+            id: meta.id.clone(),
+            title: meta.title.clone(),
+            pinned: meta.pinned,
+            created_at: meta.created_at,
+            updated_at: meta.updated_at,
+            project_id: meta.project_id.clone(),
+            parent_session_id: meta.parent_session_id.clone(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Session lifecycle IPC commands (Phase 4)
+// ---------------------------------------------------------------------------
+
+/// List all sessions for sidebar display.
+///
+/// Returns `Vec<SessionMetaResponse>` sorted by most recent `updated_at`.
+///
+/// # Errors
+///
+/// Returns `Err(String)` on internal state error (should not happen).
+#[tauri::command]
+#[specta::specta]
+pub async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<SessionMetaResponse>, String> {
+    let sessions = state.sessions.read().await;
+    let mut list: Vec<SessionMetaResponse> = sessions
+        .list()
+        .iter()
+        .map(SessionMetaResponse::from)
+        .collect();
+    // Sort by updated_at descending (most recent first) for sidebar display
+    list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(list)
+}
+
+/// Create a new empty session.
+///
+/// # Errors
+///
+/// Returns `Err(String)` on internal state error.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_session(
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<SessionMetaResponse, String> {
+    let mut sessions = state.sessions.write().await;
+    let meta = sessions.create(project_id);
+    Ok(SessionMetaResponse::from(&meta))
+}
+
+/// Resume a session by id, returning all stored messages.
+///
+/// Returns `Vec<StoredMessage>` directly as the IPC result (not streamed
+/// through channel events). The channel is used only for the `SessionResumed`
+/// lifecycle event signal.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the session does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn resume_session(
+    session_id: String,
+    channel: Channel<StudioEvent>,
+    state: State<'_, AppState>,
+) -> Result<Vec<StoredMessage>, String> {
+    let sessions = state.sessions.read().await;
+    let session = sessions
+        .get(&session_id)
+        .ok_or_else(|| format!("Session not found: {session_id}"))?;
+
+    let messages = session.messages.clone();
+    let message_count = messages.len() as u32;
+
+    // Emit SessionResumed lifecycle event through the channel only
+    let _ = channel.send(StudioEvent::SessionResumed {
+        session_id,
+        message_count,
+    });
+
+    Ok(messages)
+}
+
+/// Fork a session from a parent, creating a new branch at the given turn index.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the parent session does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn fork_session(
+    session_id: String,
+    from_turn_index: u32,
+    state: State<'_, AppState>,
+) -> Result<SessionMetaResponse, String> {
+    let mut sessions = state.sessions.write().await;
+    let meta = sessions
+        .fork(&session_id, from_turn_index as usize)
+        .ok_or_else(|| format!("Parent session not found: {session_id}"))?;
+    Ok(SessionMetaResponse::from(&meta))
+}
+
+/// Rename a session by id.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the session does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn rename_session(
+    session_id: String,
+    title: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let mut sessions = state.sessions.write().await;
+    let session = sessions
+        .get_mut(&session_id)
+        .ok_or_else(|| format!("Session not found: {session_id}"))?;
+    session.title = title;
+    session.updated_at = chrono::Utc::now().timestamp_millis();
+    Ok(())
+}
+
+/// Delete a session by id.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the session does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_session(session_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut sessions = state.sessions.write().await;
+    sessions
+        .remove(&session_id)
+        .ok_or_else(|| format!("Session not found: {session_id}"))?;
+    Ok(())
+}
+
+/// Toggle pin status on a session.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the session does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn pin_session(session_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut sessions = state.sessions.write().await;
+    let session = sessions
+        .get_mut(&session_id)
+        .ok_or_else(|| format!("Session not found: {session_id}"))?;
+    session.pinned = !session.pinned;
+    session.updated_at = chrono::Utc::now().timestamp_millis();
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Existing Phase 2/3 commands
+// ---------------------------------------------------------------------------
 
 /// Test streaming command that sends [`StudioEvent`] variants through a channel.
 ///
@@ -80,19 +273,25 @@ pub async fn test_stream(channel: Channel<StudioEvent>) -> Result<(), String> {
 /// # Streaming pipeline
 ///
 /// 1. Creates a [`CancellationToken`] and stores an [`ActiveSession`] in app state.
-/// 2. Emits `PhaseStart { phase: "act" }`.
-/// 3. Constructs a [`helios_provider::MockModel`] with a scripted echo response
-///    (Phase 3 demo — Phase 5 replaces with real provider from BYOK settings).
-/// 4. Streams [`helios_core::event::StreamEvent`]s, converting each `TextDelta`
+/// 2. Stores user message in SessionManager for resume/titling.
+/// 3. Emits `PhaseStart { phase: "act" }`.
+/// 4. Constructs a [`helios_provider::MockModel`] with a scripted echo response.
+/// 5. Streams [`helios_core::event::StreamEvent`]s, converting each `TextDelta`
 ///    to a `TokenChunk` event sent on the channel.
-/// 5. After the stream ends (or is cancelled), emits `AssistantMessage` with the
-///    accumulated content (if any), then `PhaseComplete`, and clears the session.
+/// 6. After the stream ends, stores assistant message, checks auto-titling trigger,
+///    emits `AssistantMessage` + `PhaseComplete`, and clears the session.
+///
+/// # Auto-titling (CHAT-14)
+///
+/// After storing the assistant message, checks cumulative user input across all
+/// messages in the session. If `total_user_chars / 4 >= 50` (200+ chars), spawns
+/// a detached task to generate a mock title from the assistant response content
+/// and emit `SessionTitled`. Fires at most once per session (`titled` flag).
 ///
 /// # Cancellation
 ///
 /// `stop_session` calls `CancellationToken::cancel()` on the stored session.
 /// The stream loop uses `tokio::select!` to observe cancellation within one poll.
-/// On cancel: emits `Error { code: "cancelled" }` and skips `AssistantMessage`.
 ///
 /// # Errors
 ///
@@ -125,11 +324,9 @@ pub async fn send_message(
     }
 
     // Ensure active_session is cleared in all exit paths via a guard pattern.
-    // We use a local helper closure called at every return point below.
     let clear_session = {
         let state_ref = state.inner().active_session.clone();
         move || {
-            // Spawn a fire-and-forget clear task — avoids async in drop.
             let arc = state_ref.clone();
             tokio::spawn(async move {
                 let mut lock = arc.write().await;
@@ -137,6 +334,37 @@ pub async fn send_message(
             });
         }
     };
+
+    // --- Store user message in SessionManager for resume/titling ---------
+    {
+        let mut sessions = state.sessions.write().await;
+        // Create session in SessionManager if not yet tracked (Phase 3 send_message
+        // creates session_id locally; Phase 4 promotes it to SessionManager).
+        if sessions.get(&session_id).is_none() {
+            let now = chrono::Utc::now().timestamp_millis();
+            let meta = SessionMeta {
+                id: session_id.clone(),
+                title: "New chat".to_string(),
+                pinned: false,
+                created_at: now,
+                updated_at: now,
+                project_id: None,
+                parent_session_id: None,
+                titled: false,
+                messages: Vec::new(),
+            };
+            sessions.insert(meta);
+        }
+        if let Some(session) = sessions.get_mut(&session_id) {
+            session.messages.push(StoredMessage {
+                id: Uuid::new_v4().to_string(),
+                role: "user".to_string(),
+                content: content.clone(),
+                model: None,
+                created_at: chrono::Utc::now().timestamp_millis(),
+            });
+        }
+    }
 
     // --- Emit PhaseStart ------------------------------------------------
     if let Err(e) = channel.send(StudioEvent::PhaseStart {
@@ -147,10 +375,6 @@ pub async fn send_message(
     }
 
     // --- Build MockModel scripted response (Phase 3 demo) ---------------
-    //
-    // The response echoes the user's message back with a markdown wrapper
-    // and a Rust code block to exercise syntax highlighting. Phase 5 wires
-    // real Anthropic / OpenAI providers from BYOK settings.
     let response_text = format!(
         "I received your message:\n\n> {}\n\nHere is a **streaming response** from \
          Helios Studio.\n\n```rust\nfn main() {{\n    println!(\"Hello from Helios!\");\n}}\
@@ -185,15 +409,6 @@ pub async fn send_message(
     tokio::pin!(stream);
 
     // --- Stream events through the IPC channel --------------------------
-    //
-    // Accumulate text from TextDelta events. A single AssistantMessage is
-    // sent AFTER the loop (not inside) to avoid the double-send bug:
-    // text_turn always ends with MessageStop, so sending inside the arm
-    // AND in the post-loop fallback would emit two AssistantMessage events.
-    //
-    // Post-loop logic:
-    //   - cancelled  → emit Error { code: "cancelled" }, skip AssistantMessage
-    //   - otherwise  → emit AssistantMessage if any content accumulated
     let mut accumulated_content = String::new();
     let mut was_cancelled = false;
 
@@ -205,14 +420,12 @@ pub async fn send_message(
             }
             event = stream.next() => {
                 match event {
-                    None => break, // stream ended naturally
+                    None => break,
                     Some(stream_event) => {
                         use helios_core::event::StreamEvent;
                         match stream_event {
                             StreamEvent::TextDelta { text, index } => {
                                 accumulated_content.push_str(&text);
-                                // 15 ms inter-token delay simulates realistic
-                                // streaming cadence for the Phase 3 demo.
                                 tokio::time::sleep(
                                     std::time::Duration::from_millis(15)
                                 ).await;
@@ -225,12 +438,10 @@ pub async fn send_message(
                                 }
                             }
                             StreamEvent::MessageStop => {
-                                // Stream finished cleanly — break to post-loop handling.
                                 break;
                             }
                             _ => {
-                                // MessageStart, ContentBlockStart, ContentBlockStop,
-                                // MessageDelta, etc. — not surfaced to frontend in Phase 3.
+                                // MessageStart, ContentBlockStart, etc.
                             }
                         }
                     }
@@ -241,25 +452,72 @@ pub async fn send_message(
 
     // --- Post-loop: emit terminal events --------------------------------
     if was_cancelled {
-        // T-03-09: cancellation path — emit Error, skip AssistantMessage.
         let _ = channel.send(StudioEvent::Error {
             message: "Interrupted".to_string(),
             code: "cancelled".to_string(),
         });
-    } else if !accumulated_content.is_empty() {
-        // Normal completion — emit the final assembled message.
-        if let Err(e) = channel.send(StudioEvent::AssistantMessage {
+    } else if !accumulated_content.is_empty()
+        && let Err(e) = channel.send(StudioEvent::AssistantMessage {
             message_id: message_id.clone(),
-            content: accumulated_content,
+            content: accumulated_content.clone(),
             model: "mock-studio".to_string(),
-        }) {
-            clear_session();
-            return Err(e.to_string());
+        })
+    {
+        clear_session();
+        return Err(e.to_string());
+    }
+
+    // --- Store assistant message in SessionManager ----------------------
+    {
+        let mut sessions = state.sessions.write().await;
+        if let Some(session) = sessions.get_mut(&session_id) {
+            session.messages.push(StoredMessage {
+                id: message_id.clone(),
+                role: "assistant".to_string(),
+                content: accumulated_content.clone(),
+                model: Some("mock".to_string()),
+                created_at: chrono::Utc::now().timestamp_millis(),
+            });
+            session.updated_at = chrono::Utc::now().timestamp_millis();
         }
     }
 
-    // Emit PhaseComplete regardless of cancellation so the frontend
-    // can always transition out of the streaming state.
+    // --- Auto-titling: CHAT-14 trigger on cumulative user input tokens ---
+    // Trigger: sum of all user message chars / 4 >= 50 tokens (>= 200 chars).
+    // Never use first user message as title. Title is derived from assistant
+    // response content. Uses MockModel in Phase 4; real provider in Phase 5.
+    if !was_cancelled {
+        let sessions_arc = state.inner().sessions.clone();
+        let sid = session_id.clone();
+        let content_preview = accumulated_content.chars().take(200).collect::<String>();
+        let channel_clone = channel.clone();
+        tokio::spawn(async move {
+            let mut sessions = sessions_arc.write().await;
+            if let Some(session) = sessions.get_mut(&sid)
+                && !session.titled
+            {
+                // Calculate cumulative user input token approximation
+                let user_chars: usize = session
+                    .messages
+                    .iter()
+                    .filter(|m| m.role == "user")
+                    .map(|m| m.content.len())
+                    .sum();
+                if user_chars / 4 >= 50 {
+                    let title = generate_mock_title(&content_preview);
+                    session.title = title.clone();
+                    session.titled = true;
+                    session.updated_at = chrono::Utc::now().timestamp_millis();
+                    let _ = channel_clone.send(StudioEvent::SessionTitled {
+                        session_id: sid,
+                        title,
+                    });
+                }
+            }
+        });
+    }
+
+    // Emit PhaseComplete regardless of cancellation
     let _ = channel.send(StudioEvent::PhaseComplete {
         phase: "act".to_string(),
         success: !was_cancelled,
@@ -272,10 +530,7 @@ pub async fn send_message(
 /// Cancel the currently active session.
 ///
 /// Triggers the [`CancellationToken`] stored in [`AppState::active_session`].
-/// The `send_message` loop observes the cancellation via `tokio::select!` and
-/// emits `StudioEvent::Error { code: "cancelled" }` before exiting.
-///
-/// `CancellationToken::cancel()` is idempotent — calling this after the stream
+/// `CancellationToken::cancel()` is idempotent -- calling this after the stream
 /// has already completed is a no-op (T-03-10: accepted risk, no harm).
 ///
 /// # Errors
@@ -293,16 +548,40 @@ pub async fn stop_session(state: State<'_, AppState>) -> Result<(), String> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// Generate a mock title from assistant response content (Phase 4 demo).
+///
+/// Real model-based titling wires in Phase 5 (BYOK).
+/// Takes first sentence or first 40 chars, whichever is shorter.
+fn generate_mock_title(content: &str) -> String {
+    let cleaned = content.trim().replace('\n', " ");
+    if cleaned.is_empty() {
+        return String::new();
+    }
+    let first_sentence = cleaned
+        .split_terminator(['.', '!', '?'])
+        .next()
+        .unwrap_or(&cleaned);
+    let title: String = first_sentence.chars().take(40).collect();
+    if title.len() < first_sentence.len() {
+        format!("{title}...")
+    } else {
+        title
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Compile-time check: all three commands are annotated correctly.
+    /// Compile-time check: all commands are annotated correctly.
+    /// If this file compiles, Channel<StudioEvent> + #[specta::specta]
+    /// are syntactically correct for all commands including Phase 4 additions.
     #[test]
-    fn test_session_module_compiles() {
-        // If this file compiles, Channel<StudioEvent> + #[specta::specta]
-        // are syntactically correct for all three commands.
-    }
+    fn test_session_module_compiles() {}
 
     /// T-03-09: ActiveSession correctly stores and exposes CancellationToken.
     #[test]
@@ -321,12 +600,71 @@ mod tests {
         );
     }
 
-    /// T-03-10: cancel() is idempotent — calling it twice does not panic.
+    /// T-03-10: cancel() is idempotent -- calling it twice does not panic.
     #[test]
     fn test_cancellation_token_is_idempotent() {
         let token = CancellationToken::new();
         token.cancel();
         token.cancel(); // second call must not panic
         assert!(token.is_cancelled());
+    }
+
+    /// SessionMetaResponse has the expected fields from a SessionMeta conversion.
+    #[test]
+    fn test_session_meta_response_from_session_meta() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let meta = SessionMeta {
+            id: "s1".into(),
+            title: "Test chat".into(),
+            pinned: true,
+            created_at: now,
+            updated_at: now,
+            project_id: Some("proj-1".into()),
+            parent_session_id: None,
+            titled: false,
+            messages: Vec::new(),
+        };
+        let resp = SessionMetaResponse::from(&meta);
+        assert_eq!(resp.id, "s1");
+        assert_eq!(resp.title, "Test chat");
+        assert!(resp.pinned);
+        assert_eq!(resp.project_id.as_deref(), Some("proj-1"));
+        assert!(resp.parent_session_id.is_none());
+    }
+
+    /// generate_mock_title takes first sentence up to 40 chars.
+    #[test]
+    fn test_generate_mock_title_short_sentence() {
+        let title = generate_mock_title("Hello world.");
+        assert_eq!(title, "Hello world");
+    }
+
+    /// generate_mock_title truncates at 40 chars with ellipsis.
+    #[test]
+    fn test_generate_mock_title_long_content() {
+        let long = "This is a very long sentence that exceeds forty characters by quite a lot.";
+        let title = generate_mock_title(long);
+        assert!(
+            title.len() <= 43,
+            "title should be at most 40 chars + '...': {title}"
+        );
+        assert!(
+            title.ends_with("..."),
+            "long title should end with ellipsis: {title}"
+        );
+    }
+
+    /// generate_mock_title handles empty input.
+    #[test]
+    fn test_generate_mock_title_empty() {
+        let title = generate_mock_title("");
+        assert!(title.is_empty());
+    }
+
+    /// generate_mock_title strips newlines.
+    #[test]
+    fn test_generate_mock_title_strips_newlines() {
+        let title = generate_mock_title("Hello\nworld. More text.");
+        assert_eq!(title, "Hello world");
     }
 }

@@ -37,19 +37,25 @@ export const commands = {
 	 *  # Streaming pipeline
 	 * 
 	 *  1. Creates a [`CancellationToken`] and stores an [`ActiveSession`] in app state.
-	 *  2. Emits `PhaseStart { phase: "act" }`.
-	 *  3. Constructs a [`helios_provider::MockModel`] with a scripted echo response
-	 *     (Phase 3 demo — Phase 5 replaces with real provider from BYOK settings).
-	 *  4. Streams [`helios_core::event::StreamEvent`]s, converting each `TextDelta`
+	 *  2. Stores user message in SessionManager for resume/titling.
+	 *  3. Emits `PhaseStart { phase: "act" }`.
+	 *  4. Constructs a [`helios_provider::MockModel`] with a scripted echo response.
+	 *  5. Streams [`helios_core::event::StreamEvent`]s, converting each `TextDelta`
 	 *     to a `TokenChunk` event sent on the channel.
-	 *  5. After the stream ends (or is cancelled), emits `AssistantMessage` with the
-	 *     accumulated content (if any), then `PhaseComplete`, and clears the session.
+	 *  6. After the stream ends, stores assistant message, checks auto-titling trigger,
+	 *     emits `AssistantMessage` + `PhaseComplete`, and clears the session.
+	 * 
+	 *  # Auto-titling (CHAT-14)
+	 * 
+	 *  After storing the assistant message, checks cumulative user input across all
+	 *  messages in the session. If `total_user_chars / 4 >= 50` (200+ chars), spawns
+	 *  a detached task to generate a mock title from the assistant response content
+	 *  and emit `SessionTitled`. Fires at most once per session (`titled` flag).
 	 * 
 	 *  # Cancellation
 	 * 
 	 *  `stop_session` calls `CancellationToken::cancel()` on the stored session.
 	 *  The stream loop uses `tokio::select!` to observe cancellation within one poll.
-	 *  On cancel: emits `Error { code: "cancelled" }` and skips `AssistantMessage`.
 	 * 
 	 *  # Errors
 	 * 
@@ -60,10 +66,7 @@ export const commands = {
 	 *  Cancel the currently active session.
 	 * 
 	 *  Triggers the [`CancellationToken`] stored in [`AppState::active_session`].
-	 *  The `send_message` loop observes the cancellation via `tokio::select!` and
-	 *  emits `StudioEvent::Error { code: "cancelled" }` before exiting.
-	 * 
-	 *  `CancellationToken::cancel()` is idempotent — calling this after the stream
+	 *  `CancellationToken::cancel()` is idempotent -- calling this after the stream
 	 *  has already completed is a no-op (T-03-10: accepted risk, no harm).
 	 * 
 	 *  # Errors
@@ -71,9 +74,109 @@ export const commands = {
 	 *  Returns `Err(String)` if no session is currently active.
 	 */
 	stopSession: () => typedError<null, string>(__TAURI_INVOKE("stop_session")),
+	/**
+	 *  List all sessions for sidebar display.
+	 * 
+	 *  Returns `Vec<SessionMetaResponse>` sorted by most recent `updated_at`.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	listSessions: () => typedError<SessionMetaResponse[], string>(__TAURI_INVOKE("list_sessions")),
+	/**
+	 *  Create a new empty session.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error.
+	 */
+	createSession: (projectId: string | null) => typedError<SessionMetaResponse, string>(__TAURI_INVOKE("create_session", { projectId })),
+	/**
+	 *  Resume a session by id, returning all stored messages.
+	 * 
+	 *  Returns `Vec<StoredMessage>` directly as the IPC result (not streamed
+	 *  through channel events). The channel is used only for the `SessionResumed`
+	 *  lifecycle event signal.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the session does not exist.
+	 */
+	resumeSession: (sessionId: string, channel: Channel<StudioEvent>) => typedError<StoredMessage[], string>(__TAURI_INVOKE("resume_session", { sessionId, channel })),
+	/**
+	 *  Fork a session from a parent, creating a new branch at the given turn index.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the parent session does not exist.
+	 */
+	forkSession: (sessionId: string, fromTurnIndex: number) => typedError<SessionMetaResponse, string>(__TAURI_INVOKE("fork_session", { sessionId, fromTurnIndex })),
+	/**
+	 *  Rename a session by id.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the session does not exist.
+	 */
+	renameSession: (sessionId: string, title: string) => typedError<null, string>(__TAURI_INVOKE("rename_session", { sessionId, title })),
+	/**
+	 *  Delete a session by id.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the session does not exist.
+	 */
+	deleteSession: (sessionId: string) => typedError<null, string>(__TAURI_INVOKE("delete_session", { sessionId })),
+	/**
+	 *  Toggle pin status on a session.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the session does not exist.
+	 */
+	pinSession: (sessionId: string) => typedError<null, string>(__TAURI_INVOKE("pin_session", { sessionId })),
 };
 
 /* Types */
+/**
+ *  Session metadata response for frontend consumption.
+ *  Excludes internal fields (messages, titled) that the frontend doesn't need.
+ */
+export type SessionMetaResponse = {
+	// Session identifier.
+	id: string,
+	// Display title.
+	title: string,
+	// Whether pinned to sidebar top.
+	pinned: boolean,
+	// Unix timestamp (ms) when created.
+	created_at: number,
+	// Unix timestamp (ms) when last updated.
+	updated_at: number,
+	// Project this session belongs to.
+	project_id: string | null,
+	// Parent session ID if forked.
+	parent_session_id: string | null,
+};
+
+/**
+ *  Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
+ *  Fields map 1:1 to Lunaris Episode attributes for drop-in Phase 9 replacement.
+ */
+export type StoredMessage = {
+	// Message identifier.
+	id: string,
+	// Role: `"user"`, `"assistant"`, or `"system"`.
+	role: string,
+	// Text content.
+	content: string,
+	// Model that generated this message (assistant only).
+	model: string | null,
+	// Unix timestamp (ms).
+	created_at: number,
+};
+
 /**
  *  Events streamed from the Tauri backend to the React frontend
  *  via `Channel<StudioEvent>`.
@@ -194,6 +297,12 @@ steps: number } |
 session_id: string; 
 // Number of messages restored from memory.
 message_count: number } | 
+// A session title was auto-generated (CHAT-14).
+{ type: "session_titled"; 
+// Session identifier.
+session_id: string; 
+// The auto-generated title.
+title: string } | 
 // An error occurred in the backend.
 { type: "error"; 
 // Human-readable error message.
