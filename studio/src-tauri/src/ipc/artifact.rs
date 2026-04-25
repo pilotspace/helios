@@ -1,8 +1,12 @@
-//! Artifact IPC commands -- fetch and list artifacts for frontend renderers.
+//! Artifact IPC commands -- fetch, list, update, diff artifacts for frontend.
 //!
 //! This module provides:
 //! - [`artifact_get`]: Fetch full artifact content by ID with ART-19 size limits
 //! - [`artifact_list`]: List all artifact summaries for a session
+//! - [`artifact_update`]: Save user edits as a new MVCC version (Phase 8, ART-06)
+//! - [`artifact_versions`]: Retrieve version history for an artifact (ART-09)
+//! - [`artifact_get_version`]: Fetch a specific version's content (ART-09)
+//! - [`artifact_diff`]: Compute diff hunks between two versions (ART-10)
 //!
 //! # Design
 //!
@@ -19,11 +23,12 @@
 //! pressure.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
 use specta::Type;
 
-use helios_tools_artifact::{ArtifactKind, ArtifactPort};
+use helios_tools_artifact::{ArtifactKind, ArtifactPort, CreatedBy};
 
 // ---------------------------------------------------------------------------
 // Content size limits (ART-19)
@@ -87,6 +92,54 @@ pub struct ArtifactSummaryResponse {
     /// Most recent version identifier.
     pub latest_version_id: String,
 }
+
+/// Response from [`artifact_update`] after creating a new MVCC version.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct ArtifactUpdateResponse {
+    /// Artifact identifier.
+    pub artifact_id: String,
+    /// Newly created version identifier.
+    pub version_id: String,
+    /// Monotonic version number of the new version.
+    pub version_number: u32,
+    /// Who created this version (`"agent"` or `"user"`).
+    pub created_by: String,
+}
+
+/// Version metadata item returned by [`artifact_versions`].
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct VersionInfoResponse {
+    /// Version identifier (prefixed string, e.g. `ver_...`).
+    pub version_id: String,
+    /// Monotonic version number (1, 2, 3, ...).
+    pub version_number: u32,
+    /// Who created this version (`"agent"` or `"user"`).
+    pub created_by: String,
+    /// ISO-8601 timestamp of when this version was created.
+    pub created_at: String,
+    /// Optional description of the change.
+    pub description: Option<String>,
+}
+
+/// A single diff hunk returned by [`artifact_diff`].
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct DiffHunkResponse {
+    /// The diff operation: `"insert"`, `"delete"`, or `"equal"`.
+    pub op: String,
+    /// Starting line in the old content (0-indexed).
+    pub old_start: u32,
+    /// Number of lines affected in old content.
+    pub old_count: u32,
+    /// Starting line in the new content (0-indexed).
+    pub new_start: u32,
+    /// Number of lines affected in new content.
+    pub new_count: u32,
+    /// The text content of this hunk.
+    pub content: String,
+}
+
+/// Timeout for diff computation (T-08-03 DoS mitigation).
+const DIFF_TIMEOUT: Duration = Duration::from_secs(5);
 
 // ---------------------------------------------------------------------------
 // Inner logic (testable without Tauri State)
@@ -170,6 +223,208 @@ async fn artifact_list_inner(
         .collect())
 }
 
+/// Save user edits as a new MVCC version.
+///
+/// # T-08-02 spoofing defense
+///
+/// The `created_by` parameter is validated: only `"user"` is accepted from
+/// the IPC bridge. Agent-authored updates go through the tool dispatch path,
+/// never through IPC. This prevents a compromised frontend from spoofing
+/// agent authorship.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if:
+/// - The `artifact_id` string cannot be parsed
+/// - The artifact does not exist
+/// - `created_by` is not `"user"`
+async fn artifact_update_inner(
+    port: Arc<dyn ArtifactPort>,
+    artifact_id: String,
+    content: String,
+    created_by: String,
+    description: Option<String>,
+) -> Result<ArtifactUpdateResponse, String> {
+    let parsed_id = artifact_id
+        .parse::<helios_tools_artifact::ArtifactId>()
+        .map_err(|e| format!("Invalid artifact ID: {e}"))?;
+
+    // T-08-02: Only "user" is accepted from the IPC bridge.
+    let author = match created_by.as_str() {
+        "user" => CreatedBy::User,
+        other => {
+            return Err(format!(
+                "Invalid created_by value '{other}': IPC updates must use created_by: \"user\""
+            ));
+        },
+    };
+
+    let (version_id, version_number) = port
+        .update_with_author(parsed_id, content, description, author)
+        .await
+        .map_err(|e| format!("Artifact not found: {e}"))?;
+
+    Ok(ArtifactUpdateResponse {
+        artifact_id,
+        version_id: version_id.to_string(),
+        version_number,
+        created_by: "user".to_string(),
+    })
+}
+
+/// Retrieve full version history for an artifact.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the artifact does not exist.
+async fn artifact_versions_inner(
+    port: Arc<dyn ArtifactPort>,
+    artifact_id: String,
+) -> Result<Vec<VersionInfoResponse>, String> {
+    let parsed_id = artifact_id
+        .parse::<helios_tools_artifact::ArtifactId>()
+        .map_err(|e| format!("Invalid artifact ID: {e}"))?;
+
+    let artifact = port
+        .get_full(parsed_id)
+        .await
+        .map_err(|e| format!("Artifact not found: {e}"))?;
+
+    Ok(artifact
+        .versions
+        .into_iter()
+        .map(|v| {
+            let created_by = match v.created_by {
+                CreatedBy::Agent => "agent",
+                CreatedBy::User => "user",
+            };
+            VersionInfoResponse {
+                version_id: v.version_id.to_string(),
+                version_number: v.version_number,
+                created_by: created_by.to_string(),
+                created_at: v.created_at.to_string(),
+                description: v.description,
+            }
+        })
+        .collect())
+}
+
+/// Fetch a specific version's content by version ID.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the artifact or version does not exist.
+async fn artifact_get_version_inner(
+    port: Arc<dyn ArtifactPort>,
+    artifact_id: String,
+    version_id: String,
+) -> Result<ArtifactResponse, String> {
+    let parsed_art_id = artifact_id
+        .parse::<helios_tools_artifact::ArtifactId>()
+        .map_err(|e| format!("Invalid artifact ID: {e}"))?;
+
+    let parsed_ver_id = version_id
+        .parse::<helios_tools_artifact::VersionId>()
+        .map_err(|e| format!("Invalid version ID: {e}"))?;
+
+    // Fetch full artifact to find the specific version's metadata + content.
+    let artifact = port
+        .get_full(parsed_art_id)
+        .await
+        .map_err(|e| format!("Artifact not found: {e}"))?;
+
+    let version = artifact
+        .versions
+        .into_iter()
+        .find(|v| v.version_id == parsed_ver_id)
+        .ok_or_else(|| format!("Version {version_id} not found in artifact {artifact_id}"))?;
+
+    let created_by = match version.created_by {
+        CreatedBy::Agent => "agent",
+        CreatedBy::User => "user",
+    };
+
+    Ok(ArtifactResponse {
+        artifact_id,
+        kind: version.kind.renderer_name().to_string(),
+        title: version.title,
+        content: version.content,
+        version_id: version.version_id.to_string(),
+        version_number: version.version_number,
+        created_by: created_by.to_string(),
+    })
+}
+
+/// Compute diff hunks between two versions of an artifact.
+///
+/// # T-08-03 DoS mitigation
+///
+/// Diff computation is bounded by a 5-second timeout. Content sizes are
+/// already bounded by ART-19 limits (max 1 MB per version).
+///
+/// # Errors
+///
+/// Returns `Err(String)` if either version does not exist, or if the
+/// diff computation exceeds the timeout.
+async fn artifact_diff_inner(
+    port: Arc<dyn ArtifactPort>,
+    artifact_id: String,
+    version_id_a: String,
+    version_id_b: String,
+) -> Result<Vec<DiffHunkResponse>, String> {
+    let parsed_art_id = artifact_id
+        .parse::<helios_tools_artifact::ArtifactId>()
+        .map_err(|e| format!("Invalid artifact ID: {e}"))?;
+
+    let parsed_ver_a = version_id_a
+        .parse::<helios_tools_artifact::VersionId>()
+        .map_err(|e| format!("Invalid version ID (a): {e}"))?;
+
+    let parsed_ver_b = version_id_b
+        .parse::<helios_tools_artifact::VersionId>()
+        .map_err(|e| format!("Invalid version ID (b): {e}"))?;
+
+    let content_a = port
+        .get_version_content(parsed_art_id, parsed_ver_a)
+        .await
+        .map_err(|e| format!("Version A not found: {e}"))?;
+
+    let content_b = port
+        .get_version_content(parsed_art_id, parsed_ver_b)
+        .await
+        .map_err(|e| format!("Version B not found: {e}"))?;
+
+    // T-08-03: bound diff computation with a timeout.
+    let hunks = tokio::time::timeout(DIFF_TIMEOUT, async {
+        tokio::task::spawn_blocking(move || {
+            helios_tools_artifact::diff::diff_lines(&content_a, &content_b)
+        })
+        .await
+    })
+    .await
+    .map_err(|_| "Diff computation timed out (5s limit)".to_string())?
+    .map_err(|e| format!("Diff computation failed: {e}"))?;
+
+    Ok(hunks
+        .into_iter()
+        .map(|h| {
+            let op = match h.op {
+                helios_tools_artifact::DiffOp::Insert => "insert",
+                helios_tools_artifact::DiffOp::Delete => "delete",
+                helios_tools_artifact::DiffOp::Equal => "equal",
+            };
+            DiffHunkResponse {
+                op: op.to_string(),
+                old_start: h.old_start,
+                old_count: h.old_count,
+                new_start: h.new_start,
+                new_count: h.new_count,
+                content: h.content,
+            }
+        })
+        .collect())
+}
+
 // ---------------------------------------------------------------------------
 // Tauri IPC commands
 // ---------------------------------------------------------------------------
@@ -215,6 +470,98 @@ pub async fn artifact_list(
     artifact_list_inner(port, session_id).await
 }
 
+/// Save user edits as a new MVCC version of an artifact.
+///
+/// Creates a new version with `created_by: "user"`. Agent-authored
+/// updates go through the tool dispatch path, never through this IPC
+/// command. See T-08-02 for spoofing defense rationale.
+///
+/// # Errors
+///
+/// Returns `Err(String)` on invalid ID, missing artifact, or invalid
+/// `created_by` value.
+#[tauri::command]
+#[specta::specta]
+pub async fn artifact_update(
+    artifact_id: String,
+    content: String,
+    created_by: String,
+    description: Option<String>,
+    state: tauri::State<'_, crate::app_state::AppState>,
+) -> Result<ArtifactUpdateResponse, String> {
+    let port = {
+        let mgr = state.artifacts.read().await;
+        mgr.arc_port()
+    };
+    artifact_update_inner(port, artifact_id, content, created_by, description).await
+}
+
+/// Retrieve the version history for an artifact.
+///
+/// Returns all versions in creation order (oldest first), including
+/// version number, author, timestamp, and optional description.
+///
+/// # Errors
+///
+/// Returns `Err(String)` on invalid ID or missing artifact.
+#[tauri::command]
+#[specta::specta]
+pub async fn artifact_versions(
+    artifact_id: String,
+    state: tauri::State<'_, crate::app_state::AppState>,
+) -> Result<Vec<VersionInfoResponse>, String> {
+    let port = {
+        let mgr = state.artifacts.read().await;
+        mgr.arc_port()
+    };
+    artifact_versions_inner(port, artifact_id).await
+}
+
+/// Fetch a specific version's content by version ID.
+///
+/// Unlike [`artifact_get`] which returns the latest version, this command
+/// retrieves any historical version by its `version_id`.
+///
+/// # Errors
+///
+/// Returns `Err(String)` on invalid IDs or if the version does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn artifact_get_version(
+    artifact_id: String,
+    version_id: String,
+    state: tauri::State<'_, crate::app_state::AppState>,
+) -> Result<ArtifactResponse, String> {
+    let port = {
+        let mgr = state.artifacts.read().await;
+        mgr.arc_port()
+    };
+    artifact_get_version_inner(port, artifact_id, version_id).await
+}
+
+/// Compute structured diff hunks between two versions of an artifact.
+///
+/// Returns line-level diff hunks with insert/delete/equal operations,
+/// suitable for rendering a side-by-side or unified diff view.
+///
+/// # Errors
+///
+/// Returns `Err(String)` on invalid IDs, missing versions, or diff timeout.
+#[tauri::command]
+#[specta::specta]
+pub async fn artifact_diff(
+    artifact_id: String,
+    version_id_a: String,
+    version_id_b: String,
+    state: tauri::State<'_, crate::app_state::AppState>,
+) -> Result<Vec<DiffHunkResponse>, String> {
+    let port = {
+        let mgr = state.artifacts.read().await;
+        mgr.arc_port()
+    };
+    artifact_diff_inner(port, artifact_id, version_id_a, version_id_b).await
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -234,7 +581,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, _ver_id) = port
-            .create(session_id, ArtifactKind::Code, "main.rs".into(), "fn main() {}".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "main.rs".into(),
+                "fn main() {}".into(),
+            )
             .await
             .expect("create should succeed");
 
@@ -278,12 +630,22 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
 
-        port.create(session_id, ArtifactKind::Code, "file1.rs".into(), "code1".into())
-            .await
-            .expect("create 1");
-        port.create(session_id, ArtifactKind::Markdown, "doc.md".into(), "# Hello".into())
-            .await
-            .expect("create 2");
+        port.create(
+            session_id,
+            ArtifactKind::Code,
+            "file1.rs".into(),
+            "code1".into(),
+        )
+        .await
+        .expect("create 1");
+        port.create(
+            session_id,
+            ArtifactKind::Markdown,
+            "doc.md".into(),
+            "# Hello".into(),
+        )
+        .await
+        .expect("create 2");
 
         let summaries = artifact_list_inner(port, session_id.to_string())
             .await
@@ -336,7 +698,12 @@ mod tests {
         // Code kind has 500KB limit; create artifact with exactly 500KB content
         let content = "x".repeat(500 * 1024);
         let (art_id, _) = port
-            .create(session_id, ArtifactKind::Code, "ok.rs".into(), content.clone())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "ok.rs".into(),
+                content.clone(),
+            )
             .await
             .expect("create artifact at limit");
 
@@ -385,7 +752,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, _v1) = port
-            .create(session_id, ArtifactKind::Code, "main.rs".into(), "fn main() {}".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "main.rs".into(),
+                "fn main() {}".into(),
+            )
             .await
             .expect("create should succeed");
 
@@ -399,7 +771,10 @@ mod tests {
         .await
         .expect("artifact_update_inner should succeed");
 
-        assert!(resp.version_id.starts_with("ver_"), "version_id should start with ver_");
+        assert!(
+            resp.version_id.starts_with("ver_"),
+            "version_id should start with ver_"
+        );
         assert_eq!(resp.version_number, 2);
         assert_eq!(resp.created_by, "user");
 
@@ -432,14 +807,9 @@ mod tests {
     #[tokio::test]
     async fn test_artifact_update_malformed_id_returns_error() {
         let port = test_port();
-        let result = artifact_update_inner(
-            port,
-            "bad-id".into(),
-            "content".into(),
-            "user".into(),
-            None,
-        )
-        .await;
+        let result =
+            artifact_update_inner(port, "bad-id".into(), "content".into(), "user".into(), None)
+                .await;
         assert!(result.is_err(), "should fail for malformed ID");
         assert!(
             result.unwrap_err().contains("Invalid artifact ID"),
@@ -453,7 +823,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, _) = port
-            .create(session_id, ArtifactKind::Code, "test.rs".into(), "v1".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "test.rs".into(),
+                "v1".into(),
+            )
             .await
             .expect("create");
 
@@ -478,7 +853,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, _) = port
-            .create(session_id, ArtifactKind::Code, "main.rs".into(), "v1".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "main.rs".into(),
+                "v1".into(),
+            )
             .await
             .expect("create");
 
@@ -517,7 +897,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, v1_id) = port
-            .create(session_id, ArtifactKind::Code, "main.rs".into(), "v1 content".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "main.rs".into(),
+                "v1 content".into(),
+            )
             .await
             .expect("create");
 
@@ -538,7 +923,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, _) = port
-            .create(session_id, ArtifactKind::Code, "test.rs".into(), "content".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "test.rs".into(),
+                "content".into(),
+            )
             .await
             .expect("create");
 
@@ -553,7 +943,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, v1_id) = port
-            .create(session_id, ArtifactKind::Code, "file.rs".into(), "line1\nline2\n".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "file.rs".into(),
+                "line1\nline2\n".into(),
+            )
             .await
             .expect("create");
 
@@ -571,10 +966,17 @@ mod tests {
         .await
         .expect("artifact_diff_inner should succeed");
 
-        let has_delete = hunks.iter().any(|h| h.op == "delete" && h.content.contains("line2"));
-        let has_insert = hunks.iter().any(|h| h.op == "insert" && h.content.contains("changed"));
+        let has_delete = hunks
+            .iter()
+            .any(|h| h.op == "delete" && h.content.contains("line2"));
+        let has_insert = hunks
+            .iter()
+            .any(|h| h.op == "insert" && h.content.contains("changed"));
         assert!(has_delete, "should have delete hunk for 'line2': {hunks:?}");
-        assert!(has_insert, "should have insert hunk for 'changed': {hunks:?}");
+        assert!(
+            has_insert,
+            "should have insert hunk for 'changed': {hunks:?}"
+        );
     }
 
     #[tokio::test]
@@ -582,7 +984,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, v1_id) = port
-            .create(session_id, ArtifactKind::Code, "same.rs".into(), "same\n".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "same.rs".into(),
+                "same\n".into(),
+            )
             .await
             .expect("create");
 
@@ -596,7 +1003,10 @@ mod tests {
         .await
         .expect("artifact_diff_inner should succeed");
 
-        assert!(hunks.is_empty(), "identical content should produce empty diff: {hunks:?}");
+        assert!(
+            hunks.is_empty(),
+            "identical content should produce empty diff: {hunks:?}"
+        );
     }
 
     #[tokio::test]
@@ -604,7 +1014,12 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
         let (art_id, v1_id) = port
-            .create(session_id, ArtifactKind::Code, "file.rs".into(), "content".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "file.rs".into(),
+                "content".into(),
+            )
             .await
             .expect("create");
 

@@ -249,6 +249,52 @@ export const commands = {
 	 *  Returns `Err(String)` on invalid session ID or storage error.
 	 */
 	artifactList: (sessionId: string) => typedError<ArtifactSummaryResponse[], string>(__TAURI_INVOKE("artifact_list", { sessionId })),
+	/**
+	 *  Save user edits as a new MVCC version of an artifact.
+	 * 
+	 *  Creates a new version with `created_by: "user"`. Agent-authored
+	 *  updates go through the tool dispatch path, never through this IPC
+	 *  command. See T-08-02 for spoofing defense rationale.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on invalid ID, missing artifact, or invalid
+	 *  `created_by` value.
+	 */
+	artifactUpdate: (artifactId: string, content: string, createdBy: string, description: string | null) => typedError<ArtifactUpdateResponse, string>(__TAURI_INVOKE("artifact_update", { artifactId, content, createdBy, description })),
+	/**
+	 *  Retrieve the version history for an artifact.
+	 * 
+	 *  Returns all versions in creation order (oldest first), including
+	 *  version number, author, timestamp, and optional description.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on invalid ID or missing artifact.
+	 */
+	artifactVersions: (artifactId: string) => typedError<VersionInfoResponse[], string>(__TAURI_INVOKE("artifact_versions", { artifactId })),
+	/**
+	 *  Fetch a specific version's content by version ID.
+	 * 
+	 *  Unlike [`artifact_get`] which returns the latest version, this command
+	 *  retrieves any historical version by its `version_id`.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on invalid IDs or if the version does not exist.
+	 */
+	artifactGetVersion: (artifactId: string, versionId: string) => typedError<ArtifactResponse, string>(__TAURI_INVOKE("artifact_get_version", { artifactId, versionId })),
+	/**
+	 *  Compute structured diff hunks between two versions of an artifact.
+	 * 
+	 *  Returns line-level diff hunks with insert/delete/equal operations,
+	 *  suitable for rendering a side-by-side or unified diff view.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on invalid IDs, missing versions, or diff timeout.
+	 */
+	artifactDiff: (artifactId: string, versionIdA: string, versionIdB: string) => typedError<DiffHunkResponse[], string>(__TAURI_INVOKE("artifact_diff", { artifactId, versionIdA, versionIdB })),
 };
 
 /* Types */
@@ -284,6 +330,18 @@ export type ArtifactSummaryResponse = {
 	latest_version_id: string,
 };
 
+// Response from [`artifact_update`] after creating a new MVCC version.
+export type ArtifactUpdateResponse = {
+	// Artifact identifier.
+	artifact_id: string,
+	// Newly created version identifier.
+	version_id: string,
+	// Monotonic version number of the new version.
+	version_number: number,
+	// Who created this version (`"agent"` or `"user"`).
+	created_by: string,
+};
+
 /**
  *  Cost tier for display in the model picker UI.
  * 
@@ -296,6 +354,22 @@ export type CostTier =
 "medium" | 
 // Expensive / frontier models (e.g., Opus, o3).
 "heavy";
+
+// A single diff hunk returned by [`artifact_diff`].
+export type DiffHunkResponse = {
+	// The diff operation: `"insert"`, `"delete"`, or `"equal"`.
+	op: string,
+	// Starting line in the old content (0-indexed).
+	old_start: number,
+	// Number of lines affected in old content.
+	old_count: number,
+	// Starting line in the new content (0-indexed).
+	new_start: number,
+	// Number of lines affected in new content.
+	new_count: number,
+	// The text content of this hunk.
+	content: string,
+};
 
 // Model metadata for the picker UI.
 export type ModelInfo = {
@@ -572,6 +646,20 @@ export type ValidationResult = {
 	models: string[],
 	// Error description if validation failed. Never contains key material.
 	error: string | null,
+};
+
+// Version metadata item returned by [`artifact_versions`].
+export type VersionInfoResponse = {
+	// Version identifier (prefixed string, e.g. `ver_...`).
+	version_id: string,
+	// Monotonic version number (1, 2, 3, ...).
+	version_number: number,
+	// Who created this version (`"agent"` or `"user"`).
+	created_by: string,
+	// ISO-8601 timestamp of when this version was created.
+	created_at: string,
+	// Optional description of the change.
+	description: string | null,
 };
 
 /* Tauri Specta runtime */

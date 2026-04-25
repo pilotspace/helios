@@ -51,6 +51,10 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// - [`ipc::model::set_default_model`] -- Set default model selection (Phase 5)
 /// - [`ipc::artifact::artifact_get`] -- Fetch full artifact content by ID (Phase 7)
 /// - [`ipc::artifact::artifact_list`] -- List artifact summaries for a session (Phase 7)
+/// - [`ipc::artifact::artifact_update`] -- Save user edits as new MVCC version (Phase 8)
+/// - [`ipc::artifact::artifact_versions`] -- Retrieve version history (Phase 8)
+/// - [`ipc::artifact::artifact_get_version`] -- Fetch specific version content (Phase 8)
+/// - [`ipc::artifact::artifact_diff`] -- Compute diff hunks between versions (Phase 8)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -73,6 +77,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::model::set_default_model,
             ipc::artifact::artifact_get,
             ipc::artifact::artifact_list,
+            ipc::artifact::artifact_update,
+            ipc::artifact::artifact_versions,
+            ipc::artifact::artifact_get_version,
+            ipc::artifact::artifact_diff,
         ])
         .events(collect_events![])
 }
