@@ -103,6 +103,26 @@ export function handleEvent(
         break;
       }
 
+      case "rate_limited": {
+        // Rate limit detected — set resilience state for UI banner.
+        useStreamStore.getState().setRateLimit(event.retry_after_ms);
+        break;
+      }
+
+      case "circuit_state": {
+        // Circuit breaker state change — set resilience state for UI pill.
+        const cbState = event.state === "open" ? "open"
+          : event.state === "recovered" ? "recovered"
+          : "exhausted";
+        useStreamStore.getState().setCircuitBreaker(
+          event.provider,
+          cbState as "open" | "recovered" | "exhausted",
+          event.fallback,
+          event.probe_in_ms,
+        );
+        break;
+      }
+
       case "cost_update": {
         // Cost tracking — wired in Phase 10 (AGT-12).
         break;
@@ -187,7 +207,10 @@ export function useEventStream() {
 
       try {
         const sessionId = (await import("../stores/session-store")).useSessionStore.getState().activeSessionId;
-        const result = await commands.sendMessage(content, sessionId, channel);
+        const { useModelStore } = await import("../stores/model-store");
+        const effectiveModel = useModelStore.getState().getEffectiveModel();
+        const modelId = effectiveModel?.id ?? null;
+        const result = await commands.sendMessage(content, sessionId, modelId, channel);
         if (result.status === "error") {
           // Backend returned an error synchronously — interrupt locally.
           useStreamStore.getState().interrupt();

@@ -18,8 +18,10 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { StreamingCaret } from "./StreamingCaret";
 import { BranchNavigator } from "./BranchNavigator";
 import { MessageActions } from "./MessageActions";
+import { AutoBadge } from "./AutoBadge";
 import { useMessageStore } from "../../stores/message-store";
 import { useComposerStore } from "../../stores/composer-store";
+import { useModelStore } from "../../stores/model-store";
 
 interface MessageBubbleProps {
   message: Message;
@@ -169,8 +171,15 @@ function AssistantBubble({
           </p>
         )}
 
-        {/* Model badge — shown once streaming is done */}
+        {/* Model badge — AutoBadge in Auto mode, plain model name in explicit mode */}
         {message.status !== "streaming" && message.model && (
+          <AutoBadge
+            modelName={message.model}
+            visible={useModelStore.getState().selection.mode === "auto"}
+          />
+        )}
+        {/* Explicit mode: show plain model name (no "Auto" prefix) */}
+        {message.status !== "streaming" && message.model && useModelStore.getState().selection.mode !== "auto" && (
           <p className="text-[11px] text-[var(--color-fg-tertiary)] mt-[6px]">
             {message.model}
           </p>

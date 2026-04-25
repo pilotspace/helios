@@ -15,3 +15,6 @@ export { StreamingCaret } from "./StreamingCaret";
 export { JumpToBottom } from "./JumpToBottom";
 export { BranchNavigator } from "./BranchNavigator";
 export { MessageActions } from "./MessageActions";
+export { AutoBadge } from "./AutoBadge";
+export { RateLimitBanner } from "./RateLimitBanner";
+export { CircuitBreakerPill } from "./CircuitBreakerPill";
