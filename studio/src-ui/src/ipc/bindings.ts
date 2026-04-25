@@ -136,9 +136,179 @@ export const commands = {
 	 *  Returns `Err(String)` if the session does not exist.
 	 */
 	pinSession: (sessionId: string) => typedError<null, string>(__TAURI_INVOKE("pin_session", { sessionId })),
+	/**
+	 *  List all registered providers with their status and has_key flags.
+	 * 
+	 *  Returns the full set of 8 default providers (5 cloud + 3 local)
+	 *  with current configuration state.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	listProviders: () => typedError<ProviderEntry[], string>(__TAURI_INVOKE("list_providers")),
+	/**
+	 *  Add a provider by storing its API key (cloud) or endpoint (local).
+	 * 
+	 *  # Flow
+	 * 
+	 *  1. Cloud providers: validate key format, store in OS keychain
+	 *  2. Local providers: validate endpoint URL, store in config
+	 *  3. Update config store: `has_key=true`, `status=Active`
+	 *  4. Return the updated `ProviderEntry`
+	 * 
+	 *  # Security (T-05-09)
+	 * 
+	 *  Key material is stored in the OS keychain via [`KeychainService`],
+	 *  never in plaintext config files.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on validation failure, keychain error, or
+	 *  if the provider ID is unknown.
+	 */
+	addProvider: (providerId: string, apiKey: string | null, endpoint: string | null) => typedError<ProviderEntry, string>(__TAURI_INVOKE("add_provider", { providerId, apiKey, endpoint })),
+	/**
+	 *  Remove a provider by deleting its API key and deactivating it.
+	 * 
+	 *  # Flow
+	 * 
+	 *  1. Delete key from OS keychain (idempotent)
+	 *  2. Update config store: `has_key=false`, `status=Unconfigured`
+	 *  3. Clear endpoint if local provider
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on keychain error or if provider ID is unknown.
+	 */
+	removeProvider: (providerId: string) => typedError<null, string>(__TAURI_INVOKE("remove_provider", { providerId })),
+	/**
+	 *  Validate a provider's API key or endpoint with a test call.
+	 * 
+	 *  # Flow (T-05-08: format validation before network call)
+	 * 
+	 *  1. Validate key format via [`validate_key_format`] -- fail fast on bad format
+	 *  2. Cloud providers: HTTP GET to provider's model list endpoint (10s timeout)
+	 *     - 401/403: "Key rejected by provider."
+	 *     - 429: "Rate limited during validation. Wait 30s and try again."
+	 *  3. Local providers: HTTP GET to `{endpoint}/v1/models`
+	 *     - Unreachable: "Endpoint not reachable. Is {Provider} running?"
+	 * 
+	 *  # Security (T-05-07, T-05-10)
+	 * 
+	 *  - Key passes through memory only during validation; error messages
+	 *    never contain key material.
+	 *  - Validation calls use a 10s timeout to prevent DoS (T-05-10).
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal errors. Validation failures are
+	 *  returned as `Ok(ValidationResult { success: false, .. })`.
+	 */
+	validateProvider: (providerId: string, apiKey: string) => typedError<ValidationResult, string>(__TAURI_INVOKE("validate_provider", { providerId, apiKey })),
+	/**
+	 *  List all models from active providers.
+	 * 
+	 *  Returns a flat list of [`ModelInfo`] from providers with
+	 *  [`ProviderStatus::Active`].
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	listModels: () => typedError<ModelInfo[], string>(__TAURI_INVOKE("list_models")),
+	/**
+	 *  Set the default model for new sessions.
+	 * 
+	 *  Persists the model selection so new conversations use this model
+	 *  by default. The model must exist in at least one registered provider.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the model ID is not found.
+	 */
+	setDefaultModel: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("set_default_model", { modelId })),
 };
 
 /* Types */
+/**
+ *  Cost tier for display in the model picker UI.
+ * 
+ *  Maps to visual indicators (badges, colors) on the frontend.
+ */
+export type CostTier = 
+// Lightweight / cheap models (e.g., Haiku, GPT-4.1-mini).
+"light" | 
+// Mid-range models (e.g., Sonnet, GPT-4.1).
+"medium" | 
+// Expensive / frontier models (e.g., Opus, o3).
+"heavy";
+
+// Model metadata for the picker UI.
+export type ModelInfo = {
+	// Unique model identifier (e.g., `"claude-opus-4"`).
+	id: string,
+	// Human-readable display name (e.g., `"Claude Opus 4"`).
+	name: string,
+	// Short descriptor (e.g., `"Powerful"`, `"Fast"`, `"Balanced"`).
+	descriptor: string,
+	// Cost tier for visual badge display.
+	cost_tier: CostTier,
+	// Context window size in tokens.
+	context_window: number,
+	// Whether the model supports vision/image input.
+	supports_vision: boolean,
+	// Whether the model supports tool use.
+	supports_tools: boolean,
+};
+
+/**
+ *  A registered provider with its models and status.
+ * 
+ *  The `has_key` field is a boolean flag -- the actual key material
+ *  lives exclusively in [`super::keychain::KeychainService`] and never
+ *  crosses IPC to the frontend (threat T-05-04).
+ */
+export type ProviderEntry = {
+	// Unique identifier (e.g., `"anthropic"`, `"ollama"`).
+	id: string,
+	// Human-readable display name (e.g., `"Anthropic"`, `"Ollama"`).
+	name: string,
+	// Underlying provider identity.
+	provider: "anthropic" | "openai" | "gemini" | "azure_openai" | "bedrock" | "ollama" | "vllm" | "lmstudio" | "mock" | "custom",
+	// Cloud vs. local classification.
+	kind: ProviderKind,
+	// Current operational status.
+	status: ProviderStatus,
+	// Optional endpoint URL (required for local providers, optional override for cloud).
+	endpoint: string | null,
+	// Known models available from this provider.
+	models: ModelInfo[],
+	/**
+	 *  Whether the OS keychain has a key stored for this provider.
+	 *  Never the actual key itself (threat T-05-04).
+	 */
+	has_key: boolean,
+};
+
+// Provider kind: cloud (API key required) or local (endpoint URL only).
+export type ProviderKind = 
+// Cloud provider requiring an API key.
+"cloud" | 
+// Local inference server requiring only an endpoint URL.
+"local";
+
+// Provider status in the BYOK registry.
+export type ProviderStatus = 
+// Provider is configured and operational.
+"active" | 
+// Provider encountered an error (e.g., invalid key, unreachable endpoint).
+"error" | 
+// Provider is intentionally disabled by the user.
+"disabled" | 
+// Provider has not been configured yet (default state).
+"unconfigured";
+
 /**
  *  Session metadata response for frontend consumption.
  *  Excludes internal fields (messages, titled) that the frontend doesn't need.
@@ -309,6 +479,21 @@ title: string } |
 message: string; 
 // Machine-readable error code for programmatic handling.
 code: string };
+
+/**
+ *  Result of a provider validation attempt.
+ * 
+ *  Returned by [`validate_provider`] to indicate whether the API key
+ *  or endpoint was accepted by the provider.
+ */
+export type ValidationResult = {
+	// Whether validation succeeded.
+	success: boolean,
+	// Model IDs discovered during validation (cloud: from API; local: from endpoint).
+	models: string[],
+	// Error description if validation failed. Never contains key material.
+	error: string | null,
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {
