@@ -12,3 +12,5 @@ export { MessageBubble } from "./MessageBubble";
 export { MarkdownRenderer } from "./MarkdownRenderer";
 export { StreamingCaret } from "./StreamingCaret";
 export { JumpToBottom } from "./JumpToBottom";
+export { BranchNavigator } from "./BranchNavigator";
+export { MessageActions } from "./MessageActions";

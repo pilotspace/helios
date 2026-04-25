@@ -23,6 +23,9 @@ interface ComposerState {
   /** Whether the "@" mention menu is open. */
   isMentionMenuOpen: boolean;
 
+  /** Message ID being edited (edit-to-branch mode). Null when not editing. */
+  editingMessageId: string | null;
+
   /** Update the textarea text. */
   setText(text: string): void;
 
@@ -52,6 +55,9 @@ interface ComposerState {
   /** Open or close the @mention menu. */
   setMentionMenuOpen(open: boolean): void;
 
+  /** Set the message being edited. Pass null to exit edit mode. */
+  setEditingMessageId(id: string | null): void;
+
   /** Clear text, attachments, chips, and close all menus. */
   reset(): void;
 
@@ -69,6 +75,7 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
   mentionChips: [],
   isSlashMenuOpen: false,
   isMentionMenuOpen: false,
+  editingMessageId: null,
 
   setText(text) {
     set({ text });
@@ -117,6 +124,10 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
     set({ isMentionMenuOpen: open });
   },
 
+  setEditingMessageId(id) {
+    set({ editingMessageId: id });
+  },
+
   reset() {
     // T-03-20: revoke all thumbnail Object URLs before clearing attachments
     const { attachments } = get();
@@ -131,6 +142,7 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
       mentionChips: [],
       isSlashMenuOpen: false,
       isMentionMenuOpen: false,
+      editingMessageId: null,
     });
   },
 

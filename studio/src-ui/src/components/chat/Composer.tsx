@@ -24,7 +24,7 @@ import {
   useCallback,
   type KeyboardEvent,
 } from "react";
-import { ArrowUp, Square, Plus, AtSign } from "lucide-react";
+import { ArrowUp, Square, Plus, AtSign, X } from "lucide-react";
 import { useComposerStore } from "@/stores/composer-store";
 import { useStreamStore } from "@/stores/stream-store";
 import { useMessageStore } from "@/stores/message-store";
@@ -58,6 +58,8 @@ export function Composer() {
   const setSlashMenuOpen = useComposerStore((s) => s.setSlashMenuOpen);
   const addChip = useComposerStore((s) => s.addChip);
   const reset = useComposerStore((s) => s.reset);
+
+  const editingMessageId = useComposerStore((s) => s.editingMessageId);
 
   const isSlashMenuOpen = useComposerStore((s) => s.isSlashMenuOpen);
   const isMentionMenuOpen = useComposerStore((s) => s.isMentionMenuOpen);
@@ -117,6 +119,14 @@ export function Composer() {
   const handleSend = useCallback(async () => {
     const store = useComposerStore.getState();
     if (!store.text.trim() && store.attachments.length === 0) return;
+
+    // When in edit mode, dispatch editMessage instead of addUserMessage (B2 fix)
+    if (store.editingMessageId) {
+      useMessageStore.getState().editMessage(store.editingMessageId, store.text);
+      reset(); // Clears text, attachments, AND editingMessageId
+      return; // Do NOT send to backend as a new message
+    }
+
     const userContent = store.text;
     useMessageStore.getState().addUserMessage(
       store.text,
@@ -140,6 +150,14 @@ export function Composer() {
   // ---------------------------------------------------------------------------
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      // Escape cancels edit mode (B2 fix)
+      if (e.key === "Escape" && editingMessageId) {
+        e.preventDefault();
+        useComposerStore.getState().setEditingMessageId(null);
+        useComposerStore.getState().setText("");
+        return;
+      }
+
       if (e.key === "Enter" && e.metaKey && !e.shiftKey) {
         e.preventDefault();
         if (!isStreaming) handleSend();
@@ -194,6 +212,7 @@ export function Composer() {
       text,
       attachments.length,
       mentionChips,
+      editingMessageId,
       handleSend,
       setText,
       setSlashMenuOpen,
@@ -289,6 +308,33 @@ export function Composer() {
           transition: `border-color var(--duration-instant) var(--ease-workhorse)`,
         }}
       >
+        {/* Editing indicator — shown when in edit-to-branch mode (B2 fix) */}
+        {editingMessageId !== null && (
+          <div
+            className="flex items-center gap-[6px] border-b border-[var(--color-border-subtle)]"
+            style={{ height: "28px", padding: `0 var(--spacing-md)` }}
+          >
+            <span
+              className="text-[var(--color-fg-secondary)]"
+              style={{ fontSize: "12px", lineHeight: 1 }}
+            >
+              Editing message
+            </span>
+            <button
+              type="button"
+              aria-label="Cancel editing"
+              onClick={() => {
+                useComposerStore.getState().setEditingMessageId(null);
+                useComposerStore.getState().setText("");
+              }}
+              className="flex items-center justify-center w-[20px] h-[20px] rounded-[var(--radius-sm)] text-[var(--color-fg-tertiary)] hover:text-[var(--color-fg-primary)] hover:bg-[var(--color-bg-raised)] transition-colors"
+              style={{ transitionDuration: "var(--duration-instant)" }}
+            >
+              <X size={14} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+
         {/* Mention chip row — MentionChipDisplay (03-06) */}
         <MentionChipDisplay chips={mentionChips} onRemove={removeChip} />
 
