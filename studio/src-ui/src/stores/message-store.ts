@@ -5,6 +5,9 @@
  * objects. All mutations produce new object references (no in-place mutation)
  * so React re-renders correctly on state changes.
  *
+ * Phase 4 additions: branch model with parentId/siblingIds for
+ * edit-to-branch (CHAT-08) and regenerate-as-sibling (CHAT-10).
+ *
  * Cross-store access: useStreamStore reads this store via getState().
  */
 import { create } from "zustand";
@@ -13,6 +16,9 @@ import type { Message, UserMessage, AssistantMessage, Attachment, MentionChip } 
 interface MessageState {
   /** Ordered list of conversation messages. */
   messages: Message[];
+
+  /** Tracks which sibling is active at each branch point. Key = first sibling id, value = active sibling id. */
+  activeBranches: Record<string, string>;
 
   /**
    * Append a new user message and return its generated id.
@@ -56,6 +62,50 @@ interface MessageState {
 
   /** Remove all messages and reset to an empty conversation. */
   clearMessages(): void;
+
+  /**
+   * Create a new sibling UserMessage by editing an existing message.
+   * Non-destructive: original message is preserved with updated siblingIds.
+   * Messages after the edit point are removed from the active branch.
+   *
+   * @param messageId  Id of the message to edit.
+   * @param newContent  New text content for the sibling message.
+   * @returns The id of the new sibling message, or "" if messageId not found.
+   */
+  editMessage(messageId: string, newContent: string): string;
+
+  /**
+   * Create a new sibling AssistantMessage with status="streaming".
+   * Non-destructive: original message is preserved with updated siblingIds.
+   *
+   * @param messageId  Id of the assistant message to regenerate.
+   * @returns The id of the new sibling message, or "" if invalid.
+   */
+  regenerateMessage(messageId: string): string;
+
+  /**
+   * Switch the active branch at a given message position.
+   * Updates activeBranches mapping. No-op if targetSiblingId is not in siblingIds.
+   *
+   * @param messageId  Id of the current message at the branch point.
+   * @param targetSiblingId  Id of the sibling to switch to.
+   */
+  switchBranch(messageId: string, targetSiblingId: string): void;
+
+  /**
+   * Get branch navigation info for a message.
+   * Uses defensive fallback: message.siblingIds ?? [message.id].
+   *
+   * @param messageId  Id of the message to query.
+   * @returns Branch info with 1-based current index, total count, and siblingIds.
+   */
+  getBranchInfo(messageId: string): { current: number; total: number; siblingIds: string[] };
+}
+
+/** Helper: safely read siblingIds from any Message, falling back to [message.id] for SystemMessage or Phase 3 messages. */
+function getSiblingIds(msg: Message): string[] {
+  if (msg.role === "system") return [msg.id];
+  return msg.siblingIds ?? [msg.id];
 }
 
 /** Helper: update an assistant message at a known index. Returns new messages array or null if not applicable. */
@@ -75,8 +125,9 @@ function updateAssistantAt(
   ];
 }
 
-export const useMessageStore = create<MessageState>()((set) => ({
+export const useMessageStore = create<MessageState>()((set, get) => ({
   messages: [],
+  activeBranches: {},
 
   addUserMessage(content, attachments = [], chips = []) {
     const id = crypto.randomUUID();
@@ -87,6 +138,7 @@ export const useMessageStore = create<MessageState>()((set) => ({
       attachments,
       mentionChips: chips,
       createdAt: Date.now(),
+      siblingIds: [id],
     };
     set((state) => ({ messages: [...state.messages, msg] }));
     return id;
@@ -100,6 +152,7 @@ export const useMessageStore = create<MessageState>()((set) => ({
       model,
       status: "streaming",
       createdAt: Date.now(),
+      siblingIds: [messageId],
     };
     set((state) => ({ messages: [...state.messages, msg] }));
   },
@@ -153,6 +206,125 @@ export const useMessageStore = create<MessageState>()((set) => ({
   },
 
   clearMessages() {
-    set({ messages: [] });
+    set({ messages: [], activeBranches: {} });
+  },
+
+  editMessage(messageId, newContent) {
+    const state = get();
+    const idx = state.messages.findIndex((m) => m.id === messageId);
+    // T-04-04: validate messageId exists before creating sibling
+    if (idx === -1) return "";
+
+    const original = state.messages[idx];
+    if (original === undefined) return "";
+
+    const newId = crypto.randomUUID();
+
+    // Build updated siblingIds from original (defensive fallback for Phase 3 messages)
+    const originalSiblingIds = getSiblingIds(original);
+    const updatedSiblingIds = [...originalSiblingIds, newId];
+
+    // Create new UserMessage sibling
+    const newMsg: UserMessage = {
+      id: newId,
+      role: "user",
+      content: newContent,
+      attachments: original.role === "user" ? original.attachments : [],
+      mentionChips: original.role === "user" ? original.mentionChips : [],
+      createdAt: Date.now(),
+      parentId: original.role === "user" ? original.parentId : undefined,
+      siblingIds: updatedSiblingIds,
+    };
+
+    // Update original message's siblingIds
+    const updatedOriginal = { ...original, siblingIds: updatedSiblingIds };
+
+    // Keep messages up to and including the original position (with updated siblingIds),
+    // remove everything after the edit point, then append the new message
+    const messagesBefore = state.messages.slice(0, idx).map((m) => {
+      // Update any sibling that shares the same siblingIds group
+      if (m.id === original.id) return updatedOriginal;
+      return m;
+    });
+
+    set({
+      messages: [...messagesBefore, updatedOriginal, newMsg],
+    });
+
+    return newId;
+  },
+
+  regenerateMessage(messageId) {
+    const state = get();
+    const idx = state.messages.findIndex((m) => m.id === messageId);
+    // T-04-06: validate messageId exists and is assistant role
+    if (idx === -1) return "";
+
+    const original = state.messages[idx];
+    if (original === undefined || original.role !== "assistant") return "";
+
+    const newId = crypto.randomUUID();
+
+    // Build updated siblingIds (defensive fallback for Phase 3 messages)
+    const originalSiblingIds = original.siblingIds ?? [original.id];
+    const updatedSiblingIds = [...originalSiblingIds, newId];
+
+    // Create new AssistantMessage sibling with streaming status
+    const newMsg: AssistantMessage = {
+      id: newId,
+      role: "assistant",
+      content: "",
+      model: original.model,
+      status: "streaming",
+      createdAt: Date.now(),
+      parentId: original.parentId,
+      siblingIds: updatedSiblingIds,
+    };
+
+    // Update original message's siblingIds
+    const updatedOriginal: AssistantMessage = { ...original, siblingIds: updatedSiblingIds };
+
+    // Replace original in the array and append new sibling after it
+    const messages = state.messages.map((m) =>
+      m.id === messageId ? updatedOriginal : m,
+    );
+    messages.push(newMsg);
+
+    set({ messages });
+
+    return newId;
+  },
+
+  switchBranch(messageId, targetSiblingId) {
+    const state = get();
+    const msg = state.messages.find((m) => m.id === messageId);
+    if (msg === undefined) return;
+
+    // T-04-05: validate targetSiblingId is in siblingIds
+    const siblingIds = getSiblingIds(msg);
+    if (!siblingIds.includes(targetSiblingId)) return;
+
+    // Update activeBranches to map the branch point to the target sibling
+    set({
+      activeBranches: {
+        ...state.activeBranches,
+        [messageId]: targetSiblingId,
+      },
+    });
+  },
+
+  getBranchInfo(messageId) {
+    const state = get();
+    const msg = state.messages.find((m) => m.id === messageId);
+    if (msg === undefined) {
+      return { current: 0, total: 0, siblingIds: [] };
+    }
+
+    // Defensive fallback for Phase 3 messages without siblingIds
+    const siblingIds = getSiblingIds(msg);
+    const current = siblingIds.indexOf(messageId) + 1; // 1-based for display
+    const total = siblingIds.length;
+
+    return { current, total, siblingIds };
   },
 }));
