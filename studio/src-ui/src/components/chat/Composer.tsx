@@ -73,6 +73,8 @@ export function Composer() {
   const composerWrapperRef = useRef<HTMLDivElement>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
+  /** Tracks whether the mention menu was opened via `@artifact:` trigger. */
+  const [mentionInitialCategory, setMentionInitialCategory] = useState<"artifacts" | null>(null);
 
   // ---------------------------------------------------------------------------
   // Auto-grow textarea
@@ -227,8 +229,15 @@ export function Composer() {
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const newValue = e.target.value;
       setText(newValue);
+      // Detect @artifact: trigger -- auto-open mention menu with Artifacts pre-selected
+      if (newValue.endsWith("@artifact:") && newValue.length > (text?.length ?? 0)) {
+        setMentionInitialCategory("artifacts");
+        setMentionMenuOpen(true);
+        return;
+      }
       // Open mention menu when "@" is typed (deferred via onChange to ensure character is inserted)
       if (newValue.endsWith("@") && newValue.length > (text?.length ?? 0)) {
+        setMentionInitialCategory(null);
         setMentionMenuOpen(true);
       }
     },
@@ -269,29 +278,36 @@ export function Composer() {
         anchorRef={composerWrapperRef}
       />
 
-      {/* @mention menu — anchored to the composer wrapper (03-06) */}
+      {/* @mention menu — anchored to the composer wrapper (03-06, 07-07 artifact picker) */}
       <MentionMenu
         open={isMentionMenuOpen}
         onClose={() => {
           setMentionMenuOpen(false);
-          // Remove the "@" that triggered the menu per UI-SPEC
+          // Remove the "@artifact:" or "@" trigger that opened the menu
           const currentText = useComposerStore.getState().text;
-          if (currentText.endsWith("@")) {
+          if (currentText.endsWith("@artifact:")) {
+            useComposerStore.getState().setText(currentText.slice(0, -"@artifact:".length));
+          } else if (currentText.endsWith("@")) {
             useComposerStore.getState().setText(currentText.slice(0, -1));
           }
+          setMentionInitialCategory(null);
           textareaRef.current?.focus();
         }}
         onSelect={(chip) => {
           addChip(chip);
           setMentionMenuOpen(false);
-          // Remove the "@" trigger from text
+          // Remove the "@artifact:" or "@" trigger from text
           const currentText = useComposerStore.getState().text;
-          if (currentText.endsWith("@")) {
+          if (currentText.endsWith("@artifact:")) {
+            useComposerStore.getState().setText(currentText.slice(0, -"@artifact:".length));
+          } else if (currentText.endsWith("@")) {
             useComposerStore.getState().setText(currentText.slice(0, -1));
           }
+          setMentionInitialCategory(null);
           textareaRef.current?.focus();
         }}
         anchorRef={composerWrapperRef}
+        initialCategory={mentionInitialCategory}
       />
 
       {/* Composer chrome — drag-drop target (03-07) */}

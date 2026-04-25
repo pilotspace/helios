@@ -50,6 +50,10 @@ export interface MentionChip {
   value: string;
   /** Optional filesystem path shown on hover. */
   path?: string;
+  /** Artifact ID when category is "artifacts". */
+  artifactId?: string;
+  /** Artifact kind (e.g. "code", "markdown") when category is "artifacts". */
+  kind?: string;
 }
 
 // ---------------------------------------------------------------------------

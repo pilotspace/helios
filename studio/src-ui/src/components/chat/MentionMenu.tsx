@@ -1,9 +1,13 @@
 /**
- * MentionMenu — two-level category → item picker for @mentions.
+ * MentionMenu -- two-level category -> item picker for @mentions.
  *
  * Triggered when the user types "@" anywhere in the composer.
  * Level 1: category list (Files, URLs, Past chats, Artifacts, Memory, MCP tools).
- * Level 2: mock item list for the selected category (real data in later phases).
+ * Level 2: item list for the selected category.
+ *
+ * The Artifacts category fetches real data from the backend via
+ * `commands.artifactList(sessionId)`. Other categories still use mock data
+ * (to be wired in their respective phases).
  *
  * Selecting an item calls `onSelect` with a `MentionChip`; the chip is rendered
  * above the textarea by `MentionChipDisplay`.
@@ -11,12 +15,12 @@
  * Keyboard behaviour:
  * - Arrow up/down: cmdk native navigation
  * - Enter: select category or item
- * - Esc: if in item list → go back to categories; if in category list → close menu
- * - Backspace on empty search in item list → go back to categories
+ * - Esc: if in item list -> go back to categories; if in category list -> close menu
+ * - Backspace on empty search in item list -> go back to categories
  *
- * Phase 3 uses hardcoded mock data. Real data sources wired in respective phases.
+ * @module
  */
-import { useState, useCallback, type KeyboardEvent, type RefObject } from "react";
+import { useState, useCallback, useEffect, type KeyboardEvent, type RefObject } from "react";
 import {
   Command,
   CommandInput,
@@ -35,8 +39,15 @@ import {
   Wrench,
   ChevronRight,
   ArrowLeft,
+  FileCode,
+  FileText,
+  FileImage,
+  FileJson,
+  Table,
+  Code,
 } from "lucide-react";
 import type { MentionChip } from "../../types/chat";
+import type { ArtifactSummaryResponse } from "../../ipc/bindings";
 
 interface MentionMenuProps {
   /** Whether the popover is open. */
@@ -47,9 +58,11 @@ interface MentionMenuProps {
   onSelect: (chip: MentionChip) => void;
   /** Ref to the composer wrapper for popover anchoring. */
   anchorRef: RefObject<HTMLElement | null>;
+  /** Optional: pre-select "artifacts" category (for @artifact: trigger). */
+  initialCategory?: "artifacts" | null;
 }
 
-/** Category definitions — icons are lucide-react components. */
+/** Category definitions -- icons are lucide-react components. */
 const MENTION_CATEGORIES = [
   { id: "files" as const, label: "Files", Icon: File },
   { id: "urls" as const, label: "URLs", Icon: Globe },
@@ -61,8 +74,11 @@ const MENTION_CATEGORIES = [
 
 type CategoryId = (typeof MENTION_CATEGORIES)[number]["id"];
 
-/** Phase 3 mock items per category. Real data fetched in respective phases. */
-const MOCK_ITEMS: Record<CategoryId, Array<{ id: string; label: string; value: string; path?: string }>> = {
+/** Mock items for non-artifact categories (real data in respective phases). */
+const MOCK_ITEMS: Record<
+  Exclude<CategoryId, "artifacts">,
+  Array<{ id: string; label: string; value: string; path?: string }>
+> = {
   files: [
     { id: "f1", label: "main.rs", value: "src/main.rs", path: "src/main.rs" },
     { id: "f2", label: "Cargo.toml", value: "Cargo.toml", path: "Cargo.toml" },
@@ -74,9 +90,6 @@ const MOCK_ITEMS: Record<CategoryId, Array<{ id: string; label: string; value: s
   "past-chats": [
     { id: "c1", label: "Debug session #42", value: "session-42" },
   ],
-  artifacts: [
-    { id: "a1", label: "Component diagram", value: "artifact-001" },
-  ],
   memory: [
     { id: "m1", label: "Project preferences", value: "mem-001" },
   ],
@@ -85,14 +98,89 @@ const MOCK_ITEMS: Record<CategoryId, Array<{ id: string; label: string; value: s
   ],
 };
 
-export function MentionMenu({ open, onClose, onSelect, anchorRef }: MentionMenuProps) {
-  const [selectedCategory, setSelectedCategory] = useState<CategoryId | null>(null);
+/** Map artifact kind to a Lucide icon for display in the picker. */
+const KIND_ICONS: Record<string, typeof FileCode> = {
+  code: FileCode,
+  markdown: FileText,
+  html: Code,
+  react: Code,
+  jsx: Code,
+  svg: FileImage,
+  mermaid: FileImage,
+  python: FileCode,
+  json: FileJson,
+  yaml: FileText,
+  toml: FileText,
+  csv: Table,
+};
+
+/** Get icon component for an artifact kind, with fallback. */
+function getKindIcon(kind: string): typeof FileCode {
+  return KIND_ICONS[kind.toLowerCase()] ?? Box;
+}
+
+/** Maximum number of artifact results shown in the picker. */
+const MAX_ARTIFACT_RESULTS = 50;
+
+export function MentionMenu({
+  open,
+  onClose,
+  onSelect,
+  anchorRef,
+  initialCategory,
+}: MentionMenuProps) {
+  const [selectedCategory, setSelectedCategory] = useState<CategoryId | null>(
+    initialCategory ?? null,
+  );
+  const [artifactItems, setArtifactItems] = useState<ArtifactSummaryResponse[]>([]);
+  const [artifactLoading, setArtifactLoading] = useState(false);
 
   // Reset category when menu closes
   const handleClose = useCallback(() => {
     setSelectedCategory(null);
+    setArtifactItems([]);
     onClose();
   }, [onClose]);
+
+  // When initialCategory changes (e.g., @artifact: trigger), update state
+  useEffect(() => {
+    if (open && initialCategory) {
+      setSelectedCategory(initialCategory);
+    }
+  }, [open, initialCategory]);
+
+  // Fetch artifacts when "Artifacts" category is selected
+  useEffect(() => {
+    if (selectedCategory !== "artifacts") return;
+
+    let cancelled = false;
+    setArtifactLoading(true);
+
+    void (async () => {
+      try {
+        const { commands } = await import("../../ipc/bindings");
+        const { useSessionStore } = await import("../../stores/session-store");
+        const sessionId = useSessionStore.getState().activeSessionId;
+        if (!sessionId || cancelled) {
+          setArtifactLoading(false);
+          return;
+        }
+        const result = await commands.artifactList(sessionId);
+        if (cancelled) return;
+        if (result.status === "ok") {
+          setArtifactItems(result.data.slice(0, MAX_ARTIFACT_RESULTS));
+        }
+      } catch {
+        // Fetch failed -- show empty state
+      } finally {
+        if (!cancelled) setArtifactLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCategory]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
@@ -101,24 +189,26 @@ export function MentionMenu({ open, onClose, onSelect, anchorRef }: MentionMenuP
         if (selectedCategory !== null) {
           // Go back to category list
           setSelectedCategory(null);
+          setArtifactItems([]);
         } else {
           handleClose();
         }
         return;
       }
-      // Backspace on empty search in item list → go back to categories
+      // Backspace on empty search in item list -> go back to categories
       if (e.key === "Backspace" && selectedCategory !== null) {
         const input = e.currentTarget.querySelector<HTMLInputElement>("[cmdk-input]");
         if (input && input.value === "") {
           e.preventDefault();
           setSelectedCategory(null);
+          setArtifactItems([]);
         }
       }
     },
-    [selectedCategory, handleClose]
+    [selectedCategory, handleClose],
   );
 
-  const handleItemSelect = useCallback(
+  const handleMockItemSelect = useCallback(
     (item: { id: string; label: string; value: string; path?: string }) => {
       if (!selectedCategory) return;
       const chip: MentionChip = {
@@ -131,7 +221,24 @@ export function MentionMenu({ open, onClose, onSelect, anchorRef }: MentionMenuP
       onSelect(chip);
       setSelectedCategory(null);
     },
-    [selectedCategory, onSelect]
+    [selectedCategory, onSelect],
+  );
+
+  const handleArtifactSelect = useCallback(
+    (artifact: ArtifactSummaryResponse) => {
+      const chip: MentionChip = {
+        id: crypto.randomUUID(),
+        category: "artifacts",
+        label: artifact.title,
+        value: artifact.artifact_id,
+        artifactId: artifact.artifact_id,
+        kind: artifact.kind,
+      };
+      onSelect(chip);
+      setSelectedCategory(null);
+      setArtifactItems([]);
+    },
+    [onSelect],
   );
 
   const categoryMeta = selectedCategory
@@ -147,7 +254,7 @@ export function MentionMenu({ open, onClose, onSelect, anchorRef }: MentionMenuP
         sideOffset={8}
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={handleClose}
-        className="w-[360px] max-h-[280px] p-0 shadow-[0_8px_32px_rgba(0,0,0,0.4)]"
+        className="w-[420px] max-h-[280px] p-0 shadow-[0_8px_32px_rgba(0,0,0,0.4)]"
         style={{
           background: "var(--color-bg-raised)",
           border: "1px solid var(--color-border-subtle)",
@@ -168,7 +275,10 @@ export function MentionMenu({ open, onClose, onSelect, anchorRef }: MentionMenuP
               {/* Back header */}
               <button
                 type="button"
-                onClick={() => setSelectedCategory(null)}
+                onClick={() => {
+                  setSelectedCategory(null);
+                  setArtifactItems([]);
+                }}
                 className="flex items-center gap-[var(--spacing-xs)] w-full px-[var(--spacing-sm)] h-[36px] text-[13px] font-[450] hover:bg-[var(--color-bg-panel)] transition-colors"
                 style={{
                   color: "var(--color-fg-primary)",
@@ -187,37 +297,80 @@ export function MentionMenu({ open, onClose, onSelect, anchorRef }: MentionMenuP
                 style={{ borderBottom: "1px solid var(--color-border-subtle)" }}
               />
               <CommandList className="max-h-[200px] overflow-y-auto">
-                <CommandEmpty
-                  className="py-[var(--spacing-md)] text-center text-[13px]"
-                  style={{ color: "var(--color-fg-tertiary)" }}
-                >
-                  No items found.
-                </CommandEmpty>
-                <CommandGroup>
-                  {MOCK_ITEMS[selectedCategory].map((item) => (
-                    <CommandItem
-                      key={item.id}
-                      value={`${item.label} ${item.path ?? ""}`}
-                      onSelect={() => handleItemSelect(item)}
-                      className="h-[32px] px-[var(--spacing-sm)] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450]"
-                      style={{ color: "var(--color-fg-primary)" }}
+                {selectedCategory === "artifacts" ? (
+                  // Artifacts -- real data from backend
+                  <>
+                    <CommandEmpty
+                      className="py-[var(--spacing-md)] text-center text-[13px]"
+                      style={{ color: "var(--color-fg-tertiary)" }}
                     >
-                      <categoryMeta.Icon
-                        className="w-[14px] h-[14px] flex-shrink-0"
-                        style={{ color: "var(--color-fg-secondary)" }}
-                      />
-                      <span className="font-[450]">{item.label}</span>
-                      {item.path && (
-                        <span
-                          className="ml-auto text-[11px] truncate max-w-[160px]"
-                          style={{ color: "var(--color-fg-secondary)" }}
+                      {artifactLoading
+                        ? "Loading artifacts..."
+                        : "No artifacts in this project yet"}
+                    </CommandEmpty>
+                    <CommandGroup>
+                      {artifactItems.map((artifact) => {
+                        const KindIcon = getKindIcon(artifact.kind);
+                        return (
+                          <CommandItem
+                            key={artifact.artifact_id}
+                            value={artifact.title}
+                            onSelect={() => handleArtifactSelect(artifact)}
+                            className="h-[32px] px-[var(--spacing-sm)] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450]"
+                            style={{ color: "var(--color-fg-primary)" }}
+                          >
+                            <KindIcon
+                              className="w-[14px] h-[14px] flex-shrink-0"
+                              style={{ color: "var(--color-fg-secondary)" }}
+                            />
+                            <span className="font-[450] truncate max-w-[220px]">{artifact.title}</span>
+                            <span
+                              className="ml-auto text-[11px] px-[4px] py-[1px] rounded-[var(--radius-sm)] bg-[var(--color-bg-deep)] border border-[var(--color-border-subtle)]"
+                              style={{ color: "var(--color-fg-tertiary)" }}
+                            >
+                              {artifact.kind}
+                            </span>
+                          </CommandItem>
+                        );
+                      })}
+                    </CommandGroup>
+                  </>
+                ) : (
+                  // Other categories -- mock data
+                  <>
+                    <CommandEmpty
+                      className="py-[var(--spacing-md)] text-center text-[13px]"
+                      style={{ color: "var(--color-fg-tertiary)" }}
+                    >
+                      No items found.
+                    </CommandEmpty>
+                    <CommandGroup>
+                      {MOCK_ITEMS[selectedCategory as Exclude<CategoryId, "artifacts">].map((item) => (
+                        <CommandItem
+                          key={item.id}
+                          value={`${item.label} ${item.path ?? ""}`}
+                          onSelect={() => handleMockItemSelect(item)}
+                          className="h-[32px] px-[var(--spacing-sm)] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450]"
+                          style={{ color: "var(--color-fg-primary)" }}
                         >
-                          {item.path}
-                        </span>
-                      )}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
+                          <categoryMeta.Icon
+                            className="w-[14px] h-[14px] flex-shrink-0"
+                            style={{ color: "var(--color-fg-secondary)" }}
+                          />
+                          <span className="font-[450]">{item.label}</span>
+                          {item.path && (
+                            <span
+                              className="ml-auto text-[11px] truncate max-w-[160px]"
+                              style={{ color: "var(--color-fg-secondary)" }}
+                            >
+                              {item.path}
+                            </span>
+                          )}
+                        </CommandItem>
+                      ))}
+                    </CommandGroup>
+                  </>
+                )}
               </CommandList>
             </>
           ) : (

@@ -43,7 +43,7 @@ interface ComposerState {
   /** Remove an attachment by id. */
   removeAttachment(id: string): void;
 
-  /** Add an @mention chip. */
+  /** Add an @mention chip (supports artifact chips with artifactId + kind fields). */
   addChip(chip: MentionChip): void;
 
   /** Remove an @mention chip by id. */
