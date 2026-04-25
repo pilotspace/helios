@@ -155,7 +155,7 @@ impl CircuitBreaker {
                     // Should not happen, but be safe
                     false
                 }
-            }
+            },
         }
     }
 
@@ -168,15 +168,15 @@ impl CircuitBreaker {
             CircuitState::HalfOpen => {
                 guard.state = CircuitState::Closed;
                 guard.opened_at = None;
-            }
+            },
             CircuitState::Closed => {
                 // Already closed, just reset failure count (done above)
-            }
+            },
             CircuitState::Open => {
                 // Unexpected but safe — reset to Closed
                 guard.state = CircuitState::Closed;
                 guard.opened_at = None;
-            }
+            },
         }
     }
 
@@ -192,17 +192,17 @@ impl CircuitBreaker {
                     guard.state = CircuitState::Open;
                     guard.opened_at = Some(Instant::now());
                 }
-            }
+            },
             CircuitState::HalfOpen => {
                 // Probe failed — reopen with fresh timestamp
                 guard.state = CircuitState::Open;
                 guard.opened_at = Some(Instant::now());
                 guard.failure_count = self.config.failure_threshold; // keep at threshold
-            }
+            },
             CircuitState::Open => {
                 // Already open, count the failure anyway
                 guard.failure_count += 1;
-            }
+            },
         }
     }
 
@@ -229,7 +229,7 @@ impl CircuitBreaker {
                 } else {
                     None
                 }
-            }
+            },
             CircuitState::Closed | CircuitState::HalfOpen => None,
         }
     }
@@ -290,7 +290,6 @@ impl ResilientModelWrapper {
     }
 }
 
-// Stub Model impl — Task 2 RED: intentionally unimplemented so tests fail.
 #[async_trait]
 impl Model for ResilientModelWrapper {
     async fn stream(
@@ -298,8 +297,106 @@ impl Model for ResilientModelWrapper {
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
-        // Stub: delegate directly to primary, no retry/circuit/fallback
-        self.primary.stream(req, cancel).await
+        // --- Circuit breaker gate ---
+        if !self.circuit.is_call_permitted() {
+            // Primary circuit is open — try fallback or error.
+            return self.try_fallback_or_circuit_error(&req, &cancel).await;
+        }
+
+        // --- Retry loop with exponential backoff ---
+        let mut last_error: Option<HeliosError> = None;
+        let mut backoff = self.config.initial_backoff;
+
+        for attempt in 1..=self.config.max_retries {
+            // Check cancellation before each attempt
+            if cancel.is_cancelled() {
+                return Err(HeliosError::Cancelled(Cancelled));
+            }
+
+            match self.primary.stream(req.clone(), cancel.clone()).await {
+                Ok(stream) => {
+                    self.circuit.record_success();
+                    return Ok(stream);
+                },
+                Err(err) => {
+                    let retryable = is_retryable_error(&err);
+
+                    if retryable && attempt < self.config.max_retries {
+                        // Emit rate-limit event
+                        if err.to_string().contains("429") || err.to_string().contains("rate_limit")
+                        {
+                            self.emit_event(ResilienceEvent::RateLimited {
+                                retry_after_ms: backoff.as_millis() as u64,
+                            });
+                        }
+                        self.emit_event(ResilienceEvent::RetryAttempt {
+                            attempt,
+                            max: self.config.max_retries,
+                        });
+
+                        // Backoff with cancellation-aware sleep
+                        tokio::select! {
+                            () = tokio::time::sleep(backoff) => {}
+                            () = cancel.cancelled() => {
+                                return Err(HeliosError::Cancelled(Cancelled));
+                            }
+                        }
+
+                        // Exponential increase, capped at max_backoff
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let next_ms =
+                            (backoff.as_millis() as f64 * self.config.backoff_multiplier) as u64;
+                        backoff = Duration::from_millis(next_ms).min(self.config.max_backoff);
+
+                        last_error = Some(err);
+                        continue;
+                    }
+
+                    // Non-retryable or last attempt — record failure in circuit
+                    self.circuit.record_failure();
+
+                    // Check if circuit just opened
+                    if self.circuit.state() == CircuitState::Open {
+                        self.emit_event(ResilienceEvent::CircuitOpened {
+                            probe_in: self.config.pause_duration,
+                        });
+                    }
+
+                    // If all retries exhausted and fallback available, try fallback
+                    if attempt == self.config.max_retries {
+                        if let Some(ref fallback) = self.fallback {
+                            self.emit_event(ResilienceEvent::FallingBack {
+                                from: format!("{:?}", self.primary.spec()),
+                                to: format!("{:?}", fallback.spec()),
+                            });
+                            match fallback.stream(req.clone(), cancel.clone()).await {
+                                Ok(stream) => return Ok(stream),
+                                Err(fallback_err) => {
+                                    return Err(HeliosError::Model(ModelError(format!(
+                                        "primary and fallback both failed: primary={}, fallback={}",
+                                        err, fallback_err
+                                    ))));
+                                },
+                            }
+                        }
+
+                        return Err(HeliosError::Model(ModelError(format!(
+                            "all {} attempts exhausted: {}",
+                            self.config.max_retries, err
+                        ))));
+                    }
+
+                    last_error = Some(err);
+                },
+            }
+        }
+
+        // Should not reach here, but handle gracefully
+        Err(last_error.unwrap_or_else(|| {
+            HeliosError::Model(ModelError(
+                "resilience wrapper: unexpected state".to_string(),
+            ))
+        }))
     }
 
     fn context_window(&self) -> u32 {
@@ -312,6 +409,34 @@ impl Model for ResilientModelWrapper {
 
     fn spec(&self) -> &ModelSpec {
         self.primary.spec()
+    }
+}
+
+impl ResilientModelWrapper {
+    /// Try fallback model when primary circuit is open, or return circuit-open error.
+    async fn try_fallback_or_circuit_error(
+        &self,
+        req: &ModelRequest,
+        cancel: &CancellationToken,
+    ) -> HeliosResult<BoxStream<'static, StreamEvent>> {
+        if let Some(ref fallback) = self.fallback {
+            self.emit_event(ResilienceEvent::FallingBack {
+                from: format!("{:?}", self.primary.spec()),
+                to: format!("{:?}", fallback.spec()),
+            });
+            match fallback.stream(req.clone(), cancel.clone()).await {
+                Ok(stream) => return Ok(stream),
+                Err(fallback_err) => {
+                    return Err(HeliosError::Model(ModelError(format!(
+                        "primary circuit open, fallback failed: {}",
+                        fallback_err
+                    ))));
+                },
+            }
+        }
+        Err(HeliosError::Model(ModelError(
+            "circuit open: primary model unavailable".to_string(),
+        )))
     }
 }
 
@@ -749,7 +874,8 @@ mod tests {
     async fn test_fallback_used_when_primary_circuit_open() {
         let always_fail = AlwaysFailModel::new("503 service unavailable", "primary");
         let fallback_mock = MockModel::builder()
-            .push_text_turn("fallback-response")
+            .push_text_turn("fallback-first-call")
+            .push_text_turn("fallback-circuit-open")
             .build();
         let config = ResilienceConfig {
             failure_threshold: 1,
@@ -759,12 +885,12 @@ mod tests {
         let wrapper = ResilientModelWrapper::new(Arc::new(always_fail), config)
             .with_fallback(Arc::new(fallback_mock));
 
-        // First call: fails, opens circuit
+        // First call: primary fails, retries exhausted, falls back (consumes 1st script)
         let _ = wrapper
             .stream(minimal_request(), CancellationToken::new())
             .await;
 
-        // Second call: circuit open, should use fallback
+        // Second call: circuit open, falls back directly (consumes 2nd script)
         let stream = wrapper
             .stream(minimal_request(), CancellationToken::new())
             .await
@@ -822,8 +948,7 @@ mod tests {
             "ResilienceEvent must be emitted on rate-limit retry"
         );
         match event.expect("just checked is_some") {
-            ResilienceEvent::RateLimited { .. }
-            | ResilienceEvent::RetryAttempt { .. } => {} // OK
+            ResilienceEvent::RateLimited { .. } | ResilienceEvent::RetryAttempt { .. } => {}, // OK
             other => panic!("expected RateLimited or RetryAttempt, got {other:?}"),
         }
     }
@@ -852,7 +977,7 @@ mod tests {
             "ResilienceEvent::CircuitOpened must be emitted when circuit opens"
         );
         match event.expect("just checked is_some") {
-            ResilienceEvent::CircuitOpened { .. } => {} // OK
+            ResilienceEvent::CircuitOpened { .. } => {}, // OK
             other => panic!("expected CircuitOpened, got {other:?}"),
         }
     }
