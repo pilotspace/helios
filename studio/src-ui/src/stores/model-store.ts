@@ -124,12 +124,12 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   },
 
   getDisplayLabel() {
-    const state = get();
-    if (state.selection.mode === "auto") return "Auto";
+    const { selection, availableModels } = get();
+    if (selection.mode === "auto") return "Auto";
 
-    // Explicit mode: find model name
-    const model = state.availableModels.find(
-      (m) => m.id === state.selection.modelId,
+    // Explicit mode: find model name (narrowed via discriminated union)
+    const model = availableModels.find(
+      (m) => m.id === selection.modelId,
     );
     return model?.name ?? "Unknown";
   },

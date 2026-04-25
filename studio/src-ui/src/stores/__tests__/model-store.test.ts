@@ -12,10 +12,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import {
   type ModelInfo,
   type ProviderConfig,
-  type CostTier,
-  type TaskComplexity,
   type ModelSelection,
-  type AutoSelection,
   COST_TIERS,
   selectAutoModel,
   costTierGlyph,
