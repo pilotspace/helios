@@ -1,13 +1,20 @@
 /**
- * useKeyboardShortcuts -- global keyboard shortcuts for Phase 4.
+ * useKeyboardShortcuts -- global keyboard shortcuts for Phase 4 + Phase 7.
  *
- * Registers `keydown` listeners on `window` for:
+ * Phase 4 shortcuts:
  * - **Cmd+Shift+O** -- create a new chat session via IPC
  * - **Cmd+F** -- focus the sidebar search input
  * - **Cmd+\\** -- toggle sidebar collapse/expand
  *
+ * Phase 7 shortcuts (artifact pane):
+ * - **Cmd+.** -- toggle artifact pane visibility
+ * - **Cmd+W** -- close active artifact tab (only when pane visible + has active tab)
+ * - **Cmd+1** through **Cmd+6** -- jump to nth visible tab
+ * - **Cmd+Shift+P** -- toggle Preview/Code mode for active artifact
+ *
  * All shortcuts call `preventDefault()` to avoid browser/OS default action
- * conflicts (T-04-20 mitigation). Cleanup on unmount prevents listener leaks.
+ * conflicts (T-04-20 mitigation). Cmd+W specifically must preventDefault
+ * early to prevent Tauri window close. Cleanup on unmount prevents listener leaks.
  *
  * Does NOT conflict with existing Cmd+Enter (send) or Cmd+Shift+. (stop)
  * shortcuts wired in Composer.tsx.
@@ -16,6 +23,7 @@
  */
 import { useEffect, useCallback } from "react";
 import { useSessionStore } from "../stores/session-store";
+import { useArtifactStore } from "../stores/artifact-store";
 import type { SessionMetadata } from "../types/session";
 
 interface ShortcutHandlers {
@@ -23,6 +31,14 @@ interface ShortcutHandlers {
   onToggleSidebar: () => void;
   /** Focus the sidebar search input. */
   onFocusSearch: () => void;
+  /** Toggle artifact pane visibility (Cmd+.). */
+  onToggleArtifactPane?: () => void;
+  /** Close active artifact tab (Cmd+W). */
+  onCloseArtifactTab?: () => void;
+  /** Jump to nth visible tab (Cmd+1..6). Index is 0-based. */
+  onJumpToTab?: (index: number) => void;
+  /** Toggle Preview/Code mode (Cmd+Shift+P). */
+  onTogglePreviewCode?: () => void;
 }
 
 /**
@@ -31,6 +47,10 @@ interface ShortcutHandlers {
 export function useKeyboardShortcuts({
   onToggleSidebar,
   onFocusSearch,
+  onToggleArtifactPane,
+  onCloseArtifactTab,
+  onJumpToTab,
+  onTogglePreviewCode,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -64,6 +84,13 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      // Cmd+Shift+P -- toggle Preview/Code mode (Phase 7)
+      if (e.metaKey && e.shiftKey && e.key === "P") {
+        e.preventDefault();
+        onTogglePreviewCode?.();
+        return;
+      }
+
       // Cmd+F -- focus sidebar search
       if (e.metaKey && !e.shiftKey && e.key === "f") {
         e.preventDefault();
@@ -77,9 +104,46 @@ export function useKeyboardShortcuts({
         onToggleSidebar();
         return;
       }
+
+      // Cmd+. -- toggle artifact pane (Phase 7)
+      if (e.metaKey && !e.shiftKey && e.key === ".") {
+        e.preventDefault();
+        onToggleArtifactPane?.();
+        return;
+      }
+
+      // Cmd+W -- close active artifact tab (Phase 7)
+      // Only intercept when pane is visible AND has an active tab;
+      // otherwise let Tauri/OS handle the default Cmd+W behavior.
+      if (e.metaKey && !e.shiftKey && e.key === "w") {
+        const artStore = useArtifactStore.getState();
+        if (onCloseArtifactTab && artStore.paneVisible && artStore.activeTabId) {
+          e.preventDefault();
+          onCloseArtifactTab();
+        }
+        return;
+      }
+
+      // Cmd+1 through Cmd+6 -- jump to nth visible tab (Phase 7)
+      if (e.metaKey && !e.shiftKey && !e.altKey) {
+        const num = parseInt(e.key, 10);
+        if (num >= 1 && num <= 6 && onJumpToTab) {
+          e.preventDefault();
+          onJumpToTab(num - 1);
+          return;
+        }
+      }
     };
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onToggleSidebar, onFocusSearch, createNewChat]);
+  }, [
+    onToggleSidebar,
+    onFocusSearch,
+    createNewChat,
+    onToggleArtifactPane,
+    onCloseArtifactTab,
+    onJumpToTab,
+    onTogglePreviewCode,
+  ]);
 }
