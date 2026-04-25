@@ -49,6 +49,8 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// - [`ipc::model::validate_provider`] -- Test API key with provider call (Phase 5)
 /// - [`ipc::model::list_models`] -- List models from active providers (Phase 5)
 /// - [`ipc::model::set_default_model`] -- Set default model selection (Phase 5)
+/// - [`ipc::artifact::artifact_get`] -- Fetch full artifact content by ID (Phase 7)
+/// - [`ipc::artifact::artifact_list`] -- List artifact summaries for a session (Phase 7)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -69,6 +71,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::model::validate_provider,
             ipc::model::list_models,
             ipc::model::set_default_model,
+            ipc::artifact::artifact_get,
+            ipc::artifact::artifact_list,
         ])
         .events(collect_events![])
 }
@@ -104,6 +108,7 @@ pub fn run() -> Result<(), tauri::Error> {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);

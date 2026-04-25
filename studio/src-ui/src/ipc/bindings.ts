@@ -228,9 +228,62 @@ export const commands = {
 	 *  Returns `Err(String)` if the model ID is not found.
 	 */
 	setDefaultModel: (modelId: string) => typedError<null, string>(__TAURI_INVOKE("set_default_model", { modelId })),
+	/**
+	 *  Fetch full artifact content by ID.
+	 * 
+	 *  Parses the artifact ID, retrieves the latest version via [`ArtifactPort`],
+	 *  enforces ART-19 content size limits, and returns an [`ArtifactResponse`].
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on invalid ID, missing artifact, or oversized content.
+	 */
+	artifactGet: (artifactId: string) => typedError<ArtifactResponse, string>(__TAURI_INVOKE("artifact_get", { artifactId })),
+	/**
+	 *  List all artifact summaries for a session.
+	 * 
+	 *  Returns summaries sorted by creation time (most recent first).
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on invalid session ID or storage error.
+	 */
+	artifactList: (sessionId: string) => typedError<ArtifactSummaryResponse[], string>(__TAURI_INVOKE("artifact_list", { sessionId })),
 };
 
 /* Types */
+// Full artifact content returned by [`artifact_get`].
+export type ArtifactResponse = {
+	// Artifact identifier (prefixed string, e.g. `art_...`).
+	artifact_id: string,
+	// Renderer kind name (e.g. `"code"`, `"markdown"`).
+	kind: string,
+	// Human-readable title.
+	title: string,
+	// Full content of the latest (or requested) version.
+	content: string,
+	// Version identifier (prefixed string, e.g. `ver_...`).
+	version_id: string,
+	// Monotonic version number (1, 2, 3, ...).
+	version_number: number,
+	// Who created this version (`"agent"` or `"user"`).
+	created_by: string,
+};
+
+// Lightweight artifact summary returned by [`artifact_list`].
+export type ArtifactSummaryResponse = {
+	// Artifact identifier.
+	artifact_id: string,
+	// Human-readable title.
+	title: string,
+	// Renderer kind name.
+	kind: string,
+	// Number of MVCC versions.
+	version_count: number,
+	// Most recent version identifier.
+	latest_version_id: string,
+};
+
 /**
  *  Cost tier for display in the model picker UI.
  * 

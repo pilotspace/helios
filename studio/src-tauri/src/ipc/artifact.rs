@@ -30,17 +30,13 @@ use helios_tools_artifact::{ArtifactKind, ArtifactPort};
 // ---------------------------------------------------------------------------
 
 /// Maximum content size in bytes for Markdown artifacts.
-#[allow(dead_code)] // Used in GREEN phase implementation + tests
 const LIMIT_MARKDOWN: usize = 200 * 1024; // 200 KB
 /// Maximum content size in bytes for Code, JSON, SVG, Python, CSV, Mermaid.
-#[allow(dead_code)] // Used in GREEN phase implementation + tests
 const LIMIT_STANDARD: usize = 500 * 1024; // 500 KB
 /// Maximum content size in bytes for HTML and React artifacts.
-#[allow(dead_code)] // Used in GREEN phase implementation + tests
 const LIMIT_RICH: usize = 1024 * 1024; // 1 MB
 
 /// Return the ART-19 content size limit (in bytes) for a given artifact kind.
-#[allow(dead_code)] // Used in GREEN phase implementation + tests
 fn content_limit(kind: ArtifactKind) -> usize {
     match kind {
         ArtifactKind::Markdown => LIMIT_MARKDOWN,
@@ -105,10 +101,43 @@ pub struct ArtifactSummaryResponse {
 /// - The artifact does not exist in the port
 /// - The content exceeds the ART-19 size limit for its kind
 async fn artifact_get_inner(
-    _port: Arc<dyn ArtifactPort>,
-    _artifact_id: String,
+    port: Arc<dyn ArtifactPort>,
+    artifact_id: String,
 ) -> Result<ArtifactResponse, String> {
-    todo!("RED phase: implement in GREEN commit")
+    let parsed_id = artifact_id
+        .parse::<helios_tools_artifact::ArtifactId>()
+        .map_err(|e| format!("Invalid artifact ID: {e}"))?;
+
+    let version = port
+        .get(parsed_id, None)
+        .await
+        .map_err(|e| format!("Artifact not found: {e}"))?;
+
+    // ART-19: enforce content size limit before serialising to frontend
+    let limit = content_limit(version.kind);
+    if version.content.len() > limit {
+        return Err(format!(
+            "Content exceeds size limit for {:?}: {} bytes > {} bytes",
+            version.kind,
+            version.content.len(),
+            limit,
+        ));
+    }
+
+    let created_by = match version.created_by {
+        helios_tools_artifact::CreatedBy::Agent => "agent",
+        helios_tools_artifact::CreatedBy::User => "user",
+    };
+
+    Ok(ArtifactResponse {
+        artifact_id,
+        kind: version.kind.renderer_name().to_string(),
+        title: version.title,
+        content: version.content,
+        version_id: version.version_id.to_string(),
+        version_number: version.version_number,
+        created_by: created_by.to_string(),
+    })
 }
 
 /// List artifact summaries for a session.
@@ -117,10 +146,28 @@ async fn artifact_get_inner(
 ///
 /// Returns `Err(String)` if the `session_id` string cannot be parsed.
 async fn artifact_list_inner(
-    _port: Arc<dyn ArtifactPort>,
-    _session_id: String,
+    port: Arc<dyn ArtifactPort>,
+    session_id: String,
 ) -> Result<Vec<ArtifactSummaryResponse>, String> {
-    todo!("RED phase: implement in GREEN commit")
+    let parsed_sid = session_id
+        .parse::<helios_tools_artifact::types::SessionId>()
+        .map_err(|e| format!("Invalid session ID: {e}"))?;
+
+    let summaries = port
+        .list(parsed_sid, None)
+        .await
+        .map_err(|e| format!("Failed to list artifacts: {e}"))?;
+
+    Ok(summaries
+        .into_iter()
+        .map(|s| ArtifactSummaryResponse {
+            artifact_id: s.id.to_string(),
+            title: s.title,
+            kind: s.kind.renderer_name().to_string(),
+            version_count: s.version_count,
+            latest_version_id: s.latest_version_id.to_string(),
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------------------
