@@ -23,6 +23,7 @@ pub mod types;
 
 // Re-exports for ergonomic downstream use.
 pub use port::ArtifactPort;
+pub use store::InMemoryArtifactStore;
 pub use types::{
     Artifact, ArtifactId, ArtifactKind, ArtifactSummary, ArtifactVersion, CreatedBy, DiffHunk,
     DiffOp, VersionId,
