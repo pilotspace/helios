@@ -24,13 +24,53 @@ export const commands = {
 	 * 
 	 *  Sends four events in sequence to prove the `Channel<StudioEvent>` pipeline
 	 *  works end-to-end: two `TokenChunk`, one `AssistantMessage`, one `PhaseComplete`.
-	 *  This command is replaced with real session streaming in Phase 3.
+	 *  Kept from Phase 2 for integration test continuity.
 	 * 
 	 *  # Errors
 	 * 
 	 *  Returns `Err(String)` if the channel send fails (e.g., frontend window closed).
 	 */
 	testStream: (channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("test_stream", { channel })),
+	/**
+	 *  Send a user message and stream the assistant response through a [`Channel`].
+	 * 
+	 *  # Streaming pipeline
+	 * 
+	 *  1. Creates a [`CancellationToken`] and stores an [`ActiveSession`] in app state.
+	 *  2. Emits `PhaseStart { phase: "act" }`.
+	 *  3. Constructs a [`helios_provider::MockModel`] with a scripted echo response
+	 *     (Phase 3 demo — Phase 5 replaces with real provider from BYOK settings).
+	 *  4. Streams [`helios_core::event::StreamEvent`]s, converting each `TextDelta`
+	 *     to a `TokenChunk` event sent on the channel.
+	 *  5. After the stream ends (or is cancelled), emits `AssistantMessage` with the
+	 *     accumulated content (if any), then `PhaseComplete`, and clears the session.
+	 * 
+	 *  # Cancellation
+	 * 
+	 *  `stop_session` calls `CancellationToken::cancel()` on the stored session.
+	 *  The stream loop uses `tokio::select!` to observe cancellation within one poll.
+	 *  On cancel: emits `Error { code: "cancelled" }` and skips `AssistantMessage`.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on channel send failure or model stream error.
+	 */
+	sendMessage: (content: string, channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("send_message", { content, channel })),
+	/**
+	 *  Cancel the currently active session.
+	 * 
+	 *  Triggers the [`CancellationToken`] stored in [`AppState::active_session`].
+	 *  The `send_message` loop observes the cancellation via `tokio::select!` and
+	 *  emits `StudioEvent::Error { code: "cancelled" }` before exiting.
+	 * 
+	 *  `CancellationToken::cancel()` is idempotent — calling this after the stream
+	 *  has already completed is a no-op (T-03-10: accepted risk, no harm).
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if no session is currently active.
+	 */
+	stopSession: () => typedError<null, string>(__TAURI_INVOKE("stop_session")),
 };
 
 /* Types */

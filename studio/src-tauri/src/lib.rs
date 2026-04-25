@@ -32,14 +32,16 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// # Commands registered
 ///
 /// - [`ipc::health::health_check`] — AppState access verification
-/// - [`ipc::session::test_stream`] — `Channel<StudioEvent>` streaming demo
-///
-/// Real commands (start_session, stop_session, etc.) are added in Phase 3.
+/// - [`ipc::session::test_stream`] — `Channel<StudioEvent>` streaming demo (Phase 2)
+/// - [`ipc::session::send_message`] — MockModel streaming pipeline (Phase 3)
+/// - [`ipc::session::stop_session`] — CancellationToken abort (Phase 3)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             ipc::health::health_check,
             ipc::session::test_stream,
+            ipc::session::send_message,
+            ipc::session::stop_session,
         ])
         .events(collect_events![])
 }

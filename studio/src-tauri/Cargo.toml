@@ -27,8 +27,11 @@ tracing    = { workspace = true }
 # Helios engine crates consumed as path deps.
 # Not yet wired in code (Plan 02-02 adds AppState + IPC commands);
 # registered now so the workspace dependency graph is correct.
-helios-core   = { path = "../../crates/helios-core" }
-helios-engine = { path = "../../crates/helios-engine" }
+helios-core     = { path = "../../crates/helios-core", features = ["testing"] }
+helios-engine   = { path = "../../crates/helios-engine" }
+helios-provider = { path = "../../crates/helios-provider" }
+futures         = { workspace = true }
+uuid            = { workspace = true, features = ["v4"] }
 specta = { version = "2.0.0-rc.24", features = ["derive"] }
 tauri-specta = { version = "2.0.0-rc.24", features = ["typescript"] }
 tokio-util = { workspace = true, features = ["rt"] }
