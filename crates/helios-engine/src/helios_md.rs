@@ -11,6 +11,14 @@
 //! 3. Project ancestor walk — see [`walk_up`]. Emitted deepest-first (project
 //!    root LAST) so the project root body wins any section-header collision.
 //!
+//! # `paths:` frontmatter glob-conditional gating
+//!
+//! Each HELIOS.md file may contain YAML frontmatter (between `---` delimiters)
+//! with a `paths:` field listing glob patterns. When present, the file is only
+//! included when at least one pattern matches a file in the current working
+//! directory. Files without frontmatter are always included (backward
+//! compatible). Frontmatter is stripped from composed output.
+//!
 //! # 200 KiB budget
 //!
 //! After merging, the composed text is truncated at a char-boundary to at
@@ -173,9 +181,9 @@ fn parse_paths_from_yaml(yaml: &str) -> Option<Vec<String>> {
     for line in yaml.lines() {
         let trimmed = line.trim();
 
-        if trimmed.starts_with("paths:") {
+        if let Some(after_key) = trimmed.strip_prefix("paths:") {
             // Check for inline value after `paths:` (e.g., `paths: []`).
-            let after_key = trimmed.strip_prefix("paths:").unwrap_or("").trim();
+            let after_key = after_key.trim();
             if after_key.is_empty() {
                 // Block-style list follows on subsequent lines.
                 in_paths = true;
