@@ -3413,8 +3413,11 @@ version = "0.1.0-alpha.0"
 name = "helios-studio"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "chrono",
+ "futures",
  "helios-core",
  "helios-engine",
+ "helios-provider",
  "serde",
  "serde_json",
  "specta",
@@ -3430,6 +3433,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

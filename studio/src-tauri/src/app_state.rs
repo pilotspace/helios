@@ -172,4 +172,105 @@ mod tests {
         token.cancel();
         assert!(session.cancel.is_cancelled());
     }
+
+    #[test]
+    fn test_session_manager_create_returns_new_chat_title() {
+        let mut mgr = SessionManager::new();
+        let session = mgr.create(None);
+        assert_eq!(session.title, "New chat");
+        assert!(!session.pinned);
+        assert!(!session.titled);
+        assert!(session.messages.is_empty());
+        assert!(session.project_id.is_none());
+        assert!(session.parent_session_id.is_none());
+        // Timestamps should be recent (within last 5 seconds)
+        let now = chrono::Utc::now().timestamp_millis();
+        assert!((now - session.created_at).abs() < 5000);
+        assert!((now - session.updated_at).abs() < 5000);
+    }
+
+    #[test]
+    fn test_session_manager_list_empty_initially() {
+        let mgr = SessionManager::new();
+        assert!(mgr.list().is_empty());
+    }
+
+    #[test]
+    fn test_session_manager_remove_returns_session() {
+        let mut mgr = SessionManager::new();
+        let session = mgr.create(Some("proj-1".to_string()));
+        let id = session.id.clone();
+        let removed = mgr.remove(&id);
+        assert!(removed.is_some());
+        assert_eq!(removed.unwrap().id, id);
+        assert!(mgr.list().is_empty());
+    }
+
+    #[test]
+    fn test_session_manager_remove_nonexistent_returns_none() {
+        let mut mgr = SessionManager::new();
+        assert!(mgr.remove("nonexistent").is_none());
+    }
+
+    #[test]
+    fn test_session_manager_get_by_id() {
+        let mut mgr = SessionManager::new();
+        let session = mgr.create(None);
+        let id = session.id.clone();
+        assert!(mgr.get(&id).is_some());
+        assert_eq!(mgr.get(&id).unwrap().title, "New chat");
+        assert!(mgr.get("nonexistent").is_none());
+    }
+
+    #[test]
+    fn test_session_manager_fork_copies_messages_up_to_turn() {
+        let mut mgr = SessionManager::new();
+        let session = mgr.create(None);
+        let parent_id = session.id.clone();
+
+        // Add messages to parent via get_mut
+        if let Some(parent) = mgr.get_mut(&parent_id) {
+            for i in 0..5 {
+                parent.messages.push(StoredMessage {
+                    id: format!("msg-{i}"),
+                    role: if i % 2 == 0 { "user".to_string() } else { "assistant".to_string() },
+                    content: format!("Message {i}"),
+                    model: None,
+                    created_at: chrono::Utc::now().timestamp_millis(),
+                });
+            }
+        }
+
+        let forked = mgr.fork(&parent_id, 3).expect("fork should succeed");
+        assert_eq!(forked.messages.len(), 3);
+        assert_eq!(forked.parent_session_id.as_deref(), Some(parent_id.as_str()));
+        assert!(forked.title.contains("fork"));
+        assert!(!forked.titled);
+    }
+
+    #[test]
+    fn test_session_manager_fork_nonexistent_returns_none() {
+        let mut mgr = SessionManager::new();
+        assert!(mgr.fork("nonexistent", 0).is_none());
+    }
+
+    #[test]
+    fn test_session_manager_insert_adds_pre_built_session() {
+        let mut mgr = SessionManager::new();
+        let now = chrono::Utc::now().timestamp_millis();
+        let meta = SessionMeta {
+            id: "custom-id-123".to_string(),
+            title: "Custom session".to_string(),
+            pinned: true,
+            created_at: now,
+            updated_at: now,
+            project_id: Some("proj-x".to_string()),
+            parent_session_id: None,
+            titled: false,
+            messages: Vec::new(),
+        };
+        mgr.insert(meta);
+        assert_eq!(mgr.list().len(), 1);
+        assert_eq!(mgr.get("custom-id-123").unwrap().title, "Custom session");
+    }
 }

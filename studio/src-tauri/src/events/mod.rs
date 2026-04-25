@@ -229,9 +229,13 @@ mod tests {
                 message: "oops".into(),
                 code: "internal".into(),
             },
+            StudioEvent::SessionTitled {
+                session_id: "s2".into(),
+                title: "Auto-generated title".into(),
+            },
         ];
 
-        assert_eq!(variants.len(), 13, "must cover all 13 StudioEvent variants");
+        assert_eq!(variants.len(), 14, "must cover all 14 StudioEvent variants");
 
         for variant in &variants {
             let json =

@@ -36,3 +36,4 @@ specta = { version = "2.0.0-rc.24", features = ["derive"] }
 tauri-specta = { version = "2.0.0-rc.24", features = ["typescript"] }
 tokio-util = { workspace = true, features = ["rt"] }
 specta-typescript = "0.0.11"
+chrono = { workspace = true }
