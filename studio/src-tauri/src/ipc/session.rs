@@ -297,12 +297,11 @@ pub async fn stop_session(state: State<'_, AppState>) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// Compile-time check: all three commands are annotated correctly.
+    /// Compile-time check: all commands are annotated correctly.
+    /// If this file compiles, Channel<StudioEvent> + #[specta::specta]
+    /// are syntactically correct for all commands including Phase 4 additions.
     #[test]
-    fn test_session_module_compiles() {
-        // If this file compiles, Channel<StudioEvent> + #[specta::specta]
-        // are syntactically correct for all three commands.
-    }
+    fn test_session_module_compiles() {}
 
     /// T-03-09: ActiveSession correctly stores and exposes CancellationToken.
     #[test]
@@ -321,12 +320,65 @@ mod tests {
         );
     }
 
-    /// T-03-10: cancel() is idempotent — calling it twice does not panic.
+    /// T-03-10: cancel() is idempotent -- calling it twice does not panic.
     #[test]
     fn test_cancellation_token_is_idempotent() {
         let token = CancellationToken::new();
         token.cancel();
         token.cancel(); // second call must not panic
         assert!(token.is_cancelled());
+    }
+
+    /// SessionMetaResponse has the expected fields from a SessionMeta conversion.
+    #[test]
+    fn test_session_meta_response_from_session_meta() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let meta = SessionMeta {
+            id: "s1".into(),
+            title: "Test chat".into(),
+            pinned: true,
+            created_at: now,
+            updated_at: now,
+            project_id: Some("proj-1".into()),
+            parent_session_id: None,
+            titled: false,
+            messages: Vec::new(),
+        };
+        let resp = SessionMetaResponse::from(&meta);
+        assert_eq!(resp.id, "s1");
+        assert_eq!(resp.title, "Test chat");
+        assert!(resp.pinned);
+        assert_eq!(resp.project_id.as_deref(), Some("proj-1"));
+        assert!(resp.parent_session_id.is_none());
+    }
+
+    /// generate_mock_title takes first sentence up to 40 chars.
+    #[test]
+    fn test_generate_mock_title_short_sentence() {
+        let title = generate_mock_title("Hello world.");
+        assert_eq!(title, "Hello world");
+    }
+
+    /// generate_mock_title truncates at 40 chars with ellipsis.
+    #[test]
+    fn test_generate_mock_title_long_content() {
+        let long = "This is a very long sentence that exceeds forty characters by quite a lot.";
+        let title = generate_mock_title(long);
+        assert!(title.len() <= 43, "title should be at most 40 chars + '...': {title}");
+        assert!(title.ends_with("..."), "long title should end with ellipsis: {title}");
+    }
+
+    /// generate_mock_title handles empty input.
+    #[test]
+    fn test_generate_mock_title_empty() {
+        let title = generate_mock_title("");
+        assert!(title.is_empty());
+    }
+
+    /// generate_mock_title strips newlines.
+    #[test]
+    fn test_generate_mock_title_strips_newlines() {
+        let title = generate_mock_title("Hello\nworld. More text.");
+        assert_eq!(title, "Hello world");
     }
 }
