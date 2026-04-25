@@ -9,8 +9,15 @@
 //! user-facing BYOK configuration that feeds into building `ProviderRegistry`
 //! instances.
 
+use std::sync::Arc;
+
 use helios_core::model::Provider;
+use helios_core::traits::Model;
+use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
+
+use super::keychain::KeychainService;
+use super::resilience::{ResilienceConfig, ResilientModelWrapper};
 
 /// Cost tier for display in the model picker UI.
 ///
@@ -302,6 +309,16 @@ impl ProviderConfigStore {
         }
     }
 
+    /// Find the provider that owns a given model ID.
+    ///
+    /// Searches all entries (regardless of status) so callers can
+    /// locate the provider even if it is not yet Active.
+    pub fn find_provider_for_model(&self, model_id: &str) -> Option<&ProviderEntry> {
+        self.entries
+            .iter()
+            .find(|e| e.models.iter().any(|m| m.id == model_id))
+    }
+
     /// Return all models from providers with [`ProviderStatus::Active`].
     ///
     /// Returns `(provider_id, ModelInfo)` pairs so the caller can
@@ -317,6 +334,215 @@ impl ProviderConfigStore {
             })
             .collect()
     }
+}
+
+/// Resolve a [`Model`] implementation from provider config + keychain.
+///
+/// # Resolution steps
+///
+/// 1. If `model_id` is provided, find the provider that owns it.
+/// 2. If no `model_id`, use the store's default model or first active model.
+/// 3. Get API key from keychain for cloud providers.
+/// 4. Build an `Arc<dyn Model>` using `helios-provider` factories.
+/// 5. Wrap in [`ResilientModelWrapper`] with optional fallback.
+///
+/// Falls back to [`helios_provider::MockModel`] if **no** providers are
+/// [`ProviderStatus::Active`] (dev mode). Returns an error if a specific
+/// model_id is requested but cannot be resolved.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the model cannot be resolved (missing key,
+/// unknown model, provider not active).
+pub fn resolve_model(
+    config: &ProviderConfigStore,
+    keychain: &KeychainService,
+    model_id: Option<&str>,
+) -> Result<ResilientModelWrapper, String> {
+    // Check if any providers are active at all
+    let has_active = config.list().iter().any(|e| e.status == ProviderStatus::Active);
+
+    if !has_active {
+        // Dev mode fallback: no providers configured, use MockModel
+        tracing::warn!("No active providers configured — falling back to MockModel (dev mode)");
+        let mock = helios_provider::MockModel::builder()
+            .push_text_turn("MockModel fallback: configure a provider in Settings to use real models.")
+            .build();
+        let wrapper = ResilientModelWrapper::new(Arc::new(mock), ResilienceConfig::default());
+        return Ok(wrapper);
+    }
+
+    // Determine which model to use — resolve to (provider_id, model_id) strings
+    let (resolved_provider_id, resolved_model_id): (String, String) = if let Some(mid) = model_id {
+        // Explicit model_id: find its provider
+        let entry = config
+            .find_provider_for_model(mid)
+            .ok_or_else(|| format!("Model not found in any provider: {mid}"))?;
+        if entry.status != ProviderStatus::Active {
+            return Err(format!(
+                "Provider '{}' for model '{}' is not active (status: {:?})",
+                entry.name, mid, entry.status
+            ));
+        }
+        (entry.id.clone(), mid.to_string())
+    } else if let Some(default_id) = config.default_model_id() {
+        // Use the store's default model
+        let entry = config
+            .find_provider_for_model(default_id)
+            .ok_or_else(|| format!("Default model not found: {default_id}"))?;
+        if entry.status != ProviderStatus::Active {
+            return Err("Provider for default model is not active".to_string());
+        }
+        (entry.id.clone(), default_id.to_string())
+    } else {
+        // Auto mode: pick the first active model
+        let active_models = config.all_active_models();
+        let (pid, info) = active_models
+            .into_iter()
+            .next()
+            .ok_or_else(|| "No active models available".to_string())?;
+        (pid, info.id)
+    };
+
+    let provider_entry = config
+        .get(&resolved_provider_id)
+        .ok_or_else(|| format!("Provider '{}' not found", resolved_provider_id))?;
+
+    // Build the primary model
+    let primary = build_model_for_provider(provider_entry, &resolved_model_id, keychain)?;
+
+    // Optionally find a fallback model from a different active provider
+    let fallback = find_fallback_model(config, &resolved_provider_id, keychain);
+
+    let mut wrapper = ResilientModelWrapper::new(primary, ResilienceConfig::default());
+    if let Some(fb) = fallback {
+        wrapper = wrapper.with_fallback(fb);
+    }
+
+    Ok(wrapper)
+}
+
+/// Build an `Arc<dyn Model>` for a specific provider and model ID.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the API key is missing for cloud providers
+/// or if the model cannot be constructed.
+fn build_model_for_provider(
+    entry: &ProviderEntry,
+    model_id: &str,
+    keychain: &KeychainService,
+) -> Result<Arc<dyn Model>, String> {
+    match entry.provider.0 {
+        Provider::Anthropic => {
+            let key = get_api_key(keychain, &entry.id)?;
+            let config = helios_provider::AnthropicConfig::new(key, model_id);
+            let model = helios_provider::AnthropicModel::new(config)
+                .map_err(|e| format!("Failed to create Anthropic model: {e}"))?;
+            Ok(Arc::new(model))
+        },
+        Provider::OpenAI => {
+            let key = get_api_key(keychain, &entry.id)?;
+            let config = helios_provider::OpenAIConfig::new(key, model_id);
+            let model = helios_provider::OpenAIModel::new(config)
+                .map_err(|e| format!("Failed to create OpenAI model: {e}"))?;
+            Ok(Arc::new(model))
+        },
+        Provider::AzureOpenAI => {
+            let key = get_api_key(keychain, &entry.id)?;
+            let mut config = helios_provider::OpenAIConfig::new(key, model_id);
+            if let Some(ref endpoint) = entry.endpoint {
+                config.base_url = endpoint.clone();
+            }
+            let model = helios_provider::OpenAIModel::new(config)
+                .map_err(|e| format!("Failed to create Azure OpenAI model: {e}"))?;
+            Ok(Arc::new(model))
+        },
+        Provider::Gemini => {
+            // Route through OpenAI-compatible endpoint (Google AI Studio supports this)
+            let key = get_api_key(keychain, &entry.id)?;
+            let mut config = helios_provider::OpenAIConfig::new(key, model_id);
+            config.base_url = "https://generativelanguage.googleapis.com/v1beta/openai".to_string();
+            let model = helios_provider::OpenAIModel::new(config)
+                .map_err(|e| format!("Failed to create Gemini model: {e}"))?;
+            Ok(Arc::new(model))
+        },
+        Provider::Bedrock => {
+            // Route through Anthropic-compatible Bedrock endpoint
+            let key = get_api_key(keychain, &entry.id)?;
+            let mut config = helios_provider::AnthropicConfig::new(key, model_id);
+            if let Some(ref endpoint) = entry.endpoint {
+                config.base_url = endpoint.clone();
+            }
+            let model = helios_provider::AnthropicModel::new(config)
+                .map_err(|e| format!("Failed to create Bedrock model: {e}"))?;
+            Ok(Arc::new(model))
+        },
+        Provider::Ollama | Provider::VLLM | Provider::LMStudio => {
+            // Local providers: use OpenAI-compatible endpoint, no API key
+            let endpoint = entry
+                .endpoint
+                .as_deref()
+                .ok_or_else(|| format!("No endpoint configured for local provider '{}'", entry.name))?;
+            let config = helios_provider::OpenAIConfig {
+                base_url: endpoint.to_string(),
+                api_key: SecretString::from(String::new()),
+                organization: None,
+                model_id: model_id.to_string(),
+                retry_policy: helios_provider::RetryPolicy::default(),
+                extra_headers: Vec::new(),
+            };
+            let model = helios_provider::OpenAIModel::new(config)
+                .map_err(|e| format!("Failed to create local model: {e}"))?;
+            Ok(Arc::new(model))
+        },
+        Provider::Mock => {
+            let mock = helios_provider::MockModel::builder()
+                .push_text_turn("Mock response")
+                .build();
+            Ok(Arc::new(mock))
+        },
+        _ => Err(format!("Unsupported provider: {:?}", entry.provider.0)),
+    }
+}
+
+/// Get an API key from the keychain for a provider.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the key is not found or keychain access fails.
+fn get_api_key(keychain: &KeychainService, provider_id: &str) -> Result<SecretString, String> {
+    keychain
+        .get_key(provider_id)
+        .map_err(|e| format!("Keychain error for '{}': {}", provider_id, e))?
+        .ok_or_else(|| {
+            format!(
+                "No API key found for '{}'. Add one in Settings.",
+                provider_id
+            )
+        })
+}
+
+/// Find a fallback model from a different active provider.
+///
+/// Returns `None` if no suitable fallback exists. Best-effort;
+/// errors are silently ignored (the fallback is optional).
+fn find_fallback_model(
+    config: &ProviderConfigStore,
+    exclude_provider_id: &str,
+    keychain: &KeychainService,
+) -> Option<Arc<dyn Model>> {
+    for entry in config.list() {
+        if entry.id == exclude_provider_id || entry.status != ProviderStatus::Active {
+            continue;
+        }
+        if let Some(first_model) = entry.models.first()
+            && let Ok(model) = build_model_for_provider(entry, &first_model.id, keychain)
+        {
+            return Some(model);
+        }
+    }
+    None
 }
 
 /// Build the default set of 8 provider entries.
@@ -852,5 +1078,202 @@ mod tests {
         let ollama = store.get("ollama").expect("ollama must exist");
         assert_eq!(ollama.provider.0, Provider::Ollama);
         assert_eq!(ollama.kind, ProviderKind::Local);
+    }
+
+    // -----------------------------------------------------------------------
+    // find_provider_for_model tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_find_provider_for_model_anthropic() {
+        let store = ProviderConfigStore::new();
+        let entry = store.find_provider_for_model("claude-opus-4");
+        assert!(entry.is_some(), "claude-opus-4 should be in anthropic");
+        assert_eq!(entry.expect("just checked").id, "anthropic");
+    }
+
+    #[test]
+    fn test_find_provider_for_model_openai() {
+        let store = ProviderConfigStore::new();
+        let entry = store.find_provider_for_model("gpt-4.1");
+        assert!(entry.is_some(), "gpt-4.1 should be in openai");
+        assert_eq!(entry.expect("just checked").id, "openai");
+    }
+
+    #[test]
+    fn test_find_provider_for_model_not_found() {
+        let store = ProviderConfigStore::new();
+        let entry = store.find_provider_for_model("nonexistent-model");
+        assert!(entry.is_none(), "nonexistent model should return None");
+    }
+
+    // -----------------------------------------------------------------------
+    // resolve_model tests (Plan 05-07, Task 1 behaviors)
+    // -----------------------------------------------------------------------
+
+    /// Helper: create a unique-prefix keychain service for test isolation.
+    fn test_keychain() -> KeychainService {
+        let prefix = format!("test.helios.studio.{}", uuid::Uuid::new_v4());
+        KeychainService::with_prefix(prefix)
+    }
+
+    /// Helper: clean up test keys from keychain.
+    fn cleanup_keychain(keychain: &KeychainService, provider_ids: &[&str]) {
+        for id in provider_ids {
+            let _ = keychain.delete_key(id);
+        }
+    }
+
+    // Test 1: resolve_model with Anthropic model_id and valid keychain key
+    //         returns Arc<dyn Model> whose spec is Anthropic.
+    #[test]
+    fn test_resolve_model_anthropic_with_key() {
+        let keychain = test_keychain();
+        keychain
+            .set_key("anthropic", "sk-ant-test-key-for-resolve")
+            .expect("set_key should succeed");
+
+        let mut store = ProviderConfigStore::new();
+        store.update_status("anthropic", ProviderStatus::Active);
+        store.set_has_key("anthropic", true);
+
+        let result = resolve_model(&store, &keychain, Some("claude-sonnet-4"));
+        cleanup_keychain(&keychain, &["anthropic"]);
+
+        assert!(result.is_ok(), "resolve_model should succeed: {:?}", result.err());
+        let wrapper = result.expect("just checked");
+        // ResilientModelWrapper.spec() delegates to primary
+        let spec = wrapper.spec();
+        match spec {
+            helios_core::model::ModelSpec::Single { provider, name, .. } => {
+                assert_eq!(*provider, Provider::Anthropic);
+                assert_eq!(name, "claude-sonnet-4");
+            },
+            other => panic!("expected Single spec, got: {other:?}"),
+        }
+    }
+
+    // Test 2: resolve_model with OpenAI model_id returns OpenAI model.
+    #[test]
+    fn test_resolve_model_openai_with_key() {
+        let keychain = test_keychain();
+        keychain
+            .set_key("openai", "sk-test-key-for-resolve")
+            .expect("set_key should succeed");
+
+        let mut store = ProviderConfigStore::new();
+        store.update_status("openai", ProviderStatus::Active);
+        store.set_has_key("openai", true);
+
+        let result = resolve_model(&store, &keychain, Some("gpt-4.1"));
+        cleanup_keychain(&keychain, &["openai"]);
+
+        assert!(result.is_ok(), "resolve_model should succeed: {:?}", result.err());
+        let wrapper = result.expect("just checked");
+        let spec = wrapper.spec();
+        match spec {
+            helios_core::model::ModelSpec::Single { provider, name, .. } => {
+                assert_eq!(*provider, Provider::OpenAI);
+                assert_eq!(name, "gpt-4.1");
+            },
+            other => panic!("expected Single spec, got: {other:?}"),
+        }
+    }
+
+    // Test 3: resolve_model with missing keychain key returns error with provider name.
+    #[test]
+    fn test_resolve_model_missing_key_returns_error() {
+        let keychain = test_keychain();
+        // Don't set any key
+
+        let mut store = ProviderConfigStore::new();
+        store.update_status("anthropic", ProviderStatus::Active);
+
+        let result = resolve_model(&store, &keychain, Some("claude-opus-4"));
+
+        assert!(result.is_err(), "resolve_model should fail without key");
+        let err = result.unwrap_err();
+        assert!(
+            err.contains("anthropic") || err.contains("API key"),
+            "error should mention provider name, got: {err}"
+        );
+    }
+
+    // Test 4: resolve_model with no configured providers falls back to MockModel.
+    #[test]
+    fn test_resolve_model_no_active_providers_falls_back_to_mock() {
+        let keychain = test_keychain();
+        let store = ProviderConfigStore::new(); // all Unconfigured
+
+        let result = resolve_model(&store, &keychain, None);
+
+        assert!(result.is_ok(), "resolve_model should fall back to MockModel");
+        let wrapper = result.expect("just checked");
+        let spec = wrapper.spec();
+        match spec {
+            helios_core::model::ModelSpec::Single { provider, .. } => {
+                assert_eq!(*provider, Provider::Mock);
+            },
+            other => panic!("expected Mock provider, got: {other:?}"),
+        }
+    }
+
+    // Test 5: resolve_model wraps result in ResilientModelWrapper
+    //         (verified by access to events_rx which is specific to the wrapper).
+    #[test]
+    fn test_resolve_model_wraps_in_resilient_wrapper() {
+        let keychain = test_keychain();
+        keychain
+            .set_key("anthropic", "sk-ant-test-key-wrap")
+            .expect("set_key should succeed");
+
+        let mut store = ProviderConfigStore::new();
+        store.update_status("anthropic", ProviderStatus::Active);
+
+        let result = resolve_model(&store, &keychain, Some("claude-sonnet-4"));
+        cleanup_keychain(&keychain, &["anthropic"]);
+
+        assert!(result.is_ok(), "resolve_model should succeed");
+        let wrapper = result.expect("just checked");
+        // ResilientModelWrapper exposes events_rx �� verifies it IS wrapped
+        let rx = wrapper.events_rx();
+        assert!(
+            rx.borrow().is_none(),
+            "initial resilience event should be None"
+        );
+    }
+
+    // Test 6: resolve_model with local provider uses endpoint URL and no API key.
+    #[test]
+    fn test_resolve_model_local_provider_uses_endpoint() {
+        let keychain = test_keychain();
+        let mut store = ProviderConfigStore::new();
+        // Add a model to the ollama provider (normally populated by validate_provider)
+        if let Some(entry) = store.get_mut("ollama") {
+            entry.status = ProviderStatus::Active;
+            entry.endpoint = Some("http://localhost:11434".to_string());
+            entry.models.push(ModelInfo {
+                id: "llama3".to_string(),
+                name: "Llama 3".to_string(),
+                descriptor: "Local".to_string(),
+                cost_tier: CostTier::Light,
+                context_window: 128_000,
+                supports_vision: false,
+                supports_tools: false,
+            });
+        }
+
+        let result = resolve_model(&store, &keychain, Some("llama3"));
+
+        assert!(result.is_ok(), "resolve_model should succeed for local provider: {:?}", result.err());
+        let wrapper = result.expect("just checked");
+        let spec = wrapper.spec();
+        match spec {
+            helios_core::model::ModelSpec::Single { provider, name, .. } => {
+                assert_eq!(*provider, Provider::OpenAI, "local providers route through OpenAI-compat");
+                assert_eq!(name, "llama3");
+            },
+            other => panic!("expected Single spec, got: {other:?}"),
+        }
     }
 }

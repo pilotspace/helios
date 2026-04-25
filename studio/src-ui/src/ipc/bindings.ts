@@ -61,7 +61,7 @@ export const commands = {
 	 * 
 	 *  Returns `Err(String)` on channel send failure or model stream error.
 	 */
-	sendMessage: (content: string, sessionId: string | null, channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("send_message", { content, sessionId, channel })),
+	sendMessage: (content: string, sessionId: string | null, modelId: string | null, channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("send_message", { content, sessionId, modelId, channel })),
 	/**
 	 *  Cancel the currently active session.
 	 * 
@@ -473,6 +473,30 @@ message_count: number } |
 session_id: string; 
 // The auto-generated title.
 title: string } | 
+/**
+ *  Rate limit detected, retrying after a delay (MDL-09).
+ * 
+ *  Forwarded from [`ResilientModelWrapper`]'s resilience event channel.
+ *  Frontend renders a countdown banner.
+ */
+{ type: "rate_limited"; 
+// Milliseconds until the next retry attempt.
+retry_after_ms: number } | 
+/**
+ *  Circuit breaker state change for a provider (MDL-10).
+ * 
+ *  Forwarded from [`ResilientModelWrapper`]'s resilience event channel.
+ *  Frontend renders a pill showing fallback info and probe countdown.
+ */
+{ type: "circuit_state"; 
+// Provider name whose circuit changed state.
+provider: string; 
+// Current circuit state: `"open"`, `"half_open"`, `"recovered"`, `"exhausted"`.
+state: string; 
+// Fallback provider name (if falling back).
+fallback: string | null; 
+// Milliseconds until the next probe attempt (when state is `"open"`).
+probe_in_ms: number | null } | 
 // An error occurred in the backend.
 { type: "error"; 
 // Human-readable error message.

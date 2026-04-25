@@ -248,6 +248,11 @@ fn is_retryable_error(err: &HeliosError) -> bool {
 
 /// Wraps a primary [`Model`] with retry, circuit breaker, and optional fallback.
 /// Emits [`ResilienceEvent`]s through a [`watch`] channel for UI consumption.
+///
+/// # Debug
+///
+/// Manual `Debug` impl — `watch` channels and `Arc<dyn Model>` don't derive
+/// `Debug` cleanly, so we provide a summary.
 pub struct ResilientModelWrapper {
     primary: Arc<dyn Model>,
     fallback: Option<Arc<dyn Model>>,
@@ -255,6 +260,16 @@ pub struct ResilientModelWrapper {
     config: ResilienceConfig,
     events_tx: watch::Sender<Option<ResilienceEvent>>,
     events_rx: watch::Receiver<Option<ResilienceEvent>>,
+}
+
+impl std::fmt::Debug for ResilientModelWrapper {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResilientModelWrapper")
+            .field("primary_spec", self.primary.spec())
+            .field("has_fallback", &self.fallback.is_some())
+            .field("circuit_state", &self.circuit.state())
+            .finish()
+    }
 }
 
 impl ResilientModelWrapper {

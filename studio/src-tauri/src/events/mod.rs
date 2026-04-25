@@ -160,6 +160,30 @@ pub enum StudioEvent {
         title: String,
     },
 
+    /// Rate limit detected, retrying after a delay (MDL-09).
+    ///
+    /// Forwarded from [`ResilientModelWrapper`]'s resilience event channel.
+    /// Frontend renders a countdown banner.
+    RateLimited {
+        /// Milliseconds until the next retry attempt.
+        retry_after_ms: u64,
+    },
+
+    /// Circuit breaker state change for a provider (MDL-10).
+    ///
+    /// Forwarded from [`ResilientModelWrapper`]'s resilience event channel.
+    /// Frontend renders a pill showing fallback info and probe countdown.
+    CircuitState {
+        /// Provider name whose circuit changed state.
+        provider: String,
+        /// Current circuit state: `"open"`, `"half_open"`, `"recovered"`, `"exhausted"`.
+        state: String,
+        /// Fallback provider name (if falling back).
+        fallback: Option<String>,
+        /// Milliseconds until the next probe attempt (when state is `"open"`).
+        probe_in_ms: Option<u64>,
+    },
+
     /// An error occurred in the backend.
     Error {
         /// Human-readable error message.
@@ -241,9 +265,18 @@ mod tests {
                 session_id: "s2".into(),
                 title: "Auto-generated title".into(),
             },
+            StudioEvent::RateLimited {
+                retry_after_ms: 2000,
+            },
+            StudioEvent::CircuitState {
+                provider: "anthropic".into(),
+                state: "open".into(),
+                fallback: Some("openai".into()),
+                probe_in_ms: Some(30000),
+            },
         ];
 
-        assert_eq!(variants.len(), 14, "must cover all 14 StudioEvent variants");
+        assert_eq!(variants.len(), 16, "must cover all 16 StudioEvent variants");
 
         for variant in &variants {
             let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
