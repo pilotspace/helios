@@ -11,17 +11,28 @@
  *
  * Session select handler: wired to `resumeSession` from `useSessionList`
  * which dispatches StoredMessage[] into the message store by role.
+ *
+ * Phase 4 Plan 07: collapsed state lifted to Shell for keyboard shortcut
+ * control. Props: collapsed, onToggleCollapse, searchRef.
  */
 
-import { useState, useCallback } from "react";
+import { useCallback } from "react";
 import { SidebarHeader } from "../sidebar/SidebarHeader";
 import { SessionList } from "../sidebar/SessionList";
 import { useSessionList } from "../../hooks/use-session-list";
 import { useSessionStore } from "../../stores/session-store";
 import type { SessionMetadata } from "../../types/session";
 
-export function Sidebar() {
-  const [collapsed, setCollapsed] = useState(false);
+interface SidebarProps {
+  /** Whether the sidebar is collapsed to icon rail. */
+  collapsed: boolean;
+  /** Toggle sidebar collapse/expand -- controlled by Shell. */
+  onToggleCollapse: () => void;
+  /** Ref to the search input for Cmd+F focus -- threaded to SessionSearch. */
+  searchRef: React.RefObject<HTMLInputElement | null>;
+}
+
+export function Sidebar({ collapsed, onToggleCollapse, searchRef }: SidebarProps) {
   const { resumeSession } = useSessionList();
 
   // ---------------------------------------------------------------------------
@@ -54,13 +65,6 @@ export function Sidebar() {
     [resumeSession],
   );
 
-  // ---------------------------------------------------------------------------
-  // Collapse toggle
-  // ---------------------------------------------------------------------------
-  const handleToggleCollapse = useCallback(() => {
-    setCollapsed((prev) => !prev);
-  }, []);
-
   return (
     <aside
       data-testid="sidebar"
@@ -75,13 +79,13 @@ export function Sidebar() {
       {/* Sidebar header -- logo, new chat, collapse toggle */}
       <SidebarHeader
         collapsed={collapsed}
-        onToggleCollapse={handleToggleCollapse}
+        onToggleCollapse={onToggleCollapse}
         onNewChat={() => void handleNewChat()}
       />
 
       {/* Session list -- hidden when collapsed */}
       {!collapsed && (
-        <SessionList onSelect={handleSelectSession} />
+        <SessionList onSelect={handleSelectSession} searchRef={searchRef} />
       )}
     </aside>
   );

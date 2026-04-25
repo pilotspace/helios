@@ -32,9 +32,11 @@ type ListItem =
 interface SessionListProps {
   /** Called when user clicks a session row to select/resume. */
   onSelect: (id: string) => void;
+  /** Ref forwarded to SessionSearch input for external focus (Cmd+F). */
+  searchRef?: React.RefObject<HTMLInputElement | null>;
 }
 
-export function SessionList({ onSelect }: SessionListProps) {
+export function SessionList({ onSelect, searchRef }: SessionListProps) {
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
   const getGroupedSessions = useSessionStore((s) => s.getGroupedSessions);
@@ -119,7 +121,7 @@ export function SessionList({ onSelect }: SessionListProps) {
         data-testid="session-list"
         className="flex flex-col flex-1 min-h-0"
       >
-        <SessionSearch value={searchQuery} onChange={handleSearchChange} />
+        <SessionSearch ref={searchRef} value={searchQuery} onChange={handleSearchChange} />
         <div className="flex-1 flex flex-col items-center justify-center px-[12px] text-center">
           <p
             className="text-[var(--color-fg-secondary)]"
@@ -143,7 +145,7 @@ export function SessionList({ onSelect }: SessionListProps) {
       data-testid="session-list"
       className="flex flex-col flex-1 min-h-0"
     >
-      <SessionSearch value={searchQuery} onChange={handleSearchChange} />
+      <SessionSearch ref={searchRef} value={searchQuery} onChange={handleSearchChange} />
 
       {/* No results state */}
       {items.length === 0 && debouncedQuery !== "" && (
