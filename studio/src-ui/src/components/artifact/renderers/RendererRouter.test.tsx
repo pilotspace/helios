@@ -158,7 +158,7 @@ describe("pickRendererCase", () => {
   });
 
   it('returns "render" for content exactly at limit boundary', () => {
-    const limit = SIZE_LIMITS.code;
+    const limit = SIZE_LIMITS.code!;
     const result = pickRendererCase({
       content: "x".repeat(limit),
       contentSize: limit,
