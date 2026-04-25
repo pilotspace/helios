@@ -3,6 +3,7 @@
  */
 export { Composer } from "./Composer";
 export { AttachmentPreview } from "./AttachmentPreview";
+export { SlashMenu } from "./SlashMenu";
 export { ModelPickerPill } from "./ModelPickerPill";
 export { MessageList } from "./MessageList";
 export { MessageBubble } from "./MessageBubble";

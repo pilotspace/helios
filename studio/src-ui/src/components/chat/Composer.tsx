@@ -32,6 +32,7 @@ import { useMessageStore } from "@/stores/message-store";
 import { IMAGE_MIME_TYPES, FILE_EXTENSIONS } from "@/types/chat";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { ModelPickerPill } from "./ModelPickerPill";
+import { SlashMenu } from "./SlashMenu";
 import { useEventStream } from "../../hooks/use-event-stream";
 
 /** Placeholder strings that rotate on an 8-second interval. */
@@ -56,12 +57,15 @@ export function Composer() {
   const setSlashMenuOpen = useComposerStore((s) => s.setSlashMenuOpen);
   const reset = useComposerStore((s) => s.reset);
 
+  const isSlashMenuOpen = useComposerStore((s) => s.isSlashMenuOpen);
+
   const streamingState = useStreamStore((s) => s.state);
   const isStreaming = streamingState === "streaming";
 
   const { sendMessage, stopGeneration } = useEventStream();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composerWrapperRef = useRef<HTMLDivElement>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
 
@@ -170,8 +174,8 @@ export function Composer() {
       }
 
       if (e.key === "/" && text === "") {
-        // Open slash menu (stub — real implementation Wave 2)
-        setSlashMenuOpen(true);
+        // Allow "/" to be typed first, then open menu on next tick (03-05)
+        setTimeout(() => setSlashMenuOpen(true), 0);
         return;
       }
 
@@ -279,8 +283,25 @@ export function Composer() {
       {/* Attachment preview sits ABOVE the composer chrome */}
       <AttachmentPreview />
 
+      {/* Slash command menu — anchored to the composer wrapper */}
+      <SlashMenu
+        open={isSlashMenuOpen}
+        onClose={() => {
+          setSlashMenuOpen(false);
+          textareaRef.current?.focus();
+        }}
+        onSelect={() => {
+          // Phase 3 stub: clear "/" prefix and close
+          useComposerStore.getState().setText("");
+          setSlashMenuOpen(false);
+          textareaRef.current?.focus();
+        }}
+        anchorRef={composerWrapperRef}
+      />
+
       {/* Composer chrome */}
       <div
+        ref={composerWrapperRef}
         className="relative flex flex-col"
         style={{
           background: "var(--color-bg-deep)",
