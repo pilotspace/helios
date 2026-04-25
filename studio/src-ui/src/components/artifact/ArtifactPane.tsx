@@ -57,7 +57,6 @@ interface ArtifactPaneProps {
  */
 export function ArtifactPane({ children }: ArtifactPaneProps) {
   const tabs = useArtifactStore((s) => s.tabs);
-  const paneVisible = useArtifactStore((s) => s.paneVisible);
   const paneWidth = useArtifactStore((s) => s.paneWidth);
   const activeTab = useArtifactStore((s) => s.activeTab);
 
@@ -78,11 +77,10 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
       style={{
         width: `${paneWidth}px`,
         minWidth: "300px",
-        // Slide-in animation via transform. The parent conditionally renders
-        // this component, and CSS transition handles the entrance.
-        transform: paneVisible ? "translateX(0)" : "translateX(100%)",
-        opacity: paneVisible ? 1 : 0,
-        transition: `transform var(--motion-artifact-slide), opacity var(--motion-artifact-slide)`,
+        // Keyframe animation plays on mount (CSS transition cannot animate
+        // from an initial value on first paint). The parent conditionally
+        // renders this component, so mount === pane open.
+        animation: `slide-in-from-right var(--duration-panel) var(--ease-artifact-open) forwards`,
       }}
     >
       {/* Tab strip (40px) */}

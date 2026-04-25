@@ -23,6 +23,7 @@
  */
 import { useEffect, useCallback } from "react";
 import { useSessionStore } from "../stores/session-store";
+import { useArtifactStore } from "../stores/artifact-store";
 import type { SessionMetadata } from "../types/session";
 
 interface ShortcutHandlers {
@@ -112,9 +113,11 @@ export function useKeyboardShortcuts({
       }
 
       // Cmd+W -- close active artifact tab (Phase 7)
-      // Must preventDefault early to avoid Tauri window close
+      // Only intercept when pane is visible AND has an active tab;
+      // otherwise let Tauri/OS handle the default Cmd+W behavior.
       if (e.metaKey && !e.shiftKey && e.key === "w") {
-        if (onCloseArtifactTab) {
+        const artStore = useArtifactStore.getState();
+        if (onCloseArtifactTab && artStore.paneVisible && artStore.activeTabId) {
           e.preventDefault();
           onCloseArtifactTab();
         }
