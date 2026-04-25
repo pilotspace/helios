@@ -311,31 +311,17 @@ describe("fetchDiff timeout", () => {
   it("fetchDiff rejects after 5s with timeout error message", async () => {
     // Arrange: artifactDiff never resolves
     mockArtifactDiff.mockReturnValue(new Promise(() => {}));
-    // Mock version fetch for content retrieval
-    mockArtifactGetVersion.mockResolvedValue({
-      status: "ok",
-      data: {
-        artifact_id: "art_001",
-        kind: "code",
-        title: "Test",
-        content: "old",
-        version_id: "ver_001",
-        version_number: 1,
-        created_by: "agent",
-      },
-    });
 
-    // Import the fetchDiff helper
     const { createDiffController } = await import("../use-diff-view");
     const controller = createDiffController("art_001");
 
-    // Act: start the fetch
+    // Act: start the fetch and advance timers in a microtask-aware way
     const fetchPromise = controller.fetchDiff();
 
-    // Fast-forward 5s
-    vi.advanceTimersByTime(5000);
+    // Flush microtasks (dynamic import resolves) then advance timer
+    await vi.advanceTimersByTimeAsync(5000);
 
-    // Assert: should reject/resolve with error
+    // Assert: should resolve with error
     const result = await fetchPromise;
     expect(result.error).toContain("taking longer than expected");
 
