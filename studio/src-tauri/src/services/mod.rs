@@ -5,3 +5,4 @@
 
 pub mod keychain;
 pub mod model_config;
+pub mod resilience;
