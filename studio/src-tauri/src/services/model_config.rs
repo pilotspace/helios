@@ -150,17 +150,52 @@ pub struct ProviderEntry {
 ///
 /// Local providers (`ollama`, `vllm`, `lmstudio`) skip format checks
 /// since they do not require API keys.
-pub fn validate_key_format(_provider_id: &str, _key: &str) -> Result<(), String> {
-    // RED phase: stub -- always returns Ok, tests will fail
-    Ok(())
+pub fn validate_key_format(provider_id: &str, key: &str) -> Result<(), String> {
+    match provider_id {
+        "anthropic" => {
+            if !key.starts_with("sk-ant-") {
+                Err("Anthropic keys start with sk-ant-api03-. Check and try again.".into())
+            } else {
+                Ok(())
+            }
+        }
+        "openai" | "azure_openai" => {
+            if !key.starts_with("sk-") {
+                Err("OpenAI keys start with sk-. Check and try again.".into())
+            } else {
+                Ok(())
+            }
+        }
+        "gemini" => {
+            if key.len() < 10 {
+                Err("Gemini API keys are typically 39+ characters.".into())
+            } else {
+                Ok(())
+            }
+        }
+        "bedrock" => {
+            // AWS access key + secret key pair, format: AKIAXXXX:secretXXXX
+            if !key.contains(':') {
+                Err("AWS Bedrock requires access_key:secret_key format.".into())
+            } else {
+                Ok(())
+            }
+        }
+        // Local providers don't need key validation
+        "ollama" | "vllm" | "lmstudio" => Ok(()),
+        _ => Ok(()),
+    }
 }
 
 /// Validate endpoint URL format for local providers.
 ///
 /// Accepts URLs starting with `http://` or `https://`.
-pub fn validate_endpoint_url(_url: &str) -> Result<(), String> {
-    // RED phase: stub -- always returns Ok, tests will fail
-    Ok(())
+pub fn validate_endpoint_url(url: &str) -> Result<(), String> {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        Ok(())
+    } else {
+        Err("Endpoint must start with http:// or https://".into())
+    }
 }
 
 /// BYOK provider configuration store.

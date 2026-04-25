@@ -15,6 +15,8 @@
 //! - Key format is validated before making any network call.
 //! - Error messages never include key material.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -23,6 +25,9 @@ use crate::services::model_config::{
     validate_endpoint_url, validate_key_format, ModelInfo, ProviderEntry, ProviderKind,
     ProviderStatus,
 };
+
+/// HTTP client timeout for provider validation calls (T-05-10).
+const VALIDATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Result of a provider validation attempt.
 ///
@@ -36,6 +41,25 @@ pub struct ValidationResult {
     pub models: Vec<String>,
     /// Error description if validation failed. Never contains key material.
     pub error: Option<String>,
+}
+
+/// Map a provider ID to its API base URL for model listing.
+fn provider_models_url(provider_id: &str) -> Option<&'static str> {
+    match provider_id {
+        "anthropic" => Some("https://api.anthropic.com/v1/models"),
+        "openai" => Some("https://api.openai.com/v1/models"),
+        "gemini" => Some("https://generativelanguage.googleapis.com/v1/models"),
+        _ => None,
+    }
+}
+
+/// Map a provider ID to the expected auth header name.
+fn provider_auth_header(provider_id: &str) -> (&'static str, fn(&str) -> String) {
+    match provider_id {
+        "anthropic" => ("x-api-key", |key: &str| key.to_string()),
+        "gemini" => ("x-goog-api-key", |key: &str| key.to_string()),
+        _ => ("Authorization", |key: &str| format!("Bearer {key}")),
+    }
 }
 
 /// List all registered providers with their status and has_key flags.
@@ -81,8 +105,51 @@ pub async fn add_provider(
     api_key: Option<String>,
     endpoint: Option<String>,
 ) -> Result<ProviderEntry, String> {
-    // Stub: RED phase -- return error to fail tests
-    Err(format!("add_provider not implemented for {provider_id}"))
+    // Verify provider exists
+    {
+        let store = state.models.read().await;
+        if store.get(&provider_id).is_none() {
+            return Err(format!("Unknown provider: {provider_id}"));
+        }
+    }
+
+    // Determine provider kind for flow branching
+    let kind = {
+        let store = state.models.read().await;
+        store.get(&provider_id).map(|e| e.kind)
+    };
+
+    match kind {
+        Some(ProviderKind::Cloud) => {
+            let key = api_key.ok_or("API key required for cloud providers")?;
+            validate_key_format(&provider_id, &key)?;
+
+            // Store key in OS keychain (T-05-09)
+            state
+                .keychain
+                .set_key(&provider_id, &key)
+                .map_err(|e| format!("Keychain error: {e}"))?;
+        }
+        Some(ProviderKind::Local) => {
+            let ep = endpoint.ok_or("Endpoint URL required for local providers")?;
+            validate_endpoint_url(&ep)?;
+
+            // Store endpoint in config
+            let mut store = state.models.write().await;
+            store.set_endpoint(&provider_id, ep);
+        }
+        None => return Err(format!("Unknown provider: {provider_id}")),
+    }
+
+    // Update config store: activate and mark has_key
+    let mut store = state.models.write().await;
+    store.set_has_key(&provider_id, true);
+    store.update_status(&provider_id, ProviderStatus::Active);
+
+    store
+        .get(&provider_id)
+        .cloned()
+        .ok_or_else(|| format!("Provider not found after update: {provider_id}"))
 }
 
 /// Remove a provider by deleting its API key and deactivating it.
@@ -102,8 +169,34 @@ pub async fn remove_provider(
     state: State<'_, AppState>,
     provider_id: String,
 ) -> Result<(), String> {
-    // Stub: RED phase -- return error to fail tests
-    Err(format!("remove_provider not implemented for {provider_id}"))
+    // Verify provider exists
+    let kind = {
+        let store = state.models.read().await;
+        store
+            .get(&provider_id)
+            .map(|e| e.kind)
+            .ok_or_else(|| format!("Unknown provider: {provider_id}"))?
+    };
+
+    // Delete key from keychain (idempotent for both cloud and local)
+    if kind == ProviderKind::Cloud {
+        state
+            .keychain
+            .delete_key(&provider_id)
+            .map_err(|e| format!("Keychain error: {e}"))?;
+    }
+
+    // Update config store: deactivate
+    let mut store = state.models.write().await;
+    store.set_has_key(&provider_id, false);
+    store.update_status(&provider_id, ProviderStatus::Unconfigured);
+
+    // Clear endpoint for local providers
+    if kind == ProviderKind::Local {
+        store.set_endpoint(&provider_id, String::new());
+    }
+
+    Ok(())
 }
 
 /// Validate a provider's API key or endpoint with a test call.
@@ -134,8 +227,165 @@ pub async fn validate_provider(
     provider_id: String,
     api_key: String,
 ) -> Result<ValidationResult, String> {
-    // Stub: RED phase -- return error to fail tests
-    Err(format!("validate_provider not implemented for {provider_id}"))
+    // Step 1: Validate key format (T-05-08: fail fast before network call)
+    if let Err(hint) = validate_key_format(&provider_id, &api_key) {
+        return Ok(ValidationResult {
+            success: false,
+            models: vec![],
+            error: Some(hint),
+        });
+    }
+
+    // Determine provider kind
+    let (kind, name, endpoint) = {
+        let store = state.models.read().await;
+        let entry = store
+            .get(&provider_id)
+            .ok_or_else(|| format!("Unknown provider: {provider_id}"))?;
+        (entry.kind, entry.name.clone(), entry.endpoint.clone())
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(VALIDATION_TIMEOUT)
+        .build()
+        .map_err(|e| format!("Failed to create HTTP client: {e}"))?;
+
+    match kind {
+        ProviderKind::Cloud => validate_cloud_provider(&client, &provider_id, &api_key).await,
+        ProviderKind::Local => {
+            let ep = endpoint.ok_or_else(|| {
+                format!("No endpoint configured for {name}. Add one first.")
+            })?;
+            validate_local_provider(&client, &name, &ep).await
+        }
+    }
+}
+
+/// Validate a cloud provider by making an authenticated API call.
+async fn validate_cloud_provider(
+    client: &reqwest::Client,
+    provider_id: &str,
+    api_key: &str,
+) -> Result<ValidationResult, String> {
+    let url = match provider_models_url(provider_id) {
+        Some(url) => url,
+        None => {
+            // Providers without a known models endpoint (bedrock, azure_openai)
+            // accept format-validated keys as "valid" at this stage.
+            return Ok(ValidationResult {
+                success: true,
+                models: vec![],
+                error: None,
+            });
+        }
+    };
+
+    let (header_name, header_fn) = provider_auth_header(provider_id);
+    let header_value = header_fn(api_key);
+
+    let mut request = client.get(url).header(header_name, header_value);
+
+    // Anthropic requires an api version header
+    if provider_id == "anthropic" {
+        request = request.header("anthropic-version", "2023-06-01");
+    }
+
+    let response = match request.send().await {
+        Ok(resp) => resp,
+        Err(e) => {
+            if e.is_timeout() {
+                return Ok(ValidationResult {
+                    success: false,
+                    models: vec![],
+                    error: Some("Validation timed out. Try again later.".into()),
+                });
+            }
+            return Ok(ValidationResult {
+                success: false,
+                models: vec![],
+                error: Some(format!("Could not reach provider: {e}")),
+            });
+        }
+    };
+
+    let status = response.status();
+    if status.as_u16() == 401 || status.as_u16() == 403 {
+        return Ok(ValidationResult {
+            success: false,
+            models: vec![],
+            error: Some("Key rejected by provider.".into()),
+        });
+    }
+    if status.as_u16() == 429 {
+        return Ok(ValidationResult {
+            success: false,
+            models: vec![],
+            error: Some(
+                "Rate limited during validation. Wait 30s and try again.".into(),
+            ),
+        });
+    }
+    if !status.is_success() {
+        return Ok(ValidationResult {
+            success: false,
+            models: vec![],
+            error: Some(format!("Provider returned HTTP {status}")),
+        });
+    }
+
+    // Key accepted -- we don't parse the full model list here (that's
+    // provider-specific JSON). Return success with empty model list;
+    // the pre-populated catalog in ProviderConfigStore is authoritative.
+    Ok(ValidationResult {
+        success: true,
+        models: vec![],
+        error: None,
+    })
+}
+
+/// Validate a local provider by checking its OpenAI-compatible endpoint.
+async fn validate_local_provider(
+    client: &reqwest::Client,
+    provider_name: &str,
+    endpoint: &str,
+) -> Result<ValidationResult, String> {
+    let url = format!("{}/v1/models", endpoint.trim_end_matches('/'));
+
+    match client.get(&url).send().await {
+        Ok(resp) if resp.status().is_success() => Ok(ValidationResult {
+            success: true,
+            models: vec![],
+            error: None,
+        }),
+        Ok(resp) => Ok(ValidationResult {
+            success: false,
+            models: vec![],
+            error: Some(format!(
+                "Endpoint returned HTTP {}. Is {} running?",
+                resp.status(),
+                provider_name,
+            )),
+        }),
+        Err(e) => {
+            if e.is_timeout() {
+                Ok(ValidationResult {
+                    success: false,
+                    models: vec![],
+                    error: Some(format!(
+                        "Endpoint timed out. Is {provider_name} running?"
+                    )),
+                })
+            } else {
+                Ok(ValidationResult {
+                    success: false,
+                    models: vec![],
+                    error: Some(format!(
+                        "Endpoint not reachable. Is {provider_name} running?"
+                    )),
+                })
+            }
+        }
+    }
 }
 
 /// List all models from active providers.
@@ -206,5 +456,31 @@ mod tests {
         let json = serde_json::to_string(&failure).expect("should serialize");
         assert!(json.contains("\"success\":false"));
         assert!(json.contains("Key rejected"));
+    }
+
+    /// provider_models_url returns correct URLs for known providers.
+    #[test]
+    fn test_provider_models_url_known_providers() {
+        assert!(provider_models_url("anthropic").is_some());
+        assert!(provider_models_url("openai").is_some());
+        assert!(provider_models_url("gemini").is_some());
+        // Bedrock and Azure don't have simple model list endpoints
+        assert!(provider_models_url("bedrock").is_none());
+        assert!(provider_models_url("azure_openai").is_none());
+    }
+
+    /// provider_auth_header returns correct header names.
+    #[test]
+    fn test_provider_auth_header_anthropic() {
+        let (name, _) = provider_auth_header("anthropic");
+        assert_eq!(name, "x-api-key");
+    }
+
+    /// provider_auth_header defaults to Bearer token for OpenAI.
+    #[test]
+    fn test_provider_auth_header_openai() {
+        let (name, fmt) = provider_auth_header("openai");
+        assert_eq!(name, "Authorization");
+        assert!(fmt("sk-test").starts_with("Bearer "));
     }
 }
