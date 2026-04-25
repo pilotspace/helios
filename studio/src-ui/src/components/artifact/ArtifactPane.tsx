@@ -19,6 +19,7 @@ import { useState, useEffect, useCallback, useRef, type ReactNode } from "react"
 import { useArtifactStore } from "../../stores/artifact-store";
 import { TabStrip } from "./TabStrip";
 import { TopChrome } from "./TopChrome";
+import { VersionTimeline } from "./VersionTimeline";
 import { EmptyState } from "./EmptyState";
 import { SizeLimitBanner } from "./SizeLimitBanner";
 
@@ -73,6 +74,20 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
 
   const currentTab = activeTab();
   const hasTabs = tabs.length > 0;
+
+  // ---------------------------------------------------------------------------
+  // Version timeline: determine if viewing a historical (non-latest) version.
+  // When viewing a non-latest version, content is read-only regardless of
+  // editing mode. The tab's versionId tracks the canonical latest version;
+  // activeVersionId from the store tracks what the user is currently viewing.
+  // ---------------------------------------------------------------------------
+  const activeVersionId = useArtifactStore((s) =>
+    currentTab ? s.getActiveVersionId(currentTab.artifactId) : null,
+  );
+  const isViewingLatest =
+    currentTab === null ||
+    activeVersionId === null ||
+    activeVersionId === currentTab.versionId;
 
   // Size limit check for active tab (ART-19)
   const sizeLimit = currentTab ? getSizeLimit(currentTab.kind) : 0;
@@ -157,12 +172,37 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
       {/* Top chrome (40px) -- only when there are tabs */}
       {hasTabs && currentTab && <TopChrome activeTab={currentTab} />}
 
+      {/* Version timeline (28px) -- always rendered when artifact has tabs */}
+      {hasTabs && currentTab && (
+        <VersionTimeline artifactId={currentTab.artifactId} />
+      )}
+
       {/* Content area (flex-1) */}
-      <div className="flex-1 min-h-0 overflow-auto relative">
+      <div
+        className="flex-1 min-h-0 overflow-auto relative"
+        id={currentTab ? `artifact-content-${currentTab.artifactId}` : undefined}
+        role="tabpanel"
+      >
         {!hasTabs ? (
           <EmptyState />
         ) : (
           <>
+            {/* When viewing non-latest version, show read-only indicator */}
+            {!isViewingLatest && (
+              <div
+                data-testid="read-only-banner"
+                className="flex items-center px-[var(--spacing-sm)] border-b border-[var(--color-border-subtle)]"
+                style={{
+                  height: "24px",
+                  fontSize: "11px",
+                  fontWeight: 400,
+                  color: "var(--color-fg-tertiary)",
+                  background: "var(--color-bg-deep)",
+                }}
+              >
+                Viewing historical version (read-only)
+              </div>
+            )}
             {children}
             {/* Size limit banner (conditional, ART-19) */}
             {isOverLimit && currentTab && (
