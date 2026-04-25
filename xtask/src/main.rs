@@ -51,7 +51,8 @@ use cargo_toml::Manifest;
 fn tier_for(crate_name: &str) -> Option<u8> {
     match crate_name {
         "helios-core" => Some(0),
-        "helios-memory" | "helios-provider" | "helios-tools" | "helios-sandbox" => Some(1),
+        "helios-memory" | "helios-provider" | "helios-tools" | "helios-tools-artifact"
+        | "helios-sandbox" | "helios-mcp" => Some(1),
         "helios-engine" => Some(2),
         "helios-eval" => Some(3),
         "helios-cli" | "helios-tui" | "helios-sdk-py" => Some(4),
@@ -211,7 +212,9 @@ mod tests {
             "helios-memory",
             "helios-provider",
             "helios-tools",
+            "helios-tools-artifact",
             "helios-sandbox",
+            "helios-mcp",
         ] {
             assert_eq!(tier_for(c), Some(1), "expected tier 1 for {c}");
         }

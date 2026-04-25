@@ -1,0 +1,27 @@
+[package]
+name         = "helios-tools-artifact"
+description  = "Artifact CRUD tools backed by MVCC storage — ArtifactCreate, ArtifactUpdate, ArtifactGet, ArtifactList, ArtifactDiff."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+helios-core   = { path = "../helios-core" }
+helios-tools  = { path = "../helios-tools" }
+async-trait   = { workspace = true }
+chrono        = { workspace = true }
+futures       = { workspace = true }
+jsonschema    = "0.46.2"
+serde         = { workspace = true }
+serde_json    = { workspace = true }
+similar       = "2"
+thiserror     = { workspace = true }
+tokio         = { workspace = true }
+tracing       = { workspace = true }
+uuid          = { workspace = true }
+
+[dev-dependencies]
+tokio    = { workspace = true }
+proptest = "1.5"
