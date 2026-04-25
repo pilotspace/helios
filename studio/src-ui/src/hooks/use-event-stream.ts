@@ -36,6 +36,7 @@ import { Channel } from "@tauri-apps/api/core";
 import type { StudioEvent } from "../ipc/bindings";
 import { useStreamStore } from "../stores/stream-store";
 import { useMessageStore } from "../stores/message-store";
+import { dispatchSessionTitled } from "./use-session-list";
 
 /** Token batching interval in milliseconds — ~40 fps (CHAT-06). */
 export const BATCH_INTERVAL_MS = 24;
@@ -53,6 +54,14 @@ export function handleEvent(
   stopTimer: () => void,
 ): (event: StudioEvent) => void {
   return function onMessage(event: StudioEvent) {
+    // SessionTitled — forward to subscriber registry (Approach B).
+    // This file does NOT import session-store; dispatchSessionTitled
+    // routes to the handler registered in use-session-list.ts.
+    if (event.type === "session_titled") {
+      dispatchSessionTitled(event.session_id, event.title);
+      return;
+    }
+
     switch (event.type) {
       case "token_chunk": {
         // Buffer the chunk — do NOT flush immediately.

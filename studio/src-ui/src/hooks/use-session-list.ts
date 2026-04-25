@@ -29,6 +29,28 @@ import { useMessageStore } from "../stores/message-store";
 import type { SessionMetadata } from "../types/session";
 import type { StudioEvent } from "../ipc/bindings";
 
+// ---------------------------------------------------------------------------
+// SessionTitled subscriber registry (Approach B — self-contained handler)
+// ---------------------------------------------------------------------------
+// The handler logic (the setTitle call) lives entirely in use-session-list.ts.
+// use-event-stream.ts only imports dispatchSessionTitled — it does NOT import
+// session-store directly. This keeps the coupling minimal.
+type SessionTitledHandler = (sessionId: string, title: string) => void;
+let _sessionTitledHandler: SessionTitledHandler | null = null;
+
+/** Register handler for SessionTitled events. Called from useSessionList mount. */
+export function subscribeSessionTitled(handler: SessionTitledHandler): () => void {
+  _sessionTitledHandler = handler;
+  return () => {
+    _sessionTitledHandler = null;
+  };
+}
+
+/** Dispatch a SessionTitled event to the registered handler. Exported for use-event-stream. */
+export function dispatchSessionTitled(sessionId: string, title: string): void {
+  _sessionTitledHandler?.(sessionId, title);
+}
+
 export function useSessionList() {
   const loadSessions = useSessionStore((s) => s.loadSessions);
   const [loading, setLoading] = useState(true);
@@ -81,6 +103,16 @@ export function useSessionList() {
   useEffect(() => {
     void fetchSessions();
   }, [fetchSessions]);
+
+  // ---------------------------------------------------------------------------
+  // SessionTitled subscriber — registers handler for real-time title updates
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const unsubscribe = subscribeSessionTitled((sessionId, title) => {
+      useSessionStore.getState().setTitle(sessionId, title);
+    });
+    return unsubscribe;
+  }, []);
 
   // ---------------------------------------------------------------------------
   // resumeSession -- SESS-02 session resume with StoredMessage[] dispatch

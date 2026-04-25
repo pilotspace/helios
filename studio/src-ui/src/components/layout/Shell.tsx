@@ -1,28 +1,58 @@
-import { useState } from "react";
+import { useState, useCallback, useRef } from "react";
 import { TitleBar } from "./TitleBar";
 import { Sidebar } from "./Sidebar";
 import { ChatPane } from "./ChatPane";
 import { Gutter } from "./Gutter";
 import { ArtifactPane } from "./ArtifactPane";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 
 /**
  * Three-column shell layout.
  *
  * ```
- * ┌─────────────────────────────────────────────────┐
- * │  Title Bar (40px, data-tauri-drag-region)        │
- * ├──────────┬─────────────────┬──┬─────────────────┤
- * │ Sidebar  │   Chat Pane     │G │ Artifact Pane   │
- * │ 280px    │   flex-1        │u │ 40% (hidden     │
- * │ (56px    │   max 760px     │t │  by default)    │
- * │  rail)   │   centered      │  │                 │
- * └──────────┴─────────────────┴──┴─────────────────┘
+ * +---------------------------------------------------+
+ * |  Title Bar (40px, data-tauri-drag-region)          |
+ * +----------+-----------------+--+-------------------+
+ * | Sidebar  |   Chat Pane     |G | Artifact Pane     |
+ * | 280px    |   flex-1        |u | 40% (hidden       |
+ * | (56px    |   max 760px     |t |  by default)      |
+ * |  rail)   |   centered      |  |                   |
+ * +----------+-----------------+--+-------------------+
  * ```
+ *
+ * Phase 4 Plan 07: sidebar collapsed state lifted here so Cmd+\ and Cmd+F
+ * shortcuts (registered via useKeyboardShortcuts) can control sidebar from
+ * the Shell level. searchRef threaded to Sidebar -> SessionList -> SessionSearch.
  */
 export function Shell() {
-  // Artifact pane starts hidden — will be toggled by agent events in Phase 7
+  // Artifact pane starts hidden -- will be toggled by agent events in Phase 7
   const [artifactVisible, setArtifactVisible] = useState(false);
+
+  // ---------------------------------------------------------------------------
+  // Sidebar state -- lifted from Sidebar for keyboard shortcut control
+  // ---------------------------------------------------------------------------
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => !prev);
+  }, []);
+
+  const handleFocusSearch = useCallback(() => {
+    if (sidebarCollapsed) setSidebarCollapsed(false);
+    // Focus search input after sidebar expands (React mounts SessionList
+    // synchronously on next tick; 100ms gives the ref time to attach).
+    setTimeout(() => searchRef.current?.focus(), 100);
+  }, [sidebarCollapsed]);
+
+  // ---------------------------------------------------------------------------
+  // Global keyboard shortcuts (Cmd+Shift+O, Cmd+F, Cmd+\)
+  // ---------------------------------------------------------------------------
+  useKeyboardShortcuts({
+    onToggleSidebar: handleToggleSidebar,
+    onFocusSearch: handleFocusSearch,
+  });
 
   return (
     <TooltipProvider>
@@ -30,7 +60,11 @@ export function Shell() {
         <TitleBar />
 
         <div className="flex flex-1 min-h-0">
-          <Sidebar />
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={handleToggleSidebar}
+            searchRef={searchRef}
+          />
           <ChatPane />
           {artifactVisible && (
             <>
