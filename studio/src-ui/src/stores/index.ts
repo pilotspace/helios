@@ -7,3 +7,4 @@
 export { useMessageStore } from "./message-store";
 export { useStreamStore } from "./stream-store";
 export { useComposerStore } from "./composer-store";
+export { useSessionStore } from "./session-store";

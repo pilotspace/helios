@@ -1,0 +1,253 @@
+/**
+ * Zustand store for session management.
+ *
+ * Manages the sidebar session list with CRUD operations, time-bucketed
+ * grouping, fork/rename/pin support, and active session tracking.
+ * All mutations produce new object references (no in-place mutation)
+ * so React re-renders correctly on state changes.
+ *
+ * Cross-store access: future IPC hooks (Plan 06) hydrate this store
+ * via loadSessions() after session_list IPC call.
+ */
+import { create } from "zustand";
+import type { SessionMetadata, SessionGroup } from "../types/session";
+import { groupSessionsByTime } from "../types/session";
+
+interface SessionState {
+  /** Ordered list of session metadata for the sidebar. */
+  sessions: SessionMetadata[];
+
+  /** Currently active session ID (null = no session selected). */
+  activeSessionId: string | null;
+
+  /**
+   * Append a session and set it as the active session.
+   *
+   * @param meta - Full session metadata to add.
+   */
+  addSession(meta: SessionMetadata): void;
+
+  /**
+   * Remove a session by ID. No-op if ID does not exist.
+   * Clears activeSessionId if the deleted session was active.
+   *
+   * T-04-01: validates id exists before mutation.
+   *
+   * @param id - Session ID to remove.
+   */
+  removeSession(id: string): void;
+
+  /**
+   * Set the active session by ID.
+   *
+   * @param id - Session ID to activate.
+   */
+  setActiveSession(id: string): void;
+
+  /**
+   * Rename a session. Updates title and updatedAt. No-op if ID does not exist.
+   *
+   * T-04-02: validates id exists before mutation.
+   *
+   * @param id - Session ID to rename.
+   * @param title - New title string.
+   */
+  renameSession(id: string, title: string): void;
+
+  /**
+   * Toggle the pinned state of a session.
+   *
+   * @param id - Session ID to pin/unpin.
+   */
+  pinSession(id: string): void;
+
+  /**
+   * Update session title (auto-titling path, CHAT-14).
+   * Also updates updatedAt timestamp.
+   *
+   * @param id - Session ID to update.
+   * @param title - New auto-generated title.
+   */
+  setTitle(id: string, title: string): void;
+
+  /**
+   * Fork a session: create a new session with parentSessionId set.
+   *
+   * **Optimistic UI:** This creates a local store entry immediately for
+   * instant sidebar feedback. Plan 06 wires the IPC fork handler
+   * (`commands.forkSession`) as the source of truth, which calls
+   * `addSession()` with the canonical server-generated ID. The store-level
+   * forkSession provides responsive UX; the IPC result is authoritative.
+   *
+   * @param parentId - ID of the session to fork from.
+   * @returns The new session's UUID.
+   */
+  forkSession(parentId: string): string;
+
+  /**
+   * Replace the entire sessions array (for IPC hydration).
+   *
+   * T-04-03: caller (IPC hook) should validate payload size.
+   *
+   * @param sessions - New sessions array from backend.
+   */
+  loadSessions(sessions: SessionMetadata[]): void;
+
+  /**
+   * Get sessions grouped by time buckets for sidebar display.
+   *
+   * @returns Ordered array of session groups.
+   */
+  getGroupedSessions(): SessionGroup[];
+
+  /**
+   * Search sessions by title (case-insensitive substring match).
+   *
+   * @param query - Search string.
+   * @returns Matching sessions.
+   */
+  searchSessions(query: string): SessionMetadata[];
+
+  /**
+   * Reset store to empty state.
+   */
+  clearSessions(): void;
+}
+
+export const useSessionStore = create<SessionState>()((set, get) => ({
+  sessions: [],
+  activeSessionId: null,
+
+  addSession(meta) {
+    set((state) => ({
+      sessions: [...state.sessions, meta],
+      activeSessionId: meta.id,
+    }));
+  },
+
+  removeSession(id) {
+    set((state) => {
+      // T-04-01: no-op if id not found
+      const exists = state.sessions.some((s) => s.id === id);
+      if (!exists) return state;
+
+      const sessions = state.sessions.filter((s) => s.id !== id);
+      const activeSessionId =
+        state.activeSessionId === id ? null : state.activeSessionId;
+      return { sessions, activeSessionId };
+    });
+  },
+
+  setActiveSession(id) {
+    set({ activeSessionId: id });
+  },
+
+  renameSession(id, title) {
+    set((state) => {
+      const idx = state.sessions.findIndex((s) => s.id === id);
+      // T-04-02: no-op if id not found
+      if (idx === -1) return state;
+
+      const existing = state.sessions[idx];
+      if (existing === undefined) return state;
+
+      const updated: SessionMetadata = {
+        ...existing,
+        title,
+        updatedAt: Date.now(),
+      };
+      const sessions = [
+        ...state.sessions.slice(0, idx),
+        updated,
+        ...state.sessions.slice(idx + 1),
+      ];
+      return { sessions };
+    });
+  },
+
+  pinSession(id) {
+    set((state) => {
+      const idx = state.sessions.findIndex((s) => s.id === id);
+      if (idx === -1) return state;
+
+      const existing = state.sessions[idx];
+      if (existing === undefined) return state;
+
+      const updated: SessionMetadata = {
+        ...existing,
+        pinned: !existing.pinned,
+      };
+      const sessions = [
+        ...state.sessions.slice(0, idx),
+        updated,
+        ...state.sessions.slice(idx + 1),
+      ];
+      return { sessions };
+    });
+  },
+
+  setTitle(id, title) {
+    set((state) => {
+      const idx = state.sessions.findIndex((s) => s.id === id);
+      if (idx === -1) return state;
+
+      const existing = state.sessions[idx];
+      if (existing === undefined) return state;
+
+      const updated: SessionMetadata = {
+        ...existing,
+        title,
+        updatedAt: Date.now(),
+      };
+      const sessions = [
+        ...state.sessions.slice(0, idx),
+        updated,
+        ...state.sessions.slice(idx + 1),
+      ];
+      return { sessions };
+    });
+  },
+
+  forkSession(parentId) {
+    const state = get();
+    const parent = state.sessions.find((s) => s.id === parentId);
+    const newId = crypto.randomUUID();
+    const now = Date.now();
+
+    const forked: SessionMetadata = {
+      id: newId,
+      title: parent !== undefined ? `${parent.title} (fork)` : "Untitled (fork)",
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+      projectId: parent?.projectId ?? null,
+      parentSessionId: parentId,
+    };
+
+    set((prev) => ({
+      sessions: [...prev.sessions, forked],
+      activeSessionId: newId,
+    }));
+
+    return newId;
+  },
+
+  loadSessions(sessions) {
+    set({ sessions });
+  },
+
+  getGroupedSessions() {
+    return groupSessionsByTime(get().sessions);
+  },
+
+  searchSessions(query) {
+    const lower = query.toLowerCase();
+    return get().sessions.filter((s) =>
+      s.title.toLowerCase().includes(lower),
+    );
+  },
+
+  clearSessions() {
+    set({ sessions: [], activeSessionId: null });
+  },
+}));
