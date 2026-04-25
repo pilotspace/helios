@@ -22,6 +22,7 @@ import { TopChrome } from "./TopChrome";
 import { VersionTimeline } from "./VersionTimeline";
 import { EmptyState } from "./EmptyState";
 import { SizeLimitBanner } from "./SizeLimitBanner";
+import { DiffView } from "./diff";
 
 /** Content size limits per artifact kind (bytes). ART-19. */
 const SIZE_LIMITS: Record<string, number> = {
@@ -88,6 +89,14 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
     currentTab === null ||
     activeVersionId === null ||
     activeVersionId === currentTab.versionId;
+
+  // ---------------------------------------------------------------------------
+  // Diff mode: when active, DiffView replaces the renderer content area.
+  // ---------------------------------------------------------------------------
+  const diffState = useArtifactStore((s) =>
+    currentTab ? s.getDiffState(currentTab.artifactId) : null,
+  );
+  const isDiffActive = diffState?.active === true;
 
   // Size limit check for active tab (ART-19)
   const sizeLimit = currentTab ? getSizeLimit(currentTab.kind) : 0;
@@ -185,6 +194,9 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
       >
         {!hasTabs ? (
           <EmptyState />
+        ) : isDiffActive && currentTab ? (
+          /* Diff mode: DiffView replaces renderer content */
+          <DiffView artifactId={currentTab.artifactId} />
         ) : (
           <>
             {/* When viewing non-latest version, show read-only indicator */}
