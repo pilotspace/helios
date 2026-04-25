@@ -1,0 +1,47 @@
+/*
+ * Helios Studio Motion Contract
+ * Source of truth: .planning/phases/02-tauri-foundation-shell/02-UI-SPEC.md
+ *
+ * All phases (3–13) must use these values.
+ * Do not introduce ad-hoc durations or custom easing.
+ */
+
+:root {
+  /* === Easing Functions === */
+  --ease-workhorse: cubic-bezier(0.22, 1, 0.36, 1);          /* 80% of all transitions */
+  --ease-artifact-open: cubic-bezier(0.16, 1, 0.3, 1);       /* artifact slide-in, modal enter */
+  --ease-resize: cubic-bezier(0.4, 0, 0.2, 1);               /* gutter drag, panel resize */
+  --ease-success-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1); /* checkmarks only */
+
+  /* === Duration Ladder === */
+  --duration-instant: 80ms;     /* hover, focus ring, checkbox */
+  --duration-fast: 120ms;       /* hover state, button press */
+  --duration-medium: 200ms;     /* tooltip, dropdown, menu highlight */
+  --duration-slow: 300ms;       /* tool card expand, memory chip */
+  --duration-panel: 420ms;      /* sidebar, artifact slide-in */
+  --duration-hero: 550ms;       /* artifact-open hero moment */
+
+  /* === Named Recipes (composite) === */
+  --motion-sidebar-collapse: var(--duration-panel) var(--ease-workhorse);
+  --motion-artifact-slide: var(--duration-panel) var(--ease-artifact-open);
+  --motion-tool-card: 240ms var(--ease-workhorse);
+  --motion-memory-chip: var(--duration-medium) var(--ease-workhorse);
+  --motion-token-fade: 120ms ease-in;
+}
+
+/* === Reduced Motion === */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 0ms;
+    --duration-fast: 0ms;
+    --duration-medium: 0ms;
+    --duration-slow: 0ms;
+    --duration-panel: 0ms;
+    --duration-hero: 0ms;
+    --motion-sidebar-collapse: 0ms;
+    --motion-artifact-slide: 0ms;
+    --motion-tool-card: 0ms;
+    --motion-memory-chip: 0ms;
+    --motion-token-fade: 0ms;
+  }
+}
