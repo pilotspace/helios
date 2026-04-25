@@ -16,6 +16,8 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::services::model_config::ProviderConfigStore;
+
 /// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
 /// Fields map 1:1 to Lunaris Episode attributes for drop-in Phase 9 replacement.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -192,16 +194,7 @@ impl McpService {
     }
 }
 
-/// Stub model service. Placeholder for Phase 5 (BYOK).
-#[derive(Debug, Default)]
-pub struct ModelService;
-
-impl ModelService {
-    /// Create a new model service.
-    pub fn new() -> Self {
-        Self
-    }
-}
+// ModelService stub replaced by ProviderConfigStore in Phase 5 (Plan 05-02).
 
 /// Tracks the currently active session for a conversation.
 ///
@@ -232,8 +225,8 @@ pub struct AppState {
     pub approval: Arc<RwLock<ApprovalRouter>>,
     /// MCP server management.
     pub mcp: Arc<RwLock<McpService>>,
-    /// Model provider management (BYOK).
-    pub models: Arc<RwLock<ModelService>>,
+    /// Model provider management (BYOK). Replaced ModelService stub in Phase 5.
+    pub models: Arc<RwLock<ProviderConfigStore>>,
     /// Currently active session (if any). `None` when no chat is running.
     pub active_session: Arc<RwLock<Option<ActiveSession>>>,
 }
@@ -247,7 +240,7 @@ impl AppState {
             skills: Arc::new(RwLock::new(SkillManager::new())),
             approval: Arc::new(RwLock::new(ApprovalRouter::new())),
             mcp: Arc::new(RwLock::new(McpService::new())),
-            models: Arc::new(RwLock::new(ModelService::new())),
+            models: Arc::new(RwLock::new(ProviderConfigStore::new())),
             active_session: Arc::new(RwLock::new(None)),
         }
     }

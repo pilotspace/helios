@@ -91,111 +91,29 @@ impl From<StudioProvider> for Provider {
 }
 
 impl specta::Type for StudioProvider {
-    fn inline(
-        _type_map: &mut specta::TypeCollection,
-        _generics: specta::Generics,
-    ) -> specta::datatype::DataType {
-        // Expose as a simple string enum to TypeScript.
-        // The variants match Provider's serde rename_all = "lowercase".
-        specta::datatype::DataType::Enum(specta::datatype::EnumType {
-            name: std::borrow::Cow::Borrowed("StudioProvider"),
-            sid: None,
-            repr: specta::datatype::EnumRepr::External,
-            skip_bigint_checks: false,
-            variants: vec![
-                (
-                    std::borrow::Cow::Borrowed("anthropic"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("openai"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("gemini"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("azure_openai"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("bedrock"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("ollama"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("vllm"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("lmstudio"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("mock"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-                (
-                    std::borrow::Cow::Borrowed("custom"),
-                    specta::datatype::EnumVariant {
-                        skip: false,
-                        docs: std::borrow::Cow::Borrowed(""),
-                        deprecated: None,
-                        inner: specta::datatype::EnumVariants::Unit,
-                    },
-                ),
-            ],
-            generics: vec![],
-        })
+    fn definition(_types: &mut specta::Types) -> specta::datatype::DataType {
+        use specta::datatype::{Enum, Variant};
+        use std::borrow::Cow;
+
+        // Build a string-like enum whose variant names match Provider's
+        // serde wire format (rename_all = "lowercase" + explicit renames).
+        let mut e = Enum::new();
+        let variants = e.variants_mut();
+        for name in [
+            "anthropic",
+            "openai",
+            "gemini",
+            "azure_openai",
+            "bedrock",
+            "ollama",
+            "vllm",
+            "lmstudio",
+            "mock",
+            "custom",
+        ] {
+            variants.push((Cow::Borrowed(name), Variant::unit()));
+        }
+        specta::datatype::DataType::Enum(e)
     }
 }
 
@@ -240,8 +158,300 @@ pub struct ProviderConfigStore {
     entries: Vec<ProviderEntry>,
 }
 
-// Implementation intentionally empty for TDD RED phase.
-// Tests below define the expected behavior; implementation follows in GREEN.
+impl Default for ProviderConfigStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProviderConfigStore {
+    /// Create a new store pre-populated with default provider entries.
+    ///
+    /// Includes 5 cloud providers (Anthropic, OpenAI, Gemini, Azure OpenAI,
+    /// Bedrock) and 3 local providers (Ollama, vLLM, LM Studio). All start
+    /// with status [`ProviderStatus::Unconfigured`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            entries: default_providers(),
+        }
+    }
+
+    /// Return a slice of all provider entries.
+    pub fn list(&self) -> &[ProviderEntry] {
+        &self.entries
+    }
+
+    /// Find a provider by id (immutable).
+    pub fn get(&self, id: &str) -> Option<&ProviderEntry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// Find a provider by id (mutable).
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut ProviderEntry> {
+        self.entries.iter_mut().find(|e| e.id == id)
+    }
+
+    /// Update a provider's status.
+    ///
+    /// No-op if the provider id is not found.
+    pub fn update_status(&mut self, id: &str, status: ProviderStatus) {
+        if let Some(entry) = self.get_mut(id) {
+            entry.status = status;
+        }
+    }
+
+    /// Set the endpoint URL for a provider.
+    ///
+    /// No-op if the provider id is not found.
+    pub fn set_endpoint(&mut self, id: &str, endpoint: String) {
+        if let Some(entry) = self.get_mut(id) {
+            entry.endpoint = Some(endpoint);
+        }
+    }
+
+    /// Update the `has_key` flag for a provider.
+    ///
+    /// This only updates the boolean indicator -- actual key material
+    /// is managed by [`super::keychain::KeychainService`].
+    ///
+    /// No-op if the provider id is not found.
+    pub fn set_has_key(&mut self, id: &str, has_key: bool) {
+        if let Some(entry) = self.get_mut(id) {
+            entry.has_key = has_key;
+        }
+    }
+
+    /// Return all models from providers with [`ProviderStatus::Active`].
+    ///
+    /// Returns `(provider_id, ModelInfo)` pairs so the caller can
+    /// attribute each model to its provider.
+    pub fn all_active_models(&self) -> Vec<(String, ModelInfo)> {
+        self.entries
+            .iter()
+            .filter(|e| e.status == ProviderStatus::Active)
+            .flat_map(|e| {
+                e.models
+                    .iter()
+                    .map(move |m| (e.id.clone(), m.clone()))
+            })
+            .collect()
+    }
+}
+
+/// Build the default set of 8 provider entries.
+///
+/// Cloud providers come with pre-populated model catalogs; local
+/// providers start with empty model lists (populated after endpoint
+/// validation).
+fn default_providers() -> Vec<ProviderEntry> {
+    vec![
+        // --- Cloud providers (5) ---
+        ProviderEntry {
+            id: "anthropic".to_string(),
+            name: "Anthropic".to_string(),
+            provider: StudioProvider(Provider::Anthropic),
+            kind: ProviderKind::Cloud,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: vec![
+                ModelInfo {
+                    id: "claude-opus-4".to_string(),
+                    name: "Claude Opus 4".to_string(),
+                    descriptor: "Powerful".to_string(),
+                    cost_tier: CostTier::Heavy,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "claude-sonnet-4".to_string(),
+                    name: "Claude Sonnet 4".to_string(),
+                    descriptor: "Balanced".to_string(),
+                    cost_tier: CostTier::Medium,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "claude-haiku-4".to_string(),
+                    name: "Claude Haiku 4".to_string(),
+                    descriptor: "Fast".to_string(),
+                    cost_tier: CostTier::Light,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+            ],
+        },
+        ProviderEntry {
+            id: "openai".to_string(),
+            name: "OpenAI".to_string(),
+            provider: StudioProvider(Provider::OpenAI),
+            kind: ProviderKind::Cloud,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: vec![
+                ModelInfo {
+                    id: "o3".to_string(),
+                    name: "o3".to_string(),
+                    descriptor: "Powerful".to_string(),
+                    cost_tier: CostTier::Heavy,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "gpt-4.1".to_string(),
+                    name: "GPT-4.1".to_string(),
+                    descriptor: "Balanced".to_string(),
+                    cost_tier: CostTier::Medium,
+                    context_window: 1_047_576,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "gpt-4.1-mini".to_string(),
+                    name: "GPT-4.1 Mini".to_string(),
+                    descriptor: "Fast".to_string(),
+                    cost_tier: CostTier::Light,
+                    context_window: 1_047_576,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+            ],
+        },
+        ProviderEntry {
+            id: "gemini".to_string(),
+            name: "Gemini".to_string(),
+            provider: StudioProvider(Provider::Gemini),
+            kind: ProviderKind::Cloud,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: vec![
+                ModelInfo {
+                    id: "gemini-2.5-pro".to_string(),
+                    name: "Gemini 2.5 Pro".to_string(),
+                    descriptor: "Powerful".to_string(),
+                    cost_tier: CostTier::Heavy,
+                    context_window: 1_048_576,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "gemini-2.5-flash".to_string(),
+                    name: "Gemini 2.5 Flash".to_string(),
+                    descriptor: "Balanced".to_string(),
+                    cost_tier: CostTier::Medium,
+                    context_window: 1_048_576,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "gemini-2.0-flash-lite".to_string(),
+                    name: "Gemini 2.0 Flash Lite".to_string(),
+                    descriptor: "Fast".to_string(),
+                    cost_tier: CostTier::Light,
+                    context_window: 1_048_576,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+            ],
+        },
+        ProviderEntry {
+            id: "azure_openai".to_string(),
+            name: "Azure OpenAI".to_string(),
+            provider: StudioProvider(Provider::AzureOpenAI),
+            kind: ProviderKind::Cloud,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: vec![
+                ModelInfo {
+                    id: "gpt-4o".to_string(),
+                    name: "GPT-4o (Azure)".to_string(),
+                    descriptor: "Balanced".to_string(),
+                    cost_tier: CostTier::Medium,
+                    context_window: 128_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "gpt-4o-mini".to_string(),
+                    name: "GPT-4o Mini (Azure)".to_string(),
+                    descriptor: "Fast".to_string(),
+                    cost_tier: CostTier::Light,
+                    context_window: 128_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+            ],
+        },
+        ProviderEntry {
+            id: "bedrock".to_string(),
+            name: "AWS Bedrock".to_string(),
+            provider: StudioProvider(Provider::Bedrock),
+            kind: ProviderKind::Cloud,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: vec![
+                ModelInfo {
+                    id: "anthropic.claude-opus-4".to_string(),
+                    name: "Claude Opus 4 (Bedrock)".to_string(),
+                    descriptor: "Powerful".to_string(),
+                    cost_tier: CostTier::Heavy,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "anthropic.claude-sonnet-4".to_string(),
+                    name: "Claude Sonnet 4 (Bedrock)".to_string(),
+                    descriptor: "Balanced".to_string(),
+                    cost_tier: CostTier::Medium,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+            ],
+        },
+        // --- Local providers (3) ---
+        ProviderEntry {
+            id: "ollama".to_string(),
+            name: "Ollama".to_string(),
+            provider: StudioProvider(Provider::Ollama),
+            kind: ProviderKind::Local,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: Vec::new(),
+        },
+        ProviderEntry {
+            id: "vllm".to_string(),
+            name: "vLLM".to_string(),
+            provider: StudioProvider(Provider::VLLM),
+            kind: ProviderKind::Local,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: Vec::new(),
+        },
+        ProviderEntry {
+            id: "lmstudio".to_string(),
+            name: "LM Studio".to_string(),
+            provider: StudioProvider(Provider::LMStudio),
+            kind: ProviderKind::Local,
+            status: ProviderStatus::Unconfigured,
+            endpoint: None,
+            has_key: false,
+            models: Vec::new(),
+        },
+    ]
+}
 
 #[cfg(test)]
 mod tests {
