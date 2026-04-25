@@ -8,6 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useArtifactStore } from "../../stores/artifact-store";
 import { SettingsOverlay } from "../settings/SettingsOverlay";
+import { detachArtifact } from "../artifact/DetachWindow";
 
 /**
  * Three-column shell layout.
@@ -111,6 +112,16 @@ export function Shell() {
     }
   }, []);
 
+  const handleDetachArtifact = useCallback(() => {
+    const store = useArtifactStore.getState();
+    if (store.paneVisible) {
+      const active = store.activeTab();
+      if (active) {
+        void detachArtifact(active.artifactId, active.title);
+      }
+    }
+  }, []);
+
   // ---------------------------------------------------------------------------
   // Global keyboard shortcuts (Phase 4 + Phase 7)
   // ---------------------------------------------------------------------------
@@ -121,6 +132,7 @@ export function Shell() {
     onCloseArtifactTab: handleCloseArtifactTab,
     onJumpToTab: handleJumpToTab,
     onTogglePreviewCode: handleTogglePreviewCode,
+    onDetachArtifact: handleDetachArtifact,
   });
 
   return (

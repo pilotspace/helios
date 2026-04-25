@@ -5,12 +5,17 @@
  * `paneVisible` is true. Houses TabStrip, TopChrome, content slot (renderer
  * injection point), and conditional SizeLimitBanner.
  *
+ * Soft-open toast: when the pane auto-opens (tab count goes from 0 to 1),
+ * a non-blocking toast appears bottom-right of the chat column with
+ * "New artifact" heading, "Pin open" CTA, and "Dismiss" link.
+ * Auto-dismisses after 4s. Animation: 200ms in / 4000ms hold / 200ms out.
+ *
  * Animation: 420ms easeOutExpo via `--motion-artifact-slide`.
  * Respects `prefers-reduced-motion` via motion.css (all durations -> 0ms).
  *
  * @module
  */
-import { type ReactNode } from "react";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { useArtifactStore } from "../../stores/artifact-store";
 import { TabStrip } from "./TabStrip";
 import { TopChrome } from "./TopChrome";
@@ -46,14 +51,20 @@ function formatBytes(bytes: number): string {
   return `${mb.toFixed(1)} MB`;
 }
 
+/** Toast auto-dismiss duration in ms. */
+const TOAST_DURATION_MS = 4000;
+
+/** Toast animation durations (in/out) in ms. */
+const TOAST_ANIMATE_MS = 200;
+
 interface ArtifactPaneProps {
   /** Content slot for renderers (Plans 04-06 inject here). */
   children?: ReactNode;
 }
 
 /**
- * Artifact pane container with tab strip, top chrome, content area, and
- * size limit banner. Replaces the Phase 2 placeholder.
+ * Artifact pane container with tab strip, top chrome, content area,
+ * size limit banner, and soft-open toast. Replaces the Phase 2 placeholder.
  */
 export function ArtifactPane({ children }: ArtifactPaneProps) {
   const tabs = useArtifactStore((s) => s.tabs);
@@ -70,10 +81,67 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
     currentTab.content !== null &&
     currentTab.contentSize > sizeLimit;
 
+  // ---------------------------------------------------------------------------
+  // Soft-open toast state
+  // ---------------------------------------------------------------------------
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastExiting, setToastExiting] = useState(false);
+  const prevTabCountRef = useRef(tabs.length);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Dismiss the toast (with exit animation). */
+  const dismissToast = useCallback(() => {
+    setToastExiting(true);
+    setTimeout(() => {
+      setToastVisible(false);
+      setToastExiting(false);
+    }, TOAST_ANIMATE_MS);
+  }, []);
+
+  /** "Pin open" action: set pane to full viewport width. */
+  const handlePinOpen = useCallback(() => {
+    const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
+    // Set width directly (bypass clampWidth which would restrict to viewport - 300)
+    useArtifactStore.setState({ paneWidth: viewportWidth });
+    dismissToast();
+  }, [dismissToast]);
+
+  // Detect soft-open: tab count goes from 0 -> 1+ (new artifact arrived)
+  useEffect(() => {
+    const prevCount = prevTabCountRef.current;
+    prevTabCountRef.current = tabs.length;
+
+    if (prevCount === 0 && tabs.length > 0) {
+      // New artifact auto-opened the pane -- show toast
+      setToastVisible(true);
+      setToastExiting(false);
+
+      // Clear any existing timer
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+
+      // Auto-dismiss after TOAST_DURATION_MS
+      toastTimerRef.current = setTimeout(() => {
+        dismissToast();
+        toastTimerRef.current = null;
+      }, TOAST_DURATION_MS);
+    }
+  }, [tabs.length, dismissToast]);
+
+  // Cleanup toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   return (
     <div
       data-testid="artifact-pane"
-      className="flex flex-col bg-[var(--color-bg-panel)] border-l border-[var(--color-border-subtle)] overflow-hidden"
+      className="flex flex-col bg-[var(--color-bg-panel)] border-l border-[var(--color-border-subtle)] overflow-hidden relative"
       style={{
         width: `${paneWidth}px`,
         minWidth: "300px",
@@ -106,6 +174,46 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
           </>
         )}
       </div>
+
+      {/* Soft-open toast -- anchored bottom-right, outside content flow */}
+      {toastVisible && (
+        <div
+          data-testid="soft-open-toast"
+          className="absolute bottom-[var(--spacing-md)] right-[var(--spacing-md)] flex items-center gap-[var(--spacing-sm)] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] px-[var(--spacing-md)] py-[var(--spacing-sm)] shadow-[0_4px_16px_rgba(0,0,0,0.3)]"
+          style={{
+            background: "var(--color-bg-raised)",
+            animation: toastExiting
+              ? `fadeOut ${TOAST_ANIMATE_MS}ms var(--ease-workhorse) forwards`
+              : `fadeIn ${TOAST_ANIMATE_MS}ms var(--ease-workhorse) forwards`,
+            zIndex: 50,
+          }}
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            className="text-[13px] font-[500]"
+            style={{ color: "var(--color-fg-primary)" }}
+          >
+            New artifact
+          </span>
+          <button
+            type="button"
+            onClick={handlePinOpen}
+            className="text-[13px] font-[500] cursor-pointer hover:underline"
+            style={{ color: "var(--color-accent, oklch(75% 0.18 250))" }}
+          >
+            Pin open
+          </button>
+          <button
+            type="button"
+            onClick={dismissToast}
+            className="text-[12px] cursor-pointer hover:underline"
+            style={{ color: "var(--color-fg-tertiary)" }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
     </div>
   );
 }

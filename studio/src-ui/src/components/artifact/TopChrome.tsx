@@ -10,6 +10,7 @@
 import { useCallback } from "react";
 import { Copy, Download, ExternalLink } from "lucide-react";
 import { useArtifactStore, type ArtifactTab } from "../../stores/artifact-store";
+import { detachArtifact } from "./DetachWindow";
 
 /** Kinds that support Preview/Code toggle (ART-05). */
 const PREVIEW_KINDS = new Set(["html", "react", "jsx", "svg", "mermaid"]);
@@ -54,6 +55,10 @@ export function TopChrome({ activeTab }: TopChromeProps) {
     a.click();
     URL.revokeObjectURL(url);
   }, [activeTab.content, activeTab.title]);
+
+  const handleDetach = useCallback(() => {
+    void detachArtifact(activeTab.artifactId, activeTab.title);
+  }, [activeTab.artifactId, activeTab.title]);
 
   return (
     <div
@@ -137,10 +142,10 @@ export function TopChrome({ activeTab }: TopChromeProps) {
         </button>
         <button
           type="button"
+          onClick={handleDetach}
           title="Open in separate window"
           className="flex items-center gap-[var(--spacing-xs)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-ui-small text-[var(--color-fg-secondary)] hover:text-[var(--color-fg-primary)] cursor-pointer rounded-[var(--radius-sm)] hover:bg-[var(--color-bg-raised)] transition-colors"
           style={{ transitionDuration: "var(--duration-fast)" }}
-          disabled
         >
           <ExternalLink size={16} />
           <span>Detach</span>

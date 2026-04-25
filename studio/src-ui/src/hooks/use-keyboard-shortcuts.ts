@@ -11,6 +11,7 @@
  * - **Cmd+W** -- close active artifact tab (only when pane visible + has active tab)
  * - **Cmd+1** through **Cmd+6** -- jump to nth visible tab
  * - **Cmd+Shift+P** -- toggle Preview/Code mode for active artifact
+ * - **Cmd+Shift+D** -- detach active artifact to separate OS window
  *
  * All shortcuts call `preventDefault()` to avoid browser/OS default action
  * conflicts (T-04-20 mitigation). Cmd+W specifically must preventDefault
@@ -39,6 +40,8 @@ interface ShortcutHandlers {
   onJumpToTab?: (index: number) => void;
   /** Toggle Preview/Code mode (Cmd+Shift+P). */
   onTogglePreviewCode?: () => void;
+  /** Detach active artifact to separate window (Cmd+Shift+D). */
+  onDetachArtifact?: () => void;
 }
 
 /**
@@ -51,6 +54,7 @@ export function useKeyboardShortcuts({
   onCloseArtifactTab,
   onJumpToTab,
   onTogglePreviewCode,
+  onDetachArtifact,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -88,6 +92,13 @@ export function useKeyboardShortcuts({
       if (e.metaKey && e.shiftKey && e.key === "P") {
         e.preventDefault();
         onTogglePreviewCode?.();
+        return;
+      }
+
+      // Cmd+Shift+D -- detach active artifact to separate window (Phase 7)
+      if (e.metaKey && e.shiftKey && e.key === "D") {
+        e.preventDefault();
+        onDetachArtifact?.();
         return;
       }
 
@@ -145,5 +156,6 @@ export function useKeyboardShortcuts({
     onCloseArtifactTab,
     onJumpToTab,
     onTogglePreviewCode,
+    onDetachArtifact,
   ]);
 }
