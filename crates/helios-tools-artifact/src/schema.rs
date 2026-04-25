@@ -163,7 +163,9 @@ mod tests {
         validate(schema_artifact_create(), &valid).expect("valid create input");
 
         // All 9 kinds
-        for kind in ["code", "markdown", "html", "react", "svg", "mermaid", "python", "json", "csv"] {
+        for kind in [
+            "code", "markdown", "html", "react", "svg", "mermaid", "python", "json", "csv",
+        ] {
             let input = json!({"kind": kind, "title": "t", "content": "c"});
             validate(schema_artifact_create(), &input)
                 .unwrap_or_else(|e| panic!("kind '{kind}' should be valid: {e}"));

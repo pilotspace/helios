@@ -63,49 +63,177 @@ impl Default for InMemoryArtifactStore {
 impl ArtifactPort for InMemoryArtifactStore {
     async fn create(
         &self,
-        _session_id: SessionId,
-        _kind: ArtifactKind,
-        _title: String,
-        _content: String,
+        session_id: SessionId,
+        kind: ArtifactKind,
+        title: String,
+        content: String,
     ) -> HeliosResult<(ArtifactId, VersionId)> {
-        todo!("create not yet implemented")
+        let artifact_id = ArtifactId::new();
+        let version_id = VersionId::new();
+        let now = self.next_hlc();
+
+        let version = ArtifactVersion {
+            version_id,
+            version_number: 1,
+            content,
+            kind,
+            title: title.clone(),
+            created_by: CreatedBy::Agent,
+            created_at: now,
+            description: None,
+        };
+
+        let artifact = Artifact {
+            id: artifact_id,
+            session_id,
+            kind,
+            title,
+            versions: vec![version],
+            created_at: now,
+        };
+
+        let mut map = self.artifacts.write().await;
+        map.insert(artifact_id, artifact);
+
+        Ok((artifact_id, version_id))
     }
 
     async fn update(
         &self,
-        _artifact_id: ArtifactId,
-        _content: String,
-        _description: Option<String>,
+        artifact_id: ArtifactId,
+        content: String,
+        description: Option<String>,
     ) -> HeliosResult<(VersionId, u32)> {
-        todo!("update not yet implemented")
+        let mut map = self.artifacts.write().await;
+        let artifact = map.get_mut(&artifact_id).ok_or_else(|| {
+            helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                "artifact {artifact_id} not found"
+            )))
+        })?;
+
+        let version_number = artifact.versions.last().map_or(1, |v| v.version_number + 1);
+        let version_id = VersionId::new();
+        let now = self.next_hlc();
+
+        let version = ArtifactVersion {
+            version_id,
+            version_number,
+            content,
+            kind: artifact.kind,
+            title: artifact.title.clone(),
+            created_by: CreatedBy::Agent,
+            created_at: now,
+            description,
+        };
+
+        artifact.versions.push(version);
+
+        Ok((version_id, version_number))
     }
 
     async fn get(
         &self,
-        _artifact_id: ArtifactId,
-        _at: Option<HlcStamp>,
+        artifact_id: ArtifactId,
+        at: Option<HlcStamp>,
     ) -> HeliosResult<ArtifactVersion> {
-        todo!("get not yet implemented")
+        let map = self.artifacts.read().await;
+        let artifact = map.get(&artifact_id).ok_or_else(|| {
+            helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                "artifact {artifact_id} not found"
+            )))
+        })?;
+
+        match at {
+            None => {
+                // Return the latest version.
+                artifact.versions.last().cloned().ok_or_else(|| {
+                    helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                        "artifact {artifact_id} has no versions"
+                    )))
+                })
+            },
+            Some(hlc) => {
+                // Find the latest version created at or before `hlc`.
+                artifact
+                    .versions
+                    .iter()
+                    .rev()
+                    .find(|v| v.created_at <= hlc)
+                    .cloned()
+                    .ok_or_else(|| {
+                        helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                            "no version of artifact {artifact_id} found at or before {hlc}"
+                        )))
+                    })
+            },
+        }
     }
 
-    async fn get_full(&self, _artifact_id: ArtifactId) -> HeliosResult<Artifact> {
-        todo!("get_full not yet implemented")
+    async fn get_full(&self, artifact_id: ArtifactId) -> HeliosResult<Artifact> {
+        let map = self.artifacts.read().await;
+        map.get(&artifact_id).cloned().ok_or_else(|| {
+            helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                "artifact {artifact_id} not found"
+            )))
+        })
     }
 
     async fn list(
         &self,
-        _session_id: SessionId,
-        _limit: Option<u32>,
+        session_id: SessionId,
+        limit: Option<u32>,
     ) -> HeliosResult<Vec<ArtifactSummary>> {
-        todo!("list not yet implemented")
+        let map = self.artifacts.read().await;
+        let mut summaries: Vec<ArtifactSummary> = map
+            .values()
+            .filter(|a| a.session_id == session_id)
+            .filter_map(|a| {
+                let latest = a.versions.last()?;
+                Some(ArtifactSummary {
+                    id: a.id,
+                    title: a.title.clone(),
+                    kind: a.kind,
+                    #[allow(clippy::cast_possible_truncation)]
+                    version_count: a.versions.len() as u32, // Safe: artifacts will never have 2^32 versions
+                    latest_version_id: latest.version_id,
+                    created_at: a.created_at,
+                    updated_at: latest.created_at,
+                })
+            })
+            .collect();
+
+        // Sort by created_at descending.
+        summaries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+
+        if let Some(n) = limit {
+            summaries.truncate(n as usize);
+        }
+
+        Ok(summaries)
     }
 
     async fn get_version_content(
         &self,
-        _artifact_id: ArtifactId,
-        _version_id: VersionId,
+        artifact_id: ArtifactId,
+        version_id: VersionId,
     ) -> HeliosResult<String> {
-        todo!("get_version_content not yet implemented")
+        let map = self.artifacts.read().await;
+        let artifact = map.get(&artifact_id).ok_or_else(|| {
+            helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                "artifact {artifact_id} not found"
+            )))
+        })?;
+
+        artifact
+            .versions
+            .iter()
+            .find(|v| v.version_id == version_id)
+            .map(|v| v.content.clone())
+            .ok_or_else(|| {
+                helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                    "version {version_id} not found in artifact {artifact_id}"
+                )))
+            })
     }
 }
 
@@ -118,7 +246,12 @@ mod tests {
         let store = InMemoryArtifactStore::new();
         let session = SessionId::new();
         let (art_id, ver_id) = store
-            .create(session, ArtifactKind::Code, "test".into(), "fn main() {}".into())
+            .create(
+                session,
+                ArtifactKind::Code,
+                "test".into(),
+                "fn main() {}".into(),
+            )
             .await
             .expect("create should succeed");
 
@@ -171,7 +304,10 @@ mod tests {
             .create(session, ArtifactKind::Markdown, "doc".into(), "# v1".into())
             .await
             .expect("create");
-        store.update(art_id, "# v2".into(), None).await.expect("update");
+        store
+            .update(art_id, "# v2".into(), None)
+            .await
+            .expect("update");
 
         let latest = store.get(art_id, None).await.expect("get latest");
         assert_eq!(latest.content, "# v2");
@@ -187,20 +323,27 @@ mod tests {
             .await
             .expect("create");
 
-        // Capture the HLC between v1 and v2
+        // Capture v1's exact HLC stamp
         let v1 = store.get(art_id, None).await.expect("get v1");
-        let between_hlc = HlcStamp::from_parts(
-            v1.created_at.wall_ms,
-            v1.created_at.counter + 1_000_000,
-            0,
-        );
+        let v1_hlc = v1.created_at;
 
-        store.update(art_id, "v2".into(), None).await.expect("update");
+        store
+            .update(art_id, "v2".into(), None)
+            .await
+            .expect("update");
 
-        // Query at the HLC between v1 and v2 should return v1
-        let result = store.get(art_id, Some(between_hlc)).await.expect("get at hlc");
+        // Query at v1's exact HLC should return v1 (created_at <= hlc)
+        let result = store
+            .get(art_id, Some(v1_hlc))
+            .await
+            .expect("get at v1 hlc");
         assert_eq!(result.content, "v1");
         assert_eq!(result.version_number, 1);
+
+        // Query at latest should return v2
+        let latest = store.get(art_id, None).await.expect("get latest");
+        assert_eq!(latest.content, "v2");
+        assert_eq!(latest.version_number, 2);
     }
 
     #[tokio::test]
@@ -233,7 +376,12 @@ mod tests {
         // Create 3 artifacts
         for i in 0..3 {
             store
-                .create(session, ArtifactKind::Code, format!("art-{i}"), format!("content-{i}"))
+                .create(
+                    session,
+                    ArtifactKind::Code,
+                    format!("art-{i}"),
+                    format!("content-{i}"),
+                )
                 .await
                 .expect("create");
         }
@@ -260,7 +408,12 @@ mod tests {
         let store = InMemoryArtifactStore::new();
         let session = SessionId::new();
         let (art_id, v1_id) = store
-            .create(session, ArtifactKind::Code, "test".into(), "version-1".into())
+            .create(
+                session,
+                ArtifactKind::Code,
+                "test".into(),
+                "version-1".into(),
+            )
             .await
             .expect("create");
         let (v2_id, _) = store
@@ -268,10 +421,16 @@ mod tests {
             .await
             .expect("update");
 
-        let c1 = store.get_version_content(art_id, v1_id).await.expect("v1 content");
+        let c1 = store
+            .get_version_content(art_id, v1_id)
+            .await
+            .expect("v1 content");
         assert_eq!(c1, "version-1");
 
-        let c2 = store.get_version_content(art_id, v2_id).await.expect("v2 content");
+        let c2 = store
+            .get_version_content(art_id, v2_id)
+            .await
+            .expect("v2 content");
         assert_eq!(c2, "version-2");
     }
 
