@@ -90,10 +90,14 @@ async fn test_end_to_end_bash() {
         CancellationToken::new(),
     );
     let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
-    let finished = run(sess, "echo hi".into(), &ctx)
+    let outcome = run(sess, "echo hi".into(), &ctx)
         .await
         .expect("run succeeds");
-    let _ = finished;
+    // ENG-02: verify the loop completed with a real VerifyReport
+    let report = outcome
+        .final_verify
+        .expect("bash e2e must produce a VerifyReport");
+    assert!(report.passed, "bash tool dispatch must pass verification");
 }
 
 #[tokio::test]
@@ -149,10 +153,20 @@ async fn test_plan_act_verify_reflect_full_cycle() {
         CancellationToken::new(),
     );
     let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
-    let finished = run(sess, "do the thing".into(), &ctx)
+    let outcome = run(sess, "do the thing".into(), &ctx)
         .await
         .expect("run succeeds");
-    let _ = finished;
+    // ENG-02: full cycle produces a passing VerifyReport
+    let report = outcome
+        .final_verify
+        .expect("full cycle must produce a VerifyReport");
+    assert!(report.passed, "full cycle verify must pass");
+    // Turn 1: tool_use → dispatch → verify → reflect (Pass but no EndTurn → revise_plan)
+    // Turn 2: EndTurn without tool_use → finish
+    assert!(
+        *turn.lock().expect("lock") >= 2,
+        "full cycle must complete at least 2 turns"
+    );
 }
 
 #[tokio::test]
@@ -236,12 +250,77 @@ async fn test_verify_failure_triggers_reflect() {
         CancellationToken::new(),
     );
     let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
-    let finished = run(sess, "investigate".into(), &ctx)
+    let outcome = run(sess, "investigate".into(), &ctx)
         .await
         .expect("run succeeds");
-    let _ = finished;
+    // ENG-05: verify-fail routes to Reflect, revised plan re-enters Planning
+    let report = outcome
+        .final_verify
+        .expect("verify-failure-triggers-reflect must produce a final VerifyReport");
+    assert!(
+        report.passed,
+        "final VerifyReport must be the PASSING one (second verify)"
+    );
     assert!(
         *turn.lock().expect("lock") >= 2,
-        "reflect must re-enter planning"
+        "reflect must re-enter planning — at least 2 model turns"
+    );
+}
+
+/// ENG-05: VerifyOutcome::Error bubbles as HeliosError::Model.
+#[tokio::test]
+async fn test_verifier_timeout_error() {
+    let model = Arc::new(MockModel::from_script(|| {
+        let tool_use_id = ToolCallId::new();
+        vec![
+            StreamEvent::ContentBlockStart {
+                index: 0,
+                block: ContentBlockStart::ToolUse {
+                    id: tool_use_id,
+                    name: "Read".into(),
+                },
+            },
+            StreamEvent::ToolUseStart {
+                index: 0,
+                tool_use_id,
+                name: "Read".into(),
+            },
+            StreamEvent::InputJsonDelta {
+                index: 0,
+                json: "{}".into(),
+            },
+            StreamEvent::ContentBlockStop { index: 0 },
+            StreamEvent::MessageDelta {
+                stop_reason: Some(StopReason::EndTurn),
+                usage: None,
+            },
+            StreamEvent::MessageStop,
+        ]
+    }));
+
+    let verifier_error = vec![VerifyOutcome::Error {
+        reason: "verifier timed out".into(),
+    }];
+    let ctx = AgentContext::new(
+        model,
+        Arc::new(helios_engine::testing::MockDispatcher::new(
+            helios_engine::testing::MockDispatcherConfig::default(),
+        )),
+        Arc::new(NoopPolicy),
+        Arc::new(NoopHookEngine),
+        Arc::new(InMemoryPort::default()),
+        Arc::new(MockVerifier::scripted(verifier_error)),
+        Arc::new(NullSinkLocal),
+        Arc::new(MockSandbox::noop()),
+        CancellationToken::new(),
+    );
+    let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+    let err = run(sess, "will timeout".into(), &ctx)
+        .await
+        .expect_err("verifier error must bubble");
+    let msg = format!("{err}");
+    assert!(
+        msg.contains("verifier error") || msg.contains("verifier timed out"),
+        "error message must mention verifier: got '{msg}'"
     );
 }
