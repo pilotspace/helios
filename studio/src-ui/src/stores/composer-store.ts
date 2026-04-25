@@ -1,0 +1,128 @@
+/**
+ * Zustand store for composer draft state.
+ *
+ * Manages the controlled textarea value, staged attachments, @mention chips,
+ * and command menu visibility. canSend() is a derived read — not stored state.
+ *
+ * Attachment limit: MAX_IMAGE_ATTACHMENTS=10 applies only to type='image'.
+ * File attachments (txt/md/pdf/csv) have no count cap in this plan.
+ */
+import { create } from "zustand";
+import type { Attachment, MentionChip } from "../types/chat";
+import { MAX_IMAGE_ATTACHMENTS } from "../types/chat";
+
+interface ComposerState {
+  /** Current text in the controlled textarea. */
+  text: string;
+  /** File/image attachments staged for the next message. */
+  attachments: Attachment[];
+  /** @mention chips staged for the next message. */
+  mentionChips: MentionChip[];
+  /** Whether the "/" slash command menu is open. */
+  isSlashMenuOpen: boolean;
+  /** Whether the "@" mention menu is open. */
+  isMentionMenuOpen: boolean;
+
+  /** Update the textarea text. */
+  setText(text: string): void;
+
+  /**
+   * Add an attachment to the staging list.
+   *
+   * For image-type attachments, enforces MAX_IMAGE_ATTACHMENTS=10 (CHAT-04 /
+   * T-03-02 DoS mitigation). Returns false and does not add if the limit is
+   * already reached. File-type attachments are always accepted.
+   *
+   * @returns true if the attachment was added; false if the image limit was hit.
+   */
+  addAttachment(attachment: Attachment): boolean;
+
+  /** Remove an attachment by id. */
+  removeAttachment(id: string): void;
+
+  /** Add an @mention chip. */
+  addChip(chip: MentionChip): void;
+
+  /** Remove an @mention chip by id. */
+  removeChip(id: string): void;
+
+  /** Open or close the slash command menu. */
+  setSlashMenuOpen(open: boolean): void;
+
+  /** Open or close the @mention menu. */
+  setMentionMenuOpen(open: boolean): void;
+
+  /** Clear text, attachments, chips, and close all menus. */
+  reset(): void;
+
+  /**
+   * Derived: the composer has sendable content.
+   *
+   * True when text (trimmed) is non-empty OR at least one attachment is staged.
+   */
+  canSend(): boolean;
+}
+
+export const useComposerStore = create<ComposerState>()((set, get) => ({
+  text: "",
+  attachments: [],
+  mentionChips: [],
+  isSlashMenuOpen: false,
+  isMentionMenuOpen: false,
+
+  setText(text) {
+    set({ text });
+  },
+
+  addAttachment(attachment) {
+    const { attachments } = get();
+    // T-03-02: Enforce image count cap to prevent DoS via attachment flood
+    if (attachment.type === "image") {
+      const imageCount = attachments.filter((a) => a.type === "image").length;
+      if (imageCount >= MAX_IMAGE_ATTACHMENTS) {
+        return false;
+      }
+    }
+    set((state) => ({ attachments: [...state.attachments, attachment] }));
+    return true;
+  },
+
+  removeAttachment(id) {
+    set((state) => ({
+      attachments: state.attachments.filter((a) => a.id !== id),
+    }));
+  },
+
+  addChip(chip) {
+    set((state) => ({ mentionChips: [...state.mentionChips, chip] }));
+  },
+
+  removeChip(id) {
+    set((state) => ({
+      mentionChips: state.mentionChips.filter((c) => c.id !== id),
+    }));
+  },
+
+  setSlashMenuOpen(open) {
+    set({ isSlashMenuOpen: open });
+  },
+
+  setMentionMenuOpen(open) {
+    set({ isMentionMenuOpen: open });
+  },
+
+  reset() {
+    set({
+      text: "",
+      attachments: [],
+      mentionChips: [],
+      isSlashMenuOpen: false,
+      isMentionMenuOpen: false,
+    });
+  },
+
+  canSend() {
+    const { text, attachments } = get();
+    return text.trim().length > 0 || attachments.length > 0;
+  },
+}));

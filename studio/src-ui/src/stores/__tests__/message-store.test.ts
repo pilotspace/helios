@@ -19,8 +19,9 @@ describe("useMessageStore", () => {
     expect(id.length).toBeGreaterThan(0);
     const msgs = useMessageStore.getState().messages;
     expect(msgs).toHaveLength(1);
-    expect(msgs[0].role).toBe("user");
-    expect(msgs[0].content).toBe("hello world");
+    const msg = msgs[0];
+    expect(msg?.role).toBe("user");
+    expect(msg?.content).toBe("hello world");
   });
 
   it("addUserMessage includes attachments and mentionChips when provided", () => {
@@ -29,8 +30,8 @@ describe("useMessageStore", () => {
     const chips = [{ id: "c1", category: "files" as const, label: "notes.md", value: "/path/notes.md" }];
     store.addUserMessage("with context", attach, chips);
     const msg = useMessageStore.getState().messages[0];
-    expect(msg.role).toBe("user");
-    if (msg.role !== "user") throw new Error("not user");
+    expect(msg?.role).toBe("user");
+    if (msg?.role !== "user") throw new Error("not user");
     expect(msg.attachments).toHaveLength(1);
     expect(msg.mentionChips).toHaveLength(1);
   });
@@ -40,12 +41,13 @@ describe("useMessageStore", () => {
     store.addAssistantMessage("msg-001", "claude-opus-4-7");
     const msgs = useMessageStore.getState().messages;
     expect(msgs).toHaveLength(1);
-    expect(msgs[0].role).toBe("assistant");
-    if (msgs[0].role !== "assistant") throw new Error("not assistant");
-    expect(msgs[0].id).toBe("msg-001");
-    expect(msgs[0].model).toBe("claude-opus-4-7");
-    expect(msgs[0].status).toBe("streaming");
-    expect(msgs[0].content).toBe("");
+    const msg = msgs[0];
+    expect(msg?.role).toBe("assistant");
+    if (msg?.role !== "assistant") throw new Error("not assistant");
+    expect(msg.id).toBe("msg-001");
+    expect(msg.model).toBe("claude-opus-4-7");
+    expect(msg.status).toBe("streaming");
+    expect(msg.content).toBe("");
   });
 
   it("appendChunk concatenates text to existing assistant message", () => {
@@ -53,9 +55,9 @@ describe("useMessageStore", () => {
     store.addAssistantMessage("msg-002", "claude-haiku-4-5");
     store.appendChunk("msg-002", "Hello ");
     store.appendChunk("msg-002", "world");
-    const msgs = useMessageStore.getState().messages;
-    if (msgs[0].role !== "assistant") throw new Error("not assistant");
-    expect(msgs[0].content).toBe("Hello world");
+    const msg = useMessageStore.getState().messages[0];
+    if (msg?.role !== "assistant") throw new Error("not assistant");
+    expect(msg.content).toBe("Hello world");
   });
 
   it("appendChunk is a no-op when messageId does not exist (T-03-01)", () => {
@@ -63,9 +65,9 @@ describe("useMessageStore", () => {
     store.addAssistantMessage("msg-003", "claude-haiku-4-5");
     // Calling with a non-existent id must not throw or corrupt state
     store.appendChunk("NONEXISTENT", "ghost text");
-    const msgs = useMessageStore.getState().messages;
-    if (msgs[0].role !== "assistant") throw new Error("not assistant");
-    expect(msgs[0].content).toBe("");
+    const msg = useMessageStore.getState().messages[0];
+    if (msg?.role !== "assistant") throw new Error("not assistant");
+    expect(msg.content).toBe("");
   });
 
   it("completeMessage sets status=complete", () => {
@@ -73,7 +75,7 @@ describe("useMessageStore", () => {
     store.addAssistantMessage("msg-004", "model");
     store.completeMessage("msg-004");
     const msg = useMessageStore.getState().messages[0];
-    if (msg.role !== "assistant") throw new Error("not assistant");
+    if (msg?.role !== "assistant") throw new Error("not assistant");
     expect(msg.status).toBe("complete");
   });
 
@@ -82,7 +84,7 @@ describe("useMessageStore", () => {
     store.addAssistantMessage("msg-005", "model");
     store.interruptMessage("msg-005");
     const msg = useMessageStore.getState().messages[0];
-    if (msg.role !== "assistant") throw new Error("not assistant");
+    if (msg?.role !== "assistant") throw new Error("not assistant");
     expect(msg.status).toBe("interrupted");
   });
 
@@ -91,7 +93,7 @@ describe("useMessageStore", () => {
     store.addAssistantMessage("msg-006", "model");
     store.errorMessage("msg-006", "network timeout");
     const msg = useMessageStore.getState().messages[0];
-    if (msg.role !== "assistant") throw new Error("not assistant");
+    if (msg?.role !== "assistant") throw new Error("not assistant");
     expect(msg.status).toBe("error");
   });
 

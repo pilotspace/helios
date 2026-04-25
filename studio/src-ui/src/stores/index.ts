@@ -1,0 +1,9 @@
+/**
+ * Barrel re-export for all chat Zustand stores.
+ *
+ * Import from here throughout the app:
+ *   import { useMessageStore, useStreamStore, useComposerStore } from '../stores';
+ */
+export { useMessageStore } from "./message-store";
+export { useStreamStore } from "./stream-store";
+export { useComposerStore } from "./composer-store";
