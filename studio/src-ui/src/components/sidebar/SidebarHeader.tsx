@@ -10,7 +10,7 @@
  * - aria-label on both buttons
  */
 
-import { SquarePen, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { SquarePen, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import {
   Tooltip,
   TooltipTrigger,
@@ -25,12 +25,15 @@ interface SidebarHeaderProps {
   onToggleCollapse: () => void;
   /** Create a new chat session. */
   onNewChat: () => void;
+  /** Open the settings overlay. */
+  onOpenSettings?: () => void;
 }
 
 export function SidebarHeader({
   collapsed,
   onToggleCollapse,
   onNewChat,
+  onOpenSettings,
 }: SidebarHeaderProps) {
   return (
     <TooltipProvider delayDuration={150}>
@@ -102,6 +105,27 @@ export function SidebarHeader({
                   </span>
                 </TooltipContent>
               </Tooltip>
+
+              {onOpenSettings && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Settings"
+                      onClick={onOpenSettings}
+                      className="flex items-center justify-center text-[var(--color-fg-secondary)] hover:text-[var(--color-fg-primary)] hover:bg-[var(--color-bg-raised)] rounded-[var(--radius-sm)]"
+                      style={{
+                        width: "32px",
+                        height: "32px",
+                        transition: "color 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1)",
+                      }}
+                    >
+                      <Settings size={18} strokeWidth={1.5} />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Settings</TooltipContent>
+                </Tooltip>
+              )}
 
               <Tooltip>
                 <TooltipTrigger asChild>

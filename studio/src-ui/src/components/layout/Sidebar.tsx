@@ -30,9 +30,11 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   /** Ref to the search input for Cmd+F focus -- threaded to SessionSearch. */
   searchRef: React.RefObject<HTMLInputElement | null>;
+  /** Open the settings overlay -- Phase 5 temporary. */
+  onOpenSettings?: () => void;
 }
 
-export function Sidebar({ collapsed, onToggleCollapse, searchRef }: SidebarProps) {
+export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings }: SidebarProps) {
   const { resumeSession } = useSessionList();
 
   // ---------------------------------------------------------------------------
@@ -81,6 +83,7 @@ export function Sidebar({ collapsed, onToggleCollapse, searchRef }: SidebarProps
         collapsed={collapsed}
         onToggleCollapse={onToggleCollapse}
         onNewChat={() => void handleNewChat()}
+        onOpenSettings={onOpenSettings}
       />
 
       {/* Session list -- hidden when collapsed */}

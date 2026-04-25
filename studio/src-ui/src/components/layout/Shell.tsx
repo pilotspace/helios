@@ -6,6 +6,7 @@ import { Gutter } from "./Gutter";
 import { ArtifactPane } from "./ArtifactPane";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
+import { SettingsOverlay } from "../settings/SettingsOverlay";
 
 /**
  * Three-column shell layout.
@@ -28,6 +29,9 @@ import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 export function Shell() {
   // Artifact pane starts hidden -- will be toggled by agent events in Phase 7
   const [artifactVisible, setArtifactVisible] = useState(false);
+
+  // Settings overlay -- temporary for Phase 5, replaced by Phase 12 (SET-03)
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // ---------------------------------------------------------------------------
   // Sidebar state -- lifted from Sidebar for keyboard shortcut control
@@ -64,6 +68,7 @@ export function Shell() {
             collapsed={sidebarCollapsed}
             onToggleCollapse={handleToggleSidebar}
             searchRef={searchRef}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
           <ChatPane />
           {artifactVisible && (
@@ -73,6 +78,9 @@ export function Shell() {
             </>
           )}
         </div>
+
+        {/* Settings overlay -- Phase 5 temporary, replaced by Phase 12 */}
+        <SettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} />
 
         {/* Debug toggle for artifact pane visibility (remove in Phase 7) */}
         <button
