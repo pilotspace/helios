@@ -159,9 +159,7 @@ pub async fn send_message(
         content
     );
 
-    let model = MockModel::builder()
-        .push_text_turn(&response_text)
-        .build();
+    let model = MockModel::builder().push_text_turn(&response_text).build();
 
     let req = ModelRequest {
         system: String::new(),
@@ -181,7 +179,7 @@ pub async fn send_message(
         Err(e) => {
             clear_session();
             return Err(e.to_string());
-        }
+        },
     };
 
     tokio::pin!(stream);

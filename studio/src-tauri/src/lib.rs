@@ -112,8 +112,8 @@ mod tests {
             .expect("Failed to export TypeScript bindings");
 
         // Verify the file was created and contains StudioEvent
-        let content = std::fs::read_to_string(BINDINGS_PATH)
-            .expect("bindings.ts should exist after export");
+        let content =
+            std::fs::read_to_string(BINDINGS_PATH).expect("bindings.ts should exist after export");
         assert!(
             content.contains("StudioEvent"),
             "bindings.ts must contain StudioEvent type"
