@@ -11,6 +11,8 @@ import { useCallback } from "react";
 import { Copy, Download, ExternalLink } from "lucide-react";
 import { useArtifactStore, type ArtifactTab } from "../../stores/artifact-store";
 import { detachArtifact } from "./DetachWindow";
+import { EditingStateBadge } from "./EditingStateBadge";
+import { AutosaveIndicator } from "./AutosaveIndicator";
 
 /** Kinds that support Preview/Code toggle (ART-05). */
 const PREVIEW_KINDS = new Set(["html", "react", "jsx", "svg", "mermaid"]);
@@ -66,8 +68,8 @@ export function TopChrome({ activeTab }: TopChromeProps) {
       className="flex items-center justify-between px-[var(--spacing-sm)] border-b border-[var(--color-border-subtle)]"
       style={{ height: "40px" }}
     >
-      {/* Left: Preview/Code toggle */}
-      <div className="flex items-center">
+      {/* Left: Preview/Code toggle + editing state indicators */}
+      <div className="flex items-center gap-[var(--spacing-sm)]">
         {showToggle ? (
           <div
             className="flex items-center bg-[var(--color-bg-deep)] rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] overflow-hidden"
@@ -111,6 +113,9 @@ export function TopChrome({ activeTab }: TopChromeProps) {
         ) : (
           <div /> /* Spacer when toggle hidden */
         )}
+        {/* Editing badge + autosave indicator (Phase 8 ART-06) */}
+        <EditingStateBadge artifactId={activeTab.artifactId} />
+        <AutosaveIndicator artifactId={activeTab.artifactId} />
       </div>
 
       {/* Center: Version pill (Phase 8 placeholder) */}

@@ -1,19 +1,25 @@
 /**
- * CodeRenderer — Monaco-based code display for code, json, yaml, toml artifacts.
+ * CodeRenderer -- Monaco-based code display for code, json, yaml, toml artifacts.
  *
  * Configuration per 07-UI-SPEC:
  * - Custom "helios-dark" theme extending VS Code Dark+ mapped to Helios tokens
  * - Geist Mono 13px, lineHeight 1.6
- * - readOnly: true (Phase 7 — Phase 8 enables editing)
+ * - readOnly: controlled by `onEdit` prop (default false = readOnly)
  * - minimap disabled (too noisy at 40% pane width)
  * - scrollBeyondLastLine: false
  * - wordWrap: "off" (horizontal scroll)
  * - automaticLayout: true (responds to pane resize)
  * - folding: true (for JSON/YAML/TOML regions)
  *
+ * Phase 8 (ART-06):
+ * - onEdit=true: Monaco writable mode, context menu enabled, cursor line highlight
+ * - Click in readOnly mode calls onStartEditing to enter edit mode
+ * - Cmd+Z/Y: Monaco native undo/redo (default behavior when editing)
+ *
  * Default export for React.lazy compatibility.
  */
-import Editor, { type BeforeMount } from "@monaco-editor/react";
+import { useCallback, useRef } from "react";
+import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { LoadingFallback } from "./LoadingFallback";
 
 /** Props passed from RendererRouter. */
@@ -24,6 +30,12 @@ interface CodeRendererProps {
   language?: string;
   /** Artifact ID for keying. */
   artifactId: string;
+  /** Whether editing mode is active. Default false (readOnly). */
+  onEdit?: boolean;
+  /** Callback when editor content changes (editing mode only). */
+  onContentChange?: (content: string) => void;
+  /** Callback to enter editing mode (click in readOnly mode). */
+  onStartEditing?: () => void;
 }
 
 /**
@@ -66,7 +78,44 @@ export default function CodeRenderer({
   content,
   language = "plaintext",
   artifactId,
+  onEdit = false,
+  onContentChange,
+  onStartEditing,
 }: CodeRendererProps) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Monaco editor instance type from onMount
+  const editorRef = useRef<any>(null);
+
+  /**
+   * On mount, wire up click-to-edit behavior.
+   * When readOnly, clicking in the editor triggers onStartEditing.
+   */
+  const handleMount: OnMount = useCallback(
+    (editor) => {
+      editorRef.current = editor;
+
+      // Click-to-edit: when readOnly, mouse down starts editing
+      editor.onMouseDown(() => {
+        if (editor.getOption(/* readOnly */ 90) && onStartEditing) {
+          onStartEditing();
+        }
+      });
+    },
+    [onStartEditing],
+  );
+
+  /**
+   * Handle content changes in editing mode.
+   * Called by Monaco's onChange handler.
+   */
+  const handleChange = useCallback(
+    (value: string | undefined) => {
+      if (value !== undefined && onContentChange) {
+        onContentChange(value);
+      }
+    },
+    [onContentChange],
+  );
+
   return (
     <div
       data-testid={`code-renderer-${artifactId}`}
@@ -78,9 +127,11 @@ export default function CodeRenderer({
         value={content}
         theme="helios-dark"
         beforeMount={handleBeforeMount}
+        onMount={handleMount}
+        onChange={onEdit ? handleChange : undefined}
         loading={<LoadingFallback />}
         options={{
-          readOnly: true,
+          readOnly: !onEdit,
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           wordWrap: "off",
@@ -91,7 +142,8 @@ export default function CodeRenderer({
             "'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Consolas, monospace",
           lineHeight: 1.6 * 13, // 1.6 ratio at 13px = ~20.8px
           padding: { top: 16, bottom: 16 },
-          renderLineHighlight: "none",
+          // Editing mode: show cursor line highlight; readOnly: none
+          renderLineHighlight: onEdit ? "gutter" : "none",
           overviewRulerLanes: 0,
           hideCursorInOverviewRuler: true,
           overviewRulerBorder: false,
@@ -100,8 +152,8 @@ export default function CodeRenderer({
             horizontalScrollbarSize: 8,
             useShadows: false,
           },
-          // Disable features not needed in read-only mode
-          contextmenu: false,
+          // Enable context menu in editing mode (needed for Phase 8 Plan 06)
+          contextmenu: onEdit,
           quickSuggestions: false,
           suggestOnTriggerCharacters: false,
           parameterHints: { enabled: false },
@@ -112,6 +164,12 @@ export default function CodeRenderer({
           selectionHighlight: false,
           codeLens: false,
           inlayHints: { enabled: "off" },
+          // Cursor line background in editing mode: --accent-weak
+          ...(onEdit
+            ? {
+                lineHighlightBackground: "#E8833A33",
+              }
+            : {}),
         }}
       />
     </div>
