@@ -72,10 +72,9 @@ impl Tool for ArtifactList {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: "ArtifactList".into(),
-            description:
-                "List artifacts in session/project with filters. Returns summaries \
+            description: "List artifacts in session/project with filters. Returns summaries \
                  (bounded ~4KB). Does not return full content."
-                    .into(),
+                .into(),
             input_schema: serde_json::from_str(crate::schema::SCHEMA_ARTIFACT_LIST_SRC)
                 .expect("SCHEMA_ARTIFACT_LIST_SRC must be valid JSON"),
         }
@@ -121,21 +120,21 @@ impl Tool for ArtifactList {
 
         // Parse optional session_id. If absent, scope to current session
         // (T-06-03 threat mitigation: session-scoped access by default).
-        let session_id = if let Some(sid_str) = input.get("session_id").and_then(serde_json::Value::as_str)
-        {
-            match SessionId::from_str(sid_str) {
-                Ok(id) => id,
-                Err(e) => {
-                    return Ok(synthetic_error_stream(
-                        call_id,
-                        "parse_error",
-                        &format!("invalid session_id: {e}"),
-                    ));
-                },
-            }
-        } else {
-            ctx.session.id
-        };
+        let session_id =
+            if let Some(sid_str) = input.get("session_id").and_then(serde_json::Value::as_str) {
+                match SessionId::from_str(sid_str) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        return Ok(synthetic_error_stream(
+                            call_id,
+                            "parse_error",
+                            &format!("invalid session_id: {e}"),
+                        ));
+                    },
+                }
+            } else {
+                ctx.session.id
+            };
 
         // Parse optional limit (default 20, capped at 100 by schema).
         let limit = input
@@ -298,11 +297,20 @@ mod tests {
                 assert!(first.get("id").is_some(), "missing id");
                 assert!(first.get("title").is_some(), "missing title");
                 assert!(first.get("kind").is_some(), "missing kind");
-                assert!(first.get("version_count").is_some(), "missing version_count");
-                assert!(first.get("latest_version_id").is_some(), "missing latest_version_id");
+                assert!(
+                    first.get("version_count").is_some(),
+                    "missing version_count"
+                );
+                assert!(
+                    first.get("latest_version_id").is_some(),
+                    "missing latest_version_id"
+                );
                 assert!(first.get("created_at").is_some(), "missing created_at");
                 assert!(first.get("updated_at").is_some(), "missing updated_at");
-                assert!(first.get("content").is_none(), "summaries must NOT include content");
+                assert!(
+                    first.get("content").is_none(),
+                    "summaries must NOT include content"
+                );
             },
             other => panic!("expected Finished, got {other:?}"),
         }

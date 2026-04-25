@@ -105,9 +105,7 @@ impl Tool for ArtifactDiff {
         };
 
         // Self-validate input against the ArtifactDiff JSON Schema.
-        if let Err(e) =
-            crate::schema::validate(crate::schema::schema_artifact_diff(), &input)
-        {
+        if let Err(e) = crate::schema::validate(crate::schema::schema_artifact_diff(), &input) {
             let detail = e.to_string();
             return Ok(synthetic_error_stream(call_id, "schema_invalid", &detail));
         }
@@ -169,9 +167,13 @@ async fn diff_body(
     let _ = call_id;
 
     // Fetch both version contents from the port.
-    let old_content = port.get_version_content(artifact_id, from_version).await
+    let old_content = port
+        .get_version_content(artifact_id, from_version)
+        .await
         .map_err(|e| DiffBodyError::Port(e.to_string()))?;
-    let new_content = port.get_version_content(artifact_id, to_version).await
+    let new_content = port
+        .get_version_content(artifact_id, to_version)
+        .await
         .map_err(|e| DiffBodyError::Port(e.to_string()))?;
 
     // Compute line-level diff.
@@ -331,10 +333,7 @@ mod tests {
 
         let output = &result.output;
         assert_eq!(output["artifact_id"].as_str().unwrap(), art_id.to_string());
-        assert_eq!(
-            output["from_version"].as_str().unwrap(),
-            v1_id.to_string()
-        );
+        assert_eq!(output["from_version"].as_str().unwrap(), v1_id.to_string());
         assert_eq!(output["to_version"].as_str().unwrap(), v2_id.to_string());
 
         let hunks = output["hunks"].as_array().expect("hunks must be array");
@@ -347,8 +346,14 @@ mod tests {
         let has_insert = hunks
             .iter()
             .any(|h| h["op"] == "insert" && h["content"].as_str().unwrap_or("").contains("rust"));
-        assert!(has_delete, "expected delete hunk for 'world', got: {hunks:?}");
-        assert!(has_insert, "expected insert hunk for 'rust', got: {hunks:?}");
+        assert!(
+            has_delete,
+            "expected delete hunk for 'world', got: {hunks:?}"
+        );
+        assert!(
+            has_insert,
+            "expected insert hunk for 'rust', got: {hunks:?}"
+        );
 
         // Stats
         let stats = &output["stats"];

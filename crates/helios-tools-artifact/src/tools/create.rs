@@ -17,7 +17,7 @@ use helios_core::traits::Tool;
 use serde_json::json;
 
 use crate::port::ArtifactPort;
-use crate::schema::{schema_artifact_create, validate_artifact, SCHEMA_ARTIFACT_CREATE_SRC};
+use crate::schema::{SCHEMA_ARTIFACT_CREATE_SRC, schema_artifact_create, validate_artifact};
 use crate::types::ArtifactKind;
 
 /// `ArtifactCreate` tool -- creates a new artifact with content.
@@ -225,7 +225,10 @@ mod tests {
             assert!(ver_id.starts_with("ver_"), "bad prefix: {ver_id}");
             assert_eq!(renderer, "code");
             // Must NOT contain content
-            assert!(output.get("content").is_none(), "content must not be in output");
+            assert!(
+                output.get("content").is_none(),
+                "content must not be in output"
+            );
         } else {
             panic!("expected Finished event");
         }
@@ -240,7 +243,10 @@ mod tests {
         // Missing all required fields
         let input = json!({});
 
-        let stream = tool.run(input, ctx).await.expect("run should return stream");
+        let stream = tool
+            .run(input, ctx)
+            .await
+            .expect("run should return stream");
         let events: Vec<ToolEvent> = stream.collect().await;
 
         assert_eq!(events.len(), 2, "expected Started + Finished");
@@ -284,8 +290,7 @@ mod tests {
         match result {
             Err(err) => {
                 assert!(
-                    err.to_string().contains("cancelled")
-                        || err.to_string().contains("Cancelled"),
+                    err.to_string().contains("cancelled") || err.to_string().contains("Cancelled"),
                     "unexpected error: {err}"
                 );
             },

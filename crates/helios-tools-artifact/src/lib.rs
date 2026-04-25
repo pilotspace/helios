@@ -66,10 +66,7 @@ pub fn register_artifact_tools(
         "ArtifactList",
         std::sync::Arc::new(ArtifactList::new(port.clone())),
     );
-    registry.register_builtin(
-        "ArtifactDiff",
-        std::sync::Arc::new(ArtifactDiff::new(port)),
-    );
+    registry.register_builtin("ArtifactDiff", std::sync::Arc::new(ArtifactDiff::new(port)));
 }
 
 #[cfg(test)]
@@ -160,10 +157,7 @@ mod lib_tests {
                 tool.is_concurrency_safe(&Value::Null),
                 "{name} must be concurrency-safe"
             );
-            assert!(
-                tool.is_read_only(&Value::Null),
-                "{name} must be read-only"
-            );
+            assert!(tool.is_read_only(&Value::Null), "{name} must be read-only");
         }
     }
 }

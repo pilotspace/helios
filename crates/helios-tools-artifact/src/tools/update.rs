@@ -18,7 +18,7 @@ use helios_core::traits::Tool;
 use serde_json::json;
 
 use crate::port::ArtifactPort;
-use crate::schema::{schema_artifact_update, validate_artifact, SCHEMA_ARTIFACT_UPDATE_SRC};
+use crate::schema::{SCHEMA_ARTIFACT_UPDATE_SRC, schema_artifact_update, validate_artifact};
 use crate::types::ArtifactId;
 
 /// `ArtifactUpdate` tool -- creates a new MVCC version for an existing artifact.
@@ -94,13 +94,11 @@ impl Tool for ArtifactUpdate {
         }
 
         // Parse artifact_id with prefix validation (T-06-05: "art_" prefix).
-        let artifact_id_str = input["artifact_id"]
-            .as_str()
-            .ok_or_else(|| {
-                HeliosError::Tool(ToolError::SchemaInvalid {
-                    detail: "artifact_id must be a string".into(),
-                })
-            })?;
+        let artifact_id_str = input["artifact_id"].as_str().ok_or_else(|| {
+            HeliosError::Tool(ToolError::SchemaInvalid {
+                detail: "artifact_id must be a string".into(),
+            })
+        })?;
         let artifact_id = ArtifactId::from_str(artifact_id_str).map_err(|e| {
             HeliosError::Tool(ToolError::SchemaInvalid {
                 detail: format!("invalid artifact_id: {e}"),
@@ -209,7 +207,12 @@ mod tests {
 
         // First create an artifact via the port directly.
         let (art_id, _v1_id) = store
-            .create(session_id, ArtifactKind::Code, "main.rs".into(), "v1".into())
+            .create(
+                session_id,
+                ArtifactKind::Code,
+                "main.rs".into(),
+                "v1".into(),
+            )
             .await
             .expect("create should succeed");
 
@@ -235,7 +238,10 @@ mod tests {
             assert!(ver_id.starts_with("ver_"), "bad prefix: {ver_id}");
             assert_eq!(ver_num, 2, "second version should be number 2");
             // Must NOT contain content
-            assert!(output.get("content").is_none(), "content must not be in output");
+            assert!(
+                output.get("content").is_none(),
+                "content must not be in output"
+            );
         } else {
             panic!("expected Finished event");
         }
@@ -254,7 +260,10 @@ mod tests {
             "content": "some content"
         });
 
-        let stream = tool.run(input, ctx).await.expect("run should return stream");
+        let stream = tool
+            .run(input, ctx)
+            .await
+            .expect("run should return stream");
         let events: Vec<ToolEvent> = stream.collect().await;
 
         assert_eq!(events.len(), 2, "expected Started + Finished");
@@ -280,7 +289,10 @@ mod tests {
         // Missing all required fields
         let input = json!({});
 
-        let stream = tool.run(input, ctx).await.expect("run should return stream");
+        let stream = tool
+            .run(input, ctx)
+            .await
+            .expect("run should return stream");
         let events: Vec<ToolEvent> = stream.collect().await;
 
         assert_eq!(events.len(), 2, "expected Started + Finished");
