@@ -29,3 +29,7 @@ tracing    = { workspace = true }
 # registered now so the workspace dependency graph is correct.
 helios-core   = { path = "../../crates/helios-core" }
 helios-engine = { path = "../../crates/helios-engine" }
+specta = { version = "2.0.0-rc.24", features = ["derive"] }
+tauri-specta = { version = "2.0.0-rc.24", features = ["typescript"] }
+tokio-util = { workspace = true, features = ["rt"] }
+specta-typescript = "0.0.11"

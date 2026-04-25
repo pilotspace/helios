@@ -4,12 +4,9 @@ use serde::Serialize;
 
 /// Application-level error that serialises cleanly for Tauri IPC.
 ///
-/// Scaffolded for Plan 02-02 IPC commands; not yet referenced in `lib.rs`.
+/// Currently only the `Internal` variant is wired. Additional variants
+/// (e.g., `SessionNotFound`, `ToolDenied`) will be added in Phase 3+.
 #[derive(Debug, thiserror::Error, Serialize)]
-#[expect(
-    dead_code,
-    reason = "Wired in Plan 02-02 when IPC commands return Result<_, AppError>"
-)]
 pub enum AppError {
     /// Generic internal error.
     #[error("Internal error: {0}")]
