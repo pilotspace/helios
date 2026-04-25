@@ -298,11 +298,18 @@ async fn artifact_versions_inner(
                 CreatedBy::Agent => "agent",
                 CreatedBy::User => "user",
             };
+            // Convert HLC wall_ms to ISO-8601 for frontend display.
+            #[allow(clippy::cast_possible_wrap)]
+            let created_at = chrono::DateTime::from_timestamp_millis(v.created_at.wall_ms as i64)
+                .map_or_else(
+                    || v.created_at.to_string(),
+                    |dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                );
             VersionInfoResponse {
                 version_id: v.version_id.to_string(),
                 version_number: v.version_number,
                 created_by: created_by.to_string(),
-                created_at: v.created_at.to_string(),
+                created_at,
                 description: v.description,
             }
         })
@@ -877,10 +884,16 @@ mod tests {
         assert_eq!(versions.len(), 3, "should have 3 versions");
         let nums: Vec<u32> = versions.iter().map(|v| v.version_number).collect();
         assert_eq!(nums, vec![1, 2, 3], "version numbers should be [1,2,3]");
-        // Each version should have created_by and created_at
+        // Each version should have created_by and ISO-8601 created_at
         for v in &versions {
             assert!(!v.created_by.is_empty(), "created_by should be non-empty");
             assert!(!v.created_at.is_empty(), "created_at should be non-empty");
+            // Verify ISO-8601 format (starts with a year like "2026-")
+            assert!(
+                v.created_at.contains('T') && v.created_at.contains('-'),
+                "created_at should be ISO-8601 format, got: {}",
+                v.created_at
+            );
         }
     }
 
