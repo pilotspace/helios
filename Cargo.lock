@@ -3418,6 +3418,8 @@ dependencies = [
  "helios-core",
  "helios-engine",
  "helios-provider",
+ "keyring",
+ "secrecy",
  "serde",
  "serde_json",
  "specta",

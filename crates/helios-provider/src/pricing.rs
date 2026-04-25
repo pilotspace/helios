@@ -292,6 +292,12 @@ mod tests {
                     match key.provider {
                         Provider::Anthropic => "anthropic",
                         Provider::OpenAI => "openai",
+                        Provider::Gemini => "gemini",
+                        Provider::AzureOpenAI => "azure_openai",
+                        Provider::Bedrock => "bedrock",
+                        Provider::Ollama => "ollama",
+                        Provider::VLLM => "vllm",
+                        Provider::LMStudio => "lmstudio",
                         Provider::Mock => "mock",
                         Provider::Custom => "custom",
                     },

@@ -14,6 +14,7 @@ pub mod app_state;
 pub mod error;
 pub mod events;
 pub mod ipc;
+pub mod services;
 
 use app_state::AppState;
 use specta_typescript::Typescript;

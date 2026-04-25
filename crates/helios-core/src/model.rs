@@ -143,6 +143,11 @@ impl<'de> Deserialize<'de> for ModelSpec {
 }
 
 /// Model provider identity.
+///
+/// Covers the v1 cloud providers (Anthropic, `OpenAI`, Gemini, Azure `OpenAI`,
+/// AWS Bedrock), local inference endpoints (Ollama, vLLM, LM Studio), the
+/// in-process mock, and a catch-all custom variant for user-supplied `Model`
+/// implementations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
@@ -150,6 +155,22 @@ pub enum Provider {
     Anthropic,
     /// `OpenAI` Chat Completions + Responses API.
     OpenAI,
+    /// Google Gemini API.
+    Gemini,
+    /// Azure-hosted `OpenAI` endpoint.
+    #[serde(rename = "azure_openai")]
+    AzureOpenAI,
+    /// AWS Bedrock runtime.
+    Bedrock,
+    /// Ollama local inference server.
+    Ollama,
+    /// vLLM inference server.
+    #[serde(rename = "vllm")]
+    #[allow(clippy::upper_case_acronyms)]
+    VLLM,
+    /// LM Studio local inference server.
+    #[serde(rename = "lmstudio")]
+    LMStudio,
     /// In-process mock (used by tests).
     Mock,
     /// Plug-in provider driven by a user-supplied `Model` impl.
