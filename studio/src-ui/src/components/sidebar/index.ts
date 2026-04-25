@@ -8,4 +8,4 @@ export { SectionHeader } from "./SectionHeader";
 export { SessionRow } from "./SessionRow";
 export { SidebarHeader } from "./SidebarHeader";
 export { SessionSearch } from "./SessionSearch";
-// SessionList export added after Task 2 creates the file
+export { SessionList } from "./SessionList";
