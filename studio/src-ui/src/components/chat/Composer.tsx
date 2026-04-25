@@ -24,7 +24,7 @@ import {
   useCallback,
   type KeyboardEvent,
 } from "react";
-import { ArrowUp, Square, Plus, AtSign, X } from "lucide-react";
+import { ArrowUp, Square, Plus, AtSign } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useComposerStore } from "@/stores/composer-store";
 import { useStreamStore } from "@/stores/stream-store";
@@ -33,6 +33,8 @@ import { IMAGE_MIME_TYPES, FILE_EXTENSIONS } from "@/types/chat";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { ModelPickerPill } from "./ModelPickerPill";
 import { SlashMenu } from "./SlashMenu";
+import { MentionMenu } from "./MentionMenu";
+import { MentionChipDisplay } from "./MentionChipDisplay";
 import { useEventStream } from "../../hooks/use-event-stream";
 
 /** Placeholder strings that rotate on an 8-second interval. */
@@ -55,9 +57,11 @@ export function Composer() {
   const addAttachment = useComposerStore((s) => s.addAttachment);
   const setMentionMenuOpen = useComposerStore((s) => s.setMentionMenuOpen);
   const setSlashMenuOpen = useComposerStore((s) => s.setSlashMenuOpen);
+  const addChip = useComposerStore((s) => s.addChip);
   const reset = useComposerStore((s) => s.reset);
 
   const isSlashMenuOpen = useComposerStore((s) => s.isSlashMenuOpen);
+  const isMentionMenuOpen = useComposerStore((s) => s.isMentionMenuOpen);
 
   const streamingState = useStreamStore((s) => s.state);
   const isStreaming = streamingState === "streaming";
@@ -299,6 +303,31 @@ export function Composer() {
         anchorRef={composerWrapperRef}
       />
 
+      {/* @mention menu — anchored to the composer wrapper (03-06) */}
+      <MentionMenu
+        open={isMentionMenuOpen}
+        onClose={() => {
+          setMentionMenuOpen(false);
+          // Remove the "@" that triggered the menu per UI-SPEC
+          const currentText = useComposerStore.getState().text;
+          if (currentText.endsWith("@")) {
+            useComposerStore.getState().setText(currentText.slice(0, -1));
+          }
+          textareaRef.current?.focus();
+        }}
+        onSelect={(chip) => {
+          addChip(chip);
+          setMentionMenuOpen(false);
+          // Remove the "@" trigger from text
+          const currentText = useComposerStore.getState().text;
+          if (currentText.endsWith("@")) {
+            useComposerStore.getState().setText(currentText.slice(0, -1));
+          }
+          textareaRef.current?.focus();
+        }}
+        anchorRef={composerWrapperRef}
+      />
+
       {/* Composer chrome */}
       <div
         ref={composerWrapperRef}
@@ -311,29 +340,28 @@ export function Composer() {
           transition: `border-color var(--duration-instant) var(--ease-workhorse)`,
         }}
       >
-        {/* Mention chip row — only shown when chips exist */}
-        {mentionChips.length > 0 && (
-          <div className="flex flex-wrap gap-[var(--spacing-xs)] px-[var(--spacing-md)] pt-[10px]">
-            {mentionChips.map((chip) => (
-              <span
-                key={chip.id}
-                className="group inline-flex items-center gap-[4px] rounded-[var(--radius-sm)] px-[6px] py-[2px] text-[12px] font-[450] text-[var(--color-fg-primary)]"
-                style={{ backgroundColor: "var(--color-bg-panel)" }}
-                title={chip.path}
-              >
-                {chip.label}
-                <button
-                  type="button"
-                  aria-label={`Remove @${chip.label}`}
-                  onClick={() => removeChip(chip.id)}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity ml-[2px] flex items-center"
-                  style={{ transitionDuration: "var(--duration-instant)" }}
-                >
-                  <X className="w-3 h-3 text-[var(--color-fg-secondary)] hover:text-[var(--color-fg-primary)]" />
-                </button>
-              </span>
-            ))}
-          </div>
+        {/* Mention chip row — MentionChipDisplay (03-06) */}
+        <MentionChipDisplay chips={mentionChips} onRemove={removeChip} />
+
+        {/* Context budget stub bar — visible when chips.length >= 3 (Phase 3 proxy) */}
+        {mentionChips.length >= 3 && (
+          <div
+            className="mx-[var(--spacing-md)] h-[2px] rounded-full mb-[2px]"
+            style={{
+              background:
+                mentionChips.length >= 8
+                  ? "var(--color-destructive)"
+                  : mentionChips.length >= 5
+                  ? "var(--color-warning, oklch(75% 0.15 80))"
+                  : "var(--color-fg-tertiary)",
+              opacity: 0.6,
+            }}
+            aria-label={`Context budget: ${mentionChips.length} items attached`}
+            role="progressbar"
+            aria-valuenow={mentionChips.length}
+            aria-valuemin={0}
+            aria-valuemax={10}
+          />
         )}
 
         {/* Textarea row */}
