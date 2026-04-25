@@ -410,7 +410,9 @@ artifact_id: string;
  */
 kind: string; 
 // Human-readable artifact title.
-title: string } | 
+title: string; 
+// Initial version identifier for MVCC tracking.
+version_id: string } | 
 /**
  *  An existing artifact was updated (new MVCC version created).
  * 

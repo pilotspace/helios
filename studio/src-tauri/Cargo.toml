@@ -41,3 +41,5 @@ secrecy = { workspace = true }
 keyring = { version = "3.6", features = ["apple-native"] }
 reqwest = { workspace = true }
 async-trait.workspace = true
+tauri-plugin-store         = "2"
+helios-tools-artifact      = { path = "../../crates/helios-tools-artifact" }

@@ -84,6 +84,8 @@ pub enum StudioEvent {
         kind: String,
         /// Human-readable artifact title.
         title: String,
+        /// Initial version identifier for MVCC tracking.
+        version_id: String,
     },
 
     /// An existing artifact was updated (new MVCC version created).
@@ -225,6 +227,7 @@ mod tests {
                 artifact_id: "a1".into(),
                 kind: "code".into(),
                 title: "test.rs".into(),
+                version_id: "v1".into(),
             },
             StudioEvent::ArtifactUpdated {
                 artifact_id: "a1".into(),

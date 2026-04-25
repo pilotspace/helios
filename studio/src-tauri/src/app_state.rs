@@ -151,14 +151,45 @@ impl SessionManager {
     }
 }
 
-/// Stub artifact manager. Placeholder for Phase 6.
-#[derive(Debug, Default)]
-pub struct ArtifactManager;
+/// Artifact manager wrapping a shared [`ArtifactPort`] implementation.
+///
+/// Default construction uses [`InMemoryArtifactStore`]. Phase 9 swaps
+/// to `LunarisArtifactStore` without changing any consumer code.
+pub struct ArtifactManager {
+    port: Arc<dyn helios_tools_artifact::ArtifactPort>,
+}
 
 impl ArtifactManager {
-    /// Create a new artifact manager.
+    /// Create a new artifact manager backed by [`InMemoryArtifactStore`].
     pub fn new() -> Self {
-        Self
+        Self {
+            port: Arc::new(helios_tools_artifact::InMemoryArtifactStore::new()),
+        }
+    }
+
+    /// Return a shared reference to the underlying port.
+    pub fn port(&self) -> &dyn helios_tools_artifact::ArtifactPort {
+        &*self.port
+    }
+
+    /// Clone the `Arc<dyn ArtifactPort>` for use outside a lock guard.
+    ///
+    /// This is the preferred pattern to avoid holding an `RwLock` guard
+    /// across `.await` points (clippy `await_holding_lock = "deny"`).
+    pub fn arc_port(&self) -> Arc<dyn helios_tools_artifact::ArtifactPort> {
+        Arc::clone(&self.port)
+    }
+}
+
+impl Default for ArtifactManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for ArtifactManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArtifactManager").finish_non_exhaustive()
     }
 }
 
