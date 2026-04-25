@@ -52,6 +52,12 @@ rust-project.json
 .env.*
 !.env.example
 
+# Helios — Node.js (studio/src-ui frontend)
+node_modules/
+*.tsbuildinfo
+studio/src-ui/vite.config.d.ts
+studio/src-ui/vite.config.d.ts.map
+
 # Helios — Python SDK build artifacts
 /crates/helios-sdk-py/python/helios/_core*.so
 /crates/helios-sdk-py/python/helios/__pycache__/
