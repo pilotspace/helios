@@ -36,6 +36,7 @@ import { Channel } from "@tauri-apps/api/core";
 import type { StudioEvent } from "../ipc/bindings";
 import { useStreamStore } from "../stores/stream-store";
 import { useMessageStore } from "../stores/message-store";
+import { useArtifactStore } from "../stores/artifact-store";
 import { dispatchSessionTitled } from "./use-session-list";
 
 /** Token batching interval in milliseconds — ~40 fps (CHAT-06). */
@@ -120,6 +121,16 @@ export function handleEvent(
           event.fallback,
           event.probe_in_ms,
         );
+        break;
+      }
+
+      case "artifact_created": {
+        useArtifactStore.getState().handleArtifactCreated(event);
+        break;
+      }
+
+      case "artifact_updated": {
+        useArtifactStore.getState().handleArtifactUpdated(event);
         break;
       }
 
