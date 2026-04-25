@@ -10,7 +10,8 @@ use helios_core::error::HeliosResult;
 use helios_core::id::HlcStamp;
 
 use crate::types::{
-    Artifact, ArtifactId, ArtifactKind, ArtifactSummary, ArtifactVersion, SessionId, VersionId,
+    Artifact, ArtifactId, ArtifactKind, ArtifactSummary, ArtifactVersion, CreatedBy, SessionId,
+    VersionId,
 };
 
 /// Async MVCC storage contract for artifacts.
@@ -92,6 +93,25 @@ pub trait ArtifactPort: Send + Sync + 'static {
         artifact_id: ArtifactId,
         version_id: VersionId,
     ) -> HeliosResult<String>;
+
+    /// Append a new version with an explicit `created_by` author tag.
+    ///
+    /// This extends [`update`](Self::update) to support user-authored
+    /// versions (ART-06). The default implementation ignores `created_by`
+    /// and delegates to [`update`](Self::update) for backward compatibility.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the artifact does not exist.
+    async fn update_with_author(
+        &self,
+        artifact_id: ArtifactId,
+        content: String,
+        description: Option<String>,
+        _created_by: CreatedBy,
+    ) -> HeliosResult<(VersionId, u32)> {
+        self.update(artifact_id, content, description).await
+    }
 }
 
 #[cfg(test)]

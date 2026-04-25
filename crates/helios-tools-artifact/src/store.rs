@@ -235,6 +235,40 @@ impl ArtifactPort for InMemoryArtifactStore {
                 )))
             })
     }
+
+    async fn update_with_author(
+        &self,
+        artifact_id: ArtifactId,
+        content: String,
+        description: Option<String>,
+        created_by: CreatedBy,
+    ) -> HeliosResult<(VersionId, u32)> {
+        let mut map = self.artifacts.write().await;
+        let artifact = map.get_mut(&artifact_id).ok_or_else(|| {
+            helios_core::error::HeliosError::Tool(ToolError::MemoryError(format!(
+                "artifact {artifact_id} not found"
+            )))
+        })?;
+
+        let version_number = artifact.versions.last().map_or(1, |v| v.version_number + 1);
+        let version_id = VersionId::new();
+        let now = self.next_hlc();
+
+        let version = ArtifactVersion {
+            version_id,
+            version_number,
+            content,
+            kind: artifact.kind,
+            title: artifact.title.clone(),
+            created_by,
+            created_at: now,
+            description,
+        };
+
+        artifact.versions.push(version);
+
+        Ok((version_id, version_number))
+    }
 }
 
 #[cfg(test)]
