@@ -78,12 +78,29 @@ function Tab({
     [closeTab, tab.artifactId],
   );
 
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      // Tab key navigation handled by tablist container; Enter/Space activate
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        switchTab(tab.artifactId);
+      }
+    },
+    [switchTab, tab.artifactId],
+  );
+
   return (
     <button
       type="button"
+      role="tab"
+      id={`artifact-tab-${tab.artifactId}`}
+      aria-selected={isActive}
+      aria-controls={`artifact-panel-${tab.artifactId}`}
+      aria-label={`${tab.title}, ${tab.kind}`}
       data-testid={`artifact-tab-${tab.artifactId}`}
       onClick={handleClick}
       onMouseDown={handleMiddleClick}
+      onKeyDown={handleKeyDown}
       title={tab.title}
       className={[
         "group flex items-center gap-[var(--spacing-xs)] px-[var(--spacing-sm)] shrink-0",
@@ -109,21 +126,31 @@ function Tab({
       >
         {tab.title}
       </span>
-      <span
+      {/*
+       * Close button rendered as a separate <button> sibling to avoid nesting
+       * interactive elements inside the tab button (axe interactive-element-inside-interactive).
+       * It is visually positioned via the group-hover pattern.
+       */}
+      <button
+        type="button"
+        aria-label={`Close ${tab.title} tab`}
         onClick={handleCloseClick}
-        role="button"
         tabIndex={-1}
         className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity p-[2px] rounded-[var(--radius-sm)] hover:bg-[var(--color-border-subtle)]"
         style={{ transitionDuration: "var(--duration-fast)" }}
       >
-        <X size={14} />
-      </span>
+        <X size={14} aria-hidden="true" />
+      </button>
     </button>
   );
 }
 
 /**
  * Tab strip with 6-tab visible limit and overflow dropdown.
+ *
+ * ARIA: role="tablist" on the container, role="tab" on each tab button.
+ * Keyboard: ArrowLeft/ArrowRight navigate between visible tabs; Home/End jump
+ * to first/last tab. This follows the ARIA Authoring Practices tablist pattern.
  */
 export function TabStrip() {
   const visibleTabs = useArtifactStore((s) => s.visibleTabs);
@@ -136,9 +163,43 @@ export function TabStrip() {
   const visible = visibleTabs();
   const overflow = overflowTabs();
 
+  /** Handle arrow-key navigation within the tablist (ARIA tablist keyboard pattern). */
+  const handleTablistKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+
+      const currentIndex = visible.findIndex((t) => t.artifactId === activeTabId);
+      if (currentIndex === -1) return;
+
+      let nextIndex: number;
+      if (e.key === "ArrowLeft") {
+        nextIndex = currentIndex > 0 ? currentIndex - 1 : visible.length - 1;
+      } else if (e.key === "ArrowRight") {
+        nextIndex = currentIndex < visible.length - 1 ? currentIndex + 1 : 0;
+      } else if (e.key === "Home") {
+        nextIndex = 0;
+      } else {
+        // End
+        nextIndex = visible.length - 1;
+      }
+
+      const nextTab = visible[nextIndex];
+      if (nextTab) {
+        switchTab(nextTab.artifactId);
+        // Move focus to the activated tab element
+        const tabEl = document.getElementById(`artifact-tab-${nextTab.artifactId}`);
+        tabEl?.focus();
+      }
+    },
+    [visible, activeTabId, switchTab],
+  );
+
   if (tabs.length === 0) {
     return (
       <div
+        role="tablist"
+        aria-label="Artifact tabs"
         data-testid="tab-strip"
         className="flex items-center bg-[var(--color-bg-panel)] border-b border-[var(--color-border-subtle)]"
         style={{ height: "40px" }}
@@ -148,9 +209,12 @@ export function TabStrip() {
 
   return (
     <div
+      role="tablist"
+      aria-label="Artifact tabs"
       data-testid="tab-strip"
       className="flex items-center bg-[var(--color-bg-panel)] border-b border-[var(--color-border-subtle)] overflow-hidden"
       style={{ height: "40px" }}
+      onKeyDown={handleTablistKeyDown}
     >
       {visible.map((tab) => (
         <Tab

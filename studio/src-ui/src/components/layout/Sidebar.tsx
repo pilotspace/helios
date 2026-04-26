@@ -70,6 +70,7 @@ export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings
   return (
     <aside
       data-testid="sidebar"
+      aria-label="Conversation history"
       className="flex flex-col shrink-0 bg-[var(--color-bg-panel)] border-r border-[var(--color-border-subtle)] overflow-hidden"
       style={{
         width: collapsed

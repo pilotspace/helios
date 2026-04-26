@@ -24,6 +24,19 @@
  */
 
 import { useRef, useMemo, useCallback, useState } from "react";
+
+/** Format a timestamp (ms) as a relative date string for aria-label. */
+function formatRelativeDate(ms: number): string {
+  const now = Date.now();
+  const diffMs = now - ms;
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return "today";
+  if (diffDays === 1) return "yesterday";
+  if (diffDays < 7) return `${diffDays} days ago`;
+  if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
+  if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
+  return `${Math.floor(diffDays / 365)} years ago`;
+}
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useSessionStore } from "../../stores/session-store";
 import { SessionRow } from "./SessionRow";
@@ -243,10 +256,12 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
         </div>
       )}
 
-      {/* Virtualized scroll container */}
+      {/* Virtualized scroll container — role="list" for screen readers (SET-08) */}
       {items.length > 0 && (
         <div
           ref={scrollContainerRef}
+          role="list"
+          aria-label="Conversations"
           className="flex-1 overflow-y-auto"
         >
           <div
@@ -260,9 +275,17 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
               const item = items[virtualRow.index];
               if (!item) return null;
 
+              // Compute aria-label for session items (SET-08: listitem with title + relative date)
+              const isSessionItem = item.type === "session" || item.type === "folder-session";
+              const sessionAriaLabel = isSessionItem
+                ? `${item.session.title}, ${formatRelativeDate(item.session.updatedAt)}`
+                : undefined;
+
               return (
                 <div
                   key={virtualRow.key}
+                  role={isSessionItem ? "listitem" : undefined}
+                  aria-label={sessionAriaLabel}
                   style={{
                     position: "absolute",
                     top: 0,

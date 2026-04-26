@@ -52,6 +52,46 @@ html, body, #root {
   outline-offset: 2px;
 }
 
+/* Global :focus-visible — accent ring on all interactive elements (SET-08) */
+:focus-visible {
+  outline: 2px solid var(--color-accent, #E8833A);
+  outline-offset: 2px;
+}
+
+/* Remove focus ring for mouse users */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Skip to content link — visually hidden until focused (SET-08 keyboard nav) */
+.skip-to-content {
+  position: absolute;
+  left: -9999px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  z-index: -1;
+}
+
+.skip-to-content:focus-visible {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  z-index: 9999;
+  padding: 8px 16px;
+  background: var(--color-bg-raised);
+  color: var(--color-fg-primary);
+  border: 2px solid var(--color-accent, #E8833A);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
 /* === Typography Classes === */
 .text-ui-micro {
   font-size: 11px;

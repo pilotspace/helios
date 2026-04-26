@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { useTheme } from "next-themes";
 import { TitleBar } from "./TitleBar";
 import { Sidebar } from "./Sidebar";
+import { SkipToContent } from "./SkipToContent";
 import { ChatPane } from "./ChatPane";
 import { Gutter } from "./Gutter";
 import { ArtifactPane } from "../artifact/ArtifactPane";
@@ -227,6 +228,12 @@ export function Shell() {
     <TooltipProvider>
       {/* Sync persisted theme preference from settings store → next-themes */}
       <ThemeSynchronizer />
+      {/*
+       * SkipToContent must be the first focusable element in the DOM.
+       * It is rendered outside the flex container so it precedes TitleBar
+       * in tab order. Visually hidden until :focus-visible (SET-08).
+       */}
+      <SkipToContent />
       <div className="flex flex-col h-screen overflow-hidden bg-[var(--color-bg-deep)]">
         <TitleBar />
 
@@ -238,25 +245,53 @@ export function Shell() {
         <ContextWindowMeter />
 
         <div className="flex flex-1 min-h-0">
-          <Sidebar
-            collapsed={sidebarCollapsed}
-            onToggleCollapse={handleToggleSidebar}
-            searchRef={searchRef}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
-          <ChatPane />
           {/*
-           * Phase 10-09: TodoPanel renders here when agent is running or phase groups exist.
-           * collapsed={paneVisible} switches from 280px panel to 32px icon-rail when
-           * artifact pane is open, so both panels can coexist without overflow.
+           * Sidebar landmark: role="navigation" aria-label="Conversation history"
+           * UI-SPEC Screen Reader Contract: sidebar navigation landmark (SET-08).
+           * Sidebar.tsx root is already <aside>; this nav wrapper in Shell gives the
+           * correct semantic role for screen readers per the ARIA role assignment table.
            */}
-          {showTodoPanel && <TodoPanel collapsed={paneVisible} />}
-          {paneVisible && (
-            <>
-              <Gutter onDrag={handleGutterDrag} onDragEnd={handleGutterDragEnd} />
-              <ArtifactPane />
-            </>
-          )}
+          <nav aria-label="Conversation history">
+            <Sidebar
+              collapsed={sidebarCollapsed}
+              onToggleCollapse={handleToggleSidebar}
+              searchRef={searchRef}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          </nav>
+
+          {/*
+           * Main content landmark: role="main" id="main-content"
+           * id="main-content" is the target for SkipToContent href="#main-content".
+           * ChatPane and TodoPanel are both part of the main content area (SET-08).
+           */}
+          <div id="main-content" role="main" className="flex flex-1 min-h-0">
+            <ChatPane />
+            {/*
+             * Phase 10-09: TodoPanel renders here when agent is running or phase groups exist.
+             * collapsed={paneVisible} switches from 280px panel to 32px icon-rail when
+             * artifact pane is open, so both panels can coexist without overflow.
+             */}
+            {showTodoPanel && <TodoPanel collapsed={paneVisible} />}
+          </div>
+
+          {/*
+           * Artifact pane region: role="region" aria-label="Artifact viewer"
+           * UI-SPEC Screen Reader Contract: complementary/region landmark for artifact pane.
+           * Wraps Gutter + ArtifactPane so the landmark persists even when pane is hidden.
+           */}
+          <div
+            role="region"
+            aria-label="Artifact viewer"
+            className={paneVisible ? "flex" : "hidden"}
+          >
+            {paneVisible && (
+              <>
+                <Gutter onDrag={handleGutterDrag} onDragEnd={handleGutterDragEnd} />
+                <ArtifactPane />
+              </>
+            )}
+          </div>
         </div>
 
         {/* Settings panel -- Phase 12 (SET-03) replaces Phase 5 SettingsOverlay */}

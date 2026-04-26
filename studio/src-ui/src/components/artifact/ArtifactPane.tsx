@@ -189,8 +189,9 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
       {/* Content area (flex-1) */}
       <div
         className="flex-1 min-h-0 overflow-auto relative"
-        id={currentTab ? `artifact-content-${currentTab.artifactId}` : undefined}
+        id={currentTab ? `artifact-panel-${currentTab.artifactId}` : undefined}
         role="tabpanel"
+        aria-labelledby={currentTab ? `artifact-tab-${currentTab.artifactId}` : undefined}
       >
         {!hasTabs ? (
           <EmptyState />

@@ -13,7 +13,7 @@
  *   to render minimal semantic placeholders so Shell's landmark structure is testable
  *   in isolation without pulling in the full component tree
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { checkA11y } from "@/lib/a11y/axe";
 
