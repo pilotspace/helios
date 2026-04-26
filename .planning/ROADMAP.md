@@ -251,7 +251,15 @@ Plans:
   2. OAuth 2.1 PKCE flow works for HTTP MCP servers (RFC 9728 PRM discovery, DCR, PKCE auth, token exchange); tokens stored in OS keychain
   3. MCP server config UI in Settings: add/remove/test with connection state machine (Connected/Failed/NeedsAuth/Pending/Disabled) and status indicator per server; tool name namespacing as `mcp__<server>__<tool>` with deny rule prefix matching
   4. 3 in-process MCP servers (helios-artifact, helios-session, helios-memory) implemented via tokio mpsc InProcessTransportPair; `helios-artifact` server exposes artifact_list, artifact_get, artifact_create (w/ approval), artifact_update (w/ approval), artifact_history
-**Plans**: TBD
+**Plans**: 7 plans
+Plans:
+- [ ] 11-01-PLAN.md -- ConnectionState types + McpServerStatusChanged StudioEvent + deny-rule matcher (TDD) (MCP-09)
+- [ ] 11-02-PLAN.md -- InProcessTransportPair via tokio mpsc + rmcp SinkStreamTransport (TDD) (MCP-04)
+- [ ] 11-03-PLAN.md -- McpManager service: lifecycle, exponential backoff, capability gating (TDD) (MCP-01, MCP-09)
+- [ ] 11-04-PLAN.md -- helios-artifact in-process server: 5 verbs with approval gate (TDD) (MCP-04, MCP-05)
+- [ ] 11-05-PLAN.md -- Session + Memory skeleton servers + register all 3 built-ins in McpManager (MCP-04, MCP-05)
+- [ ] 11-06-PLAN.md -- OAuth 2.1 PKCE flow: PRM discovery + localhost callback + keychain storage (TDD) (MCP-02)
+- [ ] 11-07-PLAN.md -- IPC commands + MCP settings panel UI with connection state machine (MCP-03, MCP-09)
 **UI hint**: yes
 
 ### Phase 12: Settings & System
@@ -294,7 +302,7 @@ Plans:
 | 8. Artifact Editing & Diff | 0/7 | Planning complete | - |
 | 9. Memory Surface | 0/9 | Planning complete | - |
 | 10. Agent Surface | 0/12 | Planning complete | - |
-| 11. MCP Integration | 0/TBD | Not started | - |
+| 11. MCP Integration | 0/7 | Planning complete | - |
 | 12. Settings & System | 0/TBD | Not started | - |
 | 13. Accessibility & Onboarding | 0/TBD | Not started | - |
 
