@@ -16,6 +16,22 @@ pub mod bridge;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+/// A single memory citation hit for the frontend.
+///
+/// Carried inside [`StudioEvent::MemoryRecalled`] to provide rich
+/// citation data for inline citation chips (MEM-S03).
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+pub struct CitationHitResponse {
+    /// Human-readable title of the memory source.
+    pub source_title: String,
+    /// Preview snippet of the memory content (max ~200 chars).
+    pub snippet: String,
+    /// HLC timestamp of the memory entry (unix ms).
+    pub hlc_timestamp: i64,
+    /// Relevance score from recall (0.0 to 1.0).
+    pub relevance_score: f64,
+}
+
 /// Events streamed from the Tauri backend to the React frontend
 /// via `Channel<StudioEvent>`.
 ///
@@ -118,6 +134,24 @@ pub enum StudioEvent {
         hits: u32,
         /// Token budget consumed by the recalled episodes.
         budget_used: u32,
+    },
+
+    /// Rich memory recall with citation data for inline citation chips (MEM-S03).
+    ///
+    /// Emitted by `MemoryService` during `build_context()`, NOT by the engine
+    /// `Recalled` event. This is a Studio-local event — the engine's `Recalled`
+    /// variant remains for budget tracking.
+    MemoryRecalled {
+        /// Citation hits with source titles, snippets, timestamps, scores.
+        hits: Vec<CitationHitResponse>,
+    },
+
+    /// A memory entry was written (MEM-S05). Frontend fires toast-with-undo.
+    MemoryWritten {
+        /// Model-generated summary of the memory entry (max 48 chars).
+        summary: String,
+        /// Entry ID for undo (delete) operations.
+        entry_id: String,
     },
 
     /// A tool requires user approval before execution.
