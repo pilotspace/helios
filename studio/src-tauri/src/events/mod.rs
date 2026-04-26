@@ -16,6 +16,22 @@ pub mod bridge;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+/// A single memory citation hit for the frontend.
+///
+/// Carried inside [`StudioEvent::MemoryRecalled`] to provide rich
+/// citation data for inline citation chips (MEM-S03).
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+pub struct CitationHitResponse {
+    /// Human-readable title of the memory source.
+    pub source_title: String,
+    /// Preview snippet of the memory content (max ~200 chars).
+    pub snippet: String,
+    /// HLC timestamp of the memory entry (unix ms).
+    pub hlc_timestamp: i64,
+    /// Relevance score from recall (0.0 to 1.0).
+    pub relevance_score: f64,
+}
+
 /// Events streamed from the Tauri backend to the React frontend
 /// via `Channel<StudioEvent>`.
 ///
@@ -118,6 +134,24 @@ pub enum StudioEvent {
         hits: u32,
         /// Token budget consumed by the recalled episodes.
         budget_used: u32,
+    },
+
+    /// Rich memory recall with citation data for inline citation chips (MEM-S03).
+    ///
+    /// Emitted by `MemoryService` during `build_context()`, NOT by the engine
+    /// `Recalled` event. This is a Studio-local event — the engine's `Recalled`
+    /// variant remains for budget tracking.
+    MemoryRecalled {
+        /// Citation hits with source titles, snippets, timestamps, scores.
+        hits: Vec<CitationHitResponse>,
+    },
+
+    /// A memory entry was written (MEM-S05). Frontend fires toast-with-undo.
+    MemoryWritten {
+        /// Model-generated summary of the memory entry (max 48 chars).
+        summary: String,
+        /// Entry ID for undo (delete) operations.
+        entry_id: String,
     },
 
     /// A tool requires user approval before execution.
@@ -277,9 +311,21 @@ mod tests {
                 fallback: Some("openai".into()),
                 probe_in_ms: Some(30000),
             },
+            StudioEvent::MemoryRecalled {
+                hits: vec![CitationHitResponse {
+                    source_title: "pricing".into(),
+                    snippet: "prefers monthly".into(),
+                    hlc_timestamp: 1714000000000,
+                    relevance_score: 0.85,
+                }],
+            },
+            StudioEvent::MemoryWritten {
+                summary: "Prefers dark mode".into(),
+                entry_id: "mem1".into(),
+            },
         ];
 
-        assert_eq!(variants.len(), 16, "must cover all 16 StudioEvent variants");
+        assert_eq!(variants.len(), 18, "must cover all 18 StudioEvent variants");
 
         for variant in &variants {
             let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
@@ -288,6 +334,49 @@ mod tests {
             let json2 = serde_json::to_string(&round_trip).expect("re-serialize StudioEvent");
             assert_eq!(json, json2, "Round-trip failed for: {json}");
         }
+    }
+
+    #[test]
+    fn test_memory_recalled_wire_format() {
+        let ev = StudioEvent::MemoryRecalled { hits: vec![] };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"memory_recalled\""),
+            "wrong tag: {json}"
+        );
+    }
+
+    #[test]
+    fn test_memory_written_wire_format() {
+        let ev = StudioEvent::MemoryWritten {
+            summary: "test".into(),
+            entry_id: "e1".into(),
+        };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"memory_written\""),
+            "wrong tag: {json}"
+        );
+    }
+
+    #[test]
+    fn test_citation_hit_response_round_trip() {
+        let hit = CitationHitResponse {
+            source_title: "pricing".into(),
+            snippet: "prefers monthly".into(),
+            hlc_timestamp: 1714000000000,
+            relevance_score: 0.85,
+        };
+        let json = serde_json::to_string(&hit).expect("serialize CitationHitResponse");
+        let round_trip: CitationHitResponse =
+            serde_json::from_str(&json).expect("deserialize CitationHitResponse");
+        assert_eq!(round_trip.source_title, "pricing");
+        assert_eq!(round_trip.snippet, "prefers monthly");
+        assert_eq!(round_trip.hlc_timestamp, 1714000000000);
+        assert!(
+            (round_trip.relevance_score - 0.85).abs() < f64::EPSILON,
+            "relevance_score mismatch"
+        );
     }
 
     #[test]
