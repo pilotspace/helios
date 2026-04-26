@@ -19,9 +19,17 @@ import { StreamingCaret } from "./StreamingCaret";
 import { BranchNavigator } from "./BranchNavigator";
 import { MessageActions } from "./MessageActions";
 import { AutoBadge } from "./AutoBadge";
+import { CitationChip } from "./CitationChip";
+import { CitationExpansionPanel } from "./CitationExpansionPanel";
 import { useMessageStore } from "../../stores/message-store";
 import { useComposerStore } from "../../stores/composer-store";
 import { useModelStore } from "../../stores/model-store";
+import { useCitation } from "../../hooks/use-citation";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 
 interface MessageBubbleProps {
   message: Message;
@@ -115,9 +123,11 @@ function AssistantBubble({
   isLastAssistant: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
+  const [citationExpanded, setCitationExpanded] = useState(false);
   const isStreaming = message.status === "streaming";
   const showCaret = isStreaming && isLastAssistant;
   const branchInfo = useMessageStore.getState().getBranchInfo(message.id);
+  const citations = useCitation(message.id);
 
   return (
     <div
@@ -152,6 +162,34 @@ function AssistantBubble({
             </span>
           )}
         </div>
+
+        {/* Citation chip — 8px below assistant reply (mt-2) */}
+        {citations.length > 0 && (
+          <div className="mt-2">
+            <Popover open={citationExpanded} onOpenChange={setCitationExpanded}>
+              <PopoverTrigger asChild>
+                <div>
+                  <CitationChip
+                    hits={citations}
+                    onExpand={() => setCitationExpanded(true)}
+                  />
+                </div>
+              </PopoverTrigger>
+              <PopoverContent
+                side="bottom"
+                align="start"
+                sideOffset={8}
+                className="p-0 border-0 bg-transparent shadow-none w-auto"
+              >
+                <CitationExpansionPanel
+                  hits={citations}
+                  open={citationExpanded}
+                  onClose={() => setCitationExpanded(false)}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
+        )}
 
         {/* Status indicators */}
         {message.status === "interrupted" && (
