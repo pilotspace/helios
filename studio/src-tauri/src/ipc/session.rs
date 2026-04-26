@@ -397,8 +397,21 @@ pub async fn send_message(
         ModelSpec::TwoTier { planner, .. } => format!("{:?}", planner),
     };
 
+    // --- Plan mode instruction injection (AGT-02) -----------------------
+    // Read permission_mode from AgentServices (std::sync::RwLock: read, clone, drop).
+    // Must not hold guard across any .await point.
+    let system_instruction = {
+        let mode = state
+            .agent_services
+            .permission_mode
+            .read()
+            .map_err(|e| format!("Permission mode lock poisoned: {e}"))?
+            .clone();
+        build_mode_system_instruction(&mode).unwrap_or_default()
+    };
+
     let req = ModelRequest {
-        system: String::new(),
+        system: system_instruction,
         messages: vec![],
         tools: vec![],
         model_spec: model.spec().clone(),
@@ -599,6 +612,31 @@ pub async fn stop_session(state: State<'_, AppState>) -> Result<(), String> {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/// Build a system instruction for the given permission mode.
+///
+/// Returns `Some(instruction)` for `"plan"` and `"accept-edits"` modes,
+/// or `None` for `"normal"` (no injection needed).
+///
+/// This is a pure function extracted for testability (W-4 fix).
+pub(crate) fn build_mode_system_instruction(mode: &str) -> Option<String> {
+    match mode {
+        "plan" => Some(
+            "IMPORTANT: You are in Plan mode. Before taking any action, you MUST first \
+             create a markdown artifact containing your step-by-step plan. Use the \
+             ArtifactCreate tool with kind='markdown' and title='Plan: [task summary]'. \
+             Present the plan and wait for the user's approval before executing any steps. \
+             Do not execute tools other than ArtifactCreate until the plan is approved."
+                .to_string(),
+        ),
+        "accept-edits" => Some(
+            "You are in Accept-edits mode. Proceed with the plan. For each write \
+             operation, briefly describe what you are about to do before executing."
+                .to_string(),
+        ),
+        _ => None, // "normal" or any unknown mode: no injection
+    }
+}
+
 /// Generate a mock title from assistant response content (Phase 4 demo).
 ///
 /// Real model-based titling wires in Phase 5 (BYOK).
@@ -713,5 +751,60 @@ mod tests {
     fn test_generate_mock_title_strips_newlines() {
         let title = generate_mock_title("Hello\nworld. More text.");
         assert_eq!(title, "Hello world");
+    }
+
+    // =================================================================
+    // Plan mode instruction injection tests (AGT-02, W-4 fix)
+    // =================================================================
+
+    /// Plan mode injects the correct system instruction containing "You are in Plan mode".
+    #[test]
+    fn test_plan_mode_injection() {
+        let instruction = build_mode_system_instruction("plan");
+        assert!(instruction.is_some(), "plan mode should produce an instruction");
+        let text = instruction.expect("instruction should exist");
+        assert!(
+            text.contains("You are in Plan mode"),
+            "instruction should contain 'You are in Plan mode': {text}"
+        );
+        assert!(
+            text.contains("ArtifactCreate"),
+            "instruction should mention ArtifactCreate: {text}"
+        );
+    }
+
+    /// Accept-edits mode injects a lighter instruction.
+    #[test]
+    fn test_accept_edits_mode_injection() {
+        let instruction = build_mode_system_instruction("accept-edits");
+        assert!(
+            instruction.is_some(),
+            "accept-edits mode should produce an instruction"
+        );
+        let text = instruction.expect("instruction should exist");
+        assert!(
+            text.contains("Accept-edits mode"),
+            "instruction should contain 'Accept-edits mode': {text}"
+        );
+    }
+
+    /// Normal mode produces no injection.
+    #[test]
+    fn test_normal_mode_no_injection() {
+        let instruction = build_mode_system_instruction("normal");
+        assert!(
+            instruction.is_none(),
+            "normal mode should not inject any instruction"
+        );
+    }
+
+    /// Unknown mode falls through to no injection (safe default).
+    #[test]
+    fn test_unknown_mode_no_injection() {
+        let instruction = build_mode_system_instruction("unknown-mode");
+        assert!(
+            instruction.is_none(),
+            "unknown mode should not inject any instruction"
+        );
     }
 }
