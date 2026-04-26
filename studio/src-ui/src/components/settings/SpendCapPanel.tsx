@@ -7,11 +7,14 @@
  * Wires to:
  *   - `useAgentStore` for spendCap state and setSpendCap / setSpendCapEnabled actions
  *   - `useModelStore` for available models (fallback model dropdown)
- *   - IPC `commands.setSpendCap` -- TODO(10-05): wire once set_spend_cap IPC lands
+ *   - IPC `commands.setSpendCap(capUsd, fallbackModel)`:
+ *       cap_usd = 0.0 is the backend disable signal.
+ *       Store is updated only after a successful IPC round-trip.
  *
  * Design contract: 10-UI-SPEC.md §6 (Cost Ticker + Spend Cap section), AGT-13.
  */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { commands } from "../../ipc/bindings";
 import { useAgentStore } from "../../stores/agent-store";
 import { useModelStore } from "../../stores/model-store";
 
@@ -54,9 +57,11 @@ export function SpendCapPanel() {
     spendCap.fallbackModelId ?? "",
   );
   const [capAmountError, setCapAmountError] = useState<string | null>(null);
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saved" | "error">(
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">(
     "idle",
   );
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const isSavingRef = useRef(false);
 
   // Sync local state when store changes externally
   useEffect(() => {
@@ -103,24 +108,40 @@ export function SpendCapPanel() {
     }
   }
 
-  function handleSave() {
+  async function handleSave() {
     // Validate before saving
     if (enabled && capAmount < 0.5) {
       setCapAmountError("Minimum cap is $0.50");
       return;
     }
 
-    // Update store
+    // Prevent double-submit
+    if (isSavingRef.current) return;
+    isSavingRef.current = true;
+
+    setSaveStatus("saving");
+    setSaveError(null);
+
+    // cap_usd = 0.0 is the backend disable signal.
+    const capUsd = enabled ? capAmount : 0.0;
+    const fallbackModel = enabled && fallbackModelId ? fallbackModelId : null;
+
+    const result = await commands.setSpendCap(capUsd, fallbackModel);
+
+    isSavingRef.current = false;
+
+    if (result.status === "error") {
+      setSaveStatus("error");
+      setSaveError(result.error ?? "Failed to save spend cap");
+      return;
+    }
+
+    // IPC succeeded — now update the store to reflect persisted state.
     if (!enabled) {
       setSpendCapEnabled(false);
     } else {
       setSpendCap(capAmount, fallbackModelId || undefined);
     }
-
-    // TODO(10-05): wire commands.setSpendCap once set_spend_cap IPC lands in 10-05.
-    // commands.setSpendCap(capAmount, fallbackModelId || null).catch((err) => {
-    //   console.error("setSpendCap IPC failed:", err);
-    // });
 
     setSaveStatus("saved");
     setTimeout(() => setSaveStatus("idle"), 2000);
@@ -434,10 +455,10 @@ export function SpendCapPanel() {
       </div>
 
       {/* Save button */}
-      <div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
         <button
-          onClick={handleSave}
-          disabled={!!capAmountError}
+          onClick={() => void handleSave()}
+          disabled={!!capAmountError || saveStatus === "saving"}
           style={{
             padding: "7px 16px",
             fontSize: "14px",
@@ -445,23 +466,44 @@ export function SpendCapPanel() {
             color:
               saveStatus === "saved"
                 ? "var(--color-success, #5FB580)"
-                : "var(--color-fg-primary, #F5F1EB)",
+                : saveStatus === "error"
+                  ? "var(--color-error, #D96565)"
+                  : "var(--color-fg-primary, #F5F1EB)",
             backgroundColor:
-              saveStatus === "saved"
+              saveStatus === "saved" || saveStatus === "error"
                 ? "transparent"
                 : "var(--color-accent, #E8833A)",
             border:
               saveStatus === "saved"
                 ? "1px solid var(--color-success, #5FB580)"
-                : "1px solid var(--color-accent, #E8833A)",
+                : saveStatus === "error"
+                  ? "1px solid var(--color-error, #D96565)"
+                  : "1px solid var(--color-accent, #E8833A)",
             borderRadius: "6px",
-            cursor: capAmountError ? "not-allowed" : "pointer",
-            opacity: capAmountError ? 0.5 : 1,
+            cursor: capAmountError || saveStatus === "saving" ? "not-allowed" : "pointer",
+            opacity: capAmountError || saveStatus === "saving" ? 0.5 : 1,
             transition: "background-color 200ms ease, color 200ms ease, border-color 200ms ease",
           }}
         >
-          {saveStatus === "saved" ? "Spend cap updated" : "Save"}
+          {saveStatus === "saving"
+            ? "Saving..."
+            : saveStatus === "saved"
+              ? "Spend cap updated"
+              : saveStatus === "error"
+                ? "Save failed — retry"
+                : "Save"}
         </button>
+        {saveStatus === "error" && saveError && (
+          <p
+            style={{
+              fontSize: "11px",
+              color: "var(--color-error, #D96565)",
+              margin: 0,
+            }}
+          >
+            {saveError}
+          </p>
+        )}
       </div>
     </div>
   );

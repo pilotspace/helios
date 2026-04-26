@@ -24,6 +24,11 @@ interface GlobalMemoryToggleProps {
   enabled: boolean;
   /** Callback when toggle changes. */
   onToggle: (enabled: boolean) => void;
+  /**
+   * When true, the toggle is rendered but non-interactive (e.g. while
+   * loading initial state from IPC or when no projectId is available).
+   */
+  disabled?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -33,6 +38,7 @@ interface GlobalMemoryToggleProps {
 export function GlobalMemoryToggle({
   enabled,
   onToggle,
+  disabled = false,
 }: GlobalMemoryToggleProps) {
   const switchId = useId();
 
@@ -58,6 +64,7 @@ export function GlobalMemoryToggle({
           id={switchId}
           checked={enabled}
           onCheckedChange={onToggle}
+          disabled={disabled}
           aria-label="Enable global memory"
         />
         <label

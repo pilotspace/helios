@@ -411,9 +411,33 @@ pub async fn send_message(
         build_mode_system_instruction(&mode).unwrap_or_default()
     };
 
+    // --- Build conversation history from stored messages ------------------
+    let messages = {
+        use helios_core::model::{ContentBlock, Message, Role};
+        let sessions = state.sessions.read().await;
+        sessions
+            .get(&session_id)
+            .map(|s| {
+                s.messages
+                    .iter()
+                    .map(|m| Message {
+                        role: match m.role.as_str() {
+                            "assistant" => Role::Assistant,
+                            "tool" => Role::Tool,
+                            _ => Role::User,
+                        },
+                        content: vec![ContentBlock::Text {
+                            text: m.content.clone(),
+                        }],
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+
     let req = ModelRequest {
         system: system_instruction,
-        messages: vec![],
+        messages,
         tools: vec![],
         model_spec: model.spec().clone(),
         phase: Phase::Act,

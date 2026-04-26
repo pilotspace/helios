@@ -19,7 +19,7 @@
  *
  * Threat T-12-13 (MCP disabled): pointer-events:none + aria-disabled="true".
  */
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef, useCallback, type ReactNode } from "react";
 import {
   Dialog,
   DialogContent,
@@ -34,11 +34,64 @@ import { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 import { AboutSection } from "./AboutSection";
 import { useContextualTip } from "@/hooks/use-contextual-tip";
 import { ContextualTip } from "@/components/onboarding/ContextualTip";
+import { useSessionStore } from "@/stores/session-store";
+import { commands } from "@/ipc/bindings";
 
-/** Connected wrapper that manages GlobalMemoryToggle state internally. */
+/**
+ * Connected wrapper that loads global memory state from the backend on mount
+ * and persists toggle changes via memoryUpdateSettings IPC.
+ *
+ * Requires an active session with a non-null projectId to call IPC.
+ * When projectId is unavailable the toggle is shown but disabled.
+ */
 function GlobalMemorySection() {
+  const activeSessionId = useSessionStore((s) => s.activeSessionId);
+  const sessions = useSessionStore((s) => s.sessions);
+  const projectId = sessions.find((s) => s.id === activeSessionId)?.projectId ?? null;
+
   const [enabled, setEnabled] = useState(false);
-  return <GlobalMemoryToggle enabled={enabled} onToggle={setEnabled} />;
+  const [loading, setLoading] = useState(false);
+
+  // Load initial state from backend on mount (and when projectId changes).
+  useEffect(() => {
+    if (!projectId) return;
+
+    let cancelled = false;
+    setLoading(true);
+
+    commands.memoryGetSettings(projectId).then((result) => {
+      if (cancelled) return;
+      setLoading(false);
+      if (result.status === "ok") {
+        setEnabled(result.data.global_memory_enabled);
+      }
+    }).catch(() => {
+      if (!cancelled) setLoading(false);
+    });
+
+    return () => { cancelled = true; };
+  }, [projectId]);
+
+  // Persist toggle changes via IPC (optimistic update with revert on failure).
+  const handleToggle = useCallback(async (next: boolean) => {
+    if (!projectId) return;
+
+    setEnabled(next);
+
+    const result = await commands.memoryUpdateSettings(projectId, next, null, null);
+    if (result.status === "error") {
+      // Revert on backend failure.
+      setEnabled(!next);
+    }
+  }, [projectId]);
+
+  return (
+    <GlobalMemoryToggle
+      enabled={enabled}
+      onToggle={(next) => { void handleToggle(next); }}
+      disabled={loading || projectId === null}
+    />
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +211,31 @@ function ProfilePlaceholder() {
   );
 }
 
-function ExportPlaceholder() {
+function ExportSection() {
+  const activeSessionId = useSessionStore((s) => s.activeSessionId);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleExport(format: "Markdown" | "Json") {
+    if (!activeSessionId) return;
+    setExporting(true);
+    setError(null);
+    try {
+      const { commands } = await import("@/ipc/bindings");
+      const result = await commands.sessionExport(activeSessionId, format);
+      if (result.status === "ok") {
+        await navigator.clipboard.writeText(result.data.content);
+        setError(null);
+      } else {
+        setError(String(result.error));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-[24px]">
       <h2
@@ -168,13 +245,44 @@ function ExportPlaceholder() {
         Export Data
       </h2>
       <div
-        className="rounded-[12px] border border-[var(--border-subtle,#2A2724)] p-[16px] text-[14px]"
+        className="rounded-[12px] border border-[var(--border-subtle,#2A2724)] p-[16px] text-[14px] flex flex-col gap-[12px]"
         style={{
           backgroundColor: "var(--bg-raised,#24211E)",
           color: "var(--fg-secondary,#A8A29A)",
         }}
       >
-        Data export will be available in Plan 08.
+        {!activeSessionId ? (
+          <p>Select a session to export.</p>
+        ) : (
+          <>
+            <p>Export the current session to clipboard.</p>
+            <div className="flex gap-[8px]">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => handleExport("Markdown")}
+                className="rounded-[8px] border border-[var(--border-subtle,#2A2724)] px-[12px] py-[6px] text-[13px] hover:bg-[var(--accent-weak)] disabled:opacity-50"
+                style={{ color: "var(--fg-primary,#F5F1EB)" }}
+              >
+                Copy as Markdown
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => handleExport("Json")}
+                className="rounded-[8px] border border-[var(--border-subtle,#2A2724)] px-[12px] py-[6px] text-[13px] hover:bg-[var(--accent-weak)] disabled:opacity-50"
+                style={{ color: "var(--fg-primary,#F5F1EB)" }}
+              >
+                Copy as JSON
+              </button>
+            </div>
+            {error && (
+              <p className="text-[12px]" style={{ color: "var(--fg-error, #ef4444)" }}>
+                {error}
+              </p>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -252,7 +360,7 @@ const NAV_CONFIG = [
       {
         id: "export-data",
         label: "Export Data",
-        component: <ExportPlaceholder />,
+        component: <ExportSection />,
       },
     ],
   },
