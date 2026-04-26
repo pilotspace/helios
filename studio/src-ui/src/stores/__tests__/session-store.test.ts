@@ -7,7 +7,7 @@
  * Uses a fixed NOW constant so time-bucket tests are deterministic
  * regardless of when the suite runs.
  */
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useSessionStore } from "../session-store";
 import {
   groupSessionsByTime,
@@ -349,23 +349,29 @@ describe("useSessionStore", () => {
   });
 
   it("getGroupedSessions returns grouped sessions from store state", () => {
-    const pinned = makeSession({
-      id: "p1",
-      pinned: true,
-      updatedAt: NOW - 10 * 86400_000,
-    });
-    const today = makeSession({
-      id: "t1",
-      updatedAt: TODAY_START + 1000,
-    });
-    const store = useSessionStore.getState();
-    store.addSession(pinned);
-    store.addSession(today);
-    const groups = useSessionStore.getState().getGroupedSessions();
-    expect(groups.length).toBeGreaterThanOrEqual(2);
-    const groupNames = groups.map((g) => g.group);
-    expect(groupNames).toContain("pinned");
-    expect(groupNames).toContain("today");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+    try {
+      const pinned = makeSession({
+        id: "p1",
+        pinned: true,
+        updatedAt: NOW - 10 * 86400_000,
+      });
+      const today = makeSession({
+        id: "t1",
+        updatedAt: TODAY_START + 1000,
+      });
+      const store = useSessionStore.getState();
+      store.addSession(pinned);
+      store.addSession(today);
+      const groups = useSessionStore.getState().getGroupedSessions();
+      expect(groups.length).toBeGreaterThanOrEqual(2);
+      const groupNames = groups.map((g) => g.group);
+      expect(groupNames).toContain("pinned");
+      expect(groupNames).toContain("today");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("addSession produces new array reference for React re-render", () => {

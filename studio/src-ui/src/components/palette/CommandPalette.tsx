@@ -15,7 +15,7 @@
  *
  * @module
  */
-import { useState, useCallback } from "react";
+import { useCallback } from "react";
 import {
   CommandDialog,
   CommandInput,
@@ -61,9 +61,9 @@ export interface CommandPaletteProps {
 // ---------------------------------------------------------------------------
 // Helper: relative time label
 // ---------------------------------------------------------------------------
-function relativeTime(dateStr: string): string {
+function relativeTime(dateStr: string | number): string {
   const now = Date.now();
-  const then = new Date(dateStr).getTime();
+  const then = typeof dateStr === "number" ? dateStr : new Date(dateStr).getTime();
   const diffMs = now - then;
   const diffMins = Math.floor(diffMs / 60_000);
   if (diffMins < 1) return "just now";

@@ -10,7 +10,7 @@
  *
  * @module
  */
-import { useEffect, useCallback, useRef, type KeyboardEvent } from "react";
+import { useEffect, useCallback, useRef } from "react";
 import type { VersionInfo } from "../../stores/artifact-store";
 import { formatVersionLabel } from "../../hooks/use-version-history";
 

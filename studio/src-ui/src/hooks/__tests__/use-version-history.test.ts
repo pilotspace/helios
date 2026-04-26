@@ -14,7 +14,7 @@
  * RED gate: fails until use-version-history.ts exists and exports helpers.
  * GREEN gate: passes once implementation is complete.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { VersionInfo } from "../../stores/artifact-store";
 
 // Mock IPC bindings

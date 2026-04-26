@@ -24,6 +24,8 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
+    // Exclude Playwright E2E tests from vitest — they use a different runner
+    exclude: ["e2e/**", "node_modules/**"],
   },
   // Vite options tailored for Tauri development
   clearScreen: false,

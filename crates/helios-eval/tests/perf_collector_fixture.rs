@@ -31,6 +31,8 @@ fn copy_tree(src: &Path, dst: &Path) {
             copy_tree(&from, &to);
         } else {
             fs::copy(&from, &to).expect("copy file");
+            filetime::set_file_mtime(&to, filetime::FileTime::now())
+                .expect("touch mtime");
         }
     }
 }

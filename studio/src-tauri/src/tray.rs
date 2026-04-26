@@ -136,10 +136,10 @@ fn toggle_hud(app: &AppHandle) {
                 // Auto-hide on focus-out.
                 let handle = app.clone();
                 hud.on_window_event(move |e| {
-                    if let tauri::WindowEvent::Focused(false) = e {
-                        if let Some(w) = handle.get_webview_window("hud") {
-                            let _ = w.hide();
-                        }
+                    if let tauri::WindowEvent::Focused(false) = e
+                        && let Some(w) = handle.get_webview_window("hud")
+                    {
+                        let _ = w.hide();
                     }
                 });
             }
@@ -181,7 +181,7 @@ fn build_menu(
         .item(&MenuItemBuilder::with_id("new_chat", "New Chat").build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("status", &status.menu_label())
+            &MenuItemBuilder::with_id("status", status.menu_label())
                 .enabled(false)
                 .build(app)?,
         )
