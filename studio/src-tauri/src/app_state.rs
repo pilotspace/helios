@@ -22,6 +22,7 @@ use crate::services::keychain::KeychainService;
 use crate::services::mcp::McpManager;
 use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
+use crate::services::project::ProjectService;
 
 /// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
 /// Fields map 1:1 to Lunaris Episode attributes for drop-in Phase 9 replacement.
@@ -314,6 +315,8 @@ pub struct AppState {
     pub incognito_sessions: Arc<RwLock<HashSet<String>>>,
     /// Agent backend services (Phase 10): checkpoints, permissions, cost, spend cap.
     pub agent_services: Arc<AgentServices>,
+    /// Project CRUD service (Phase 12): in-memory store for project management.
+    pub project_service: Arc<RwLock<ProjectService>>,
 }
 
 impl AppState {
@@ -335,6 +338,7 @@ impl AppState {
             memory_service: Arc::new(RwLock::new(MemoryService::new_in_memory())),
             incognito_sessions: Arc::new(RwLock::new(HashSet::new())),
             agent_services: Arc::new(AgentServices::new()),
+            project_service: Arc::new(RwLock::new(ProjectService::new())),
         }
     }
 }
@@ -364,6 +368,7 @@ mod tests {
         assert!(Arc::strong_count(&state.memory_service) >= 1);
         assert!(Arc::strong_count(&state.incognito_sessions) >= 1);
         assert!(Arc::strong_count(&state.agent_services) >= 1);
+        assert!(Arc::strong_count(&state.project_service) >= 1);
     }
 
     #[test]
