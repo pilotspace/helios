@@ -24,7 +24,7 @@ import {
   useCallback,
   type KeyboardEvent,
 } from "react";
-import { ArrowUp, Square, Plus, AtSign, X } from "lucide-react";
+import { ArrowUp, Square, Plus, AtSign, X, Ghost } from "lucide-react";
 import { useComposerStore } from "@/stores/composer-store";
 import { useStreamStore } from "@/stores/stream-store";
 import { useMessageStore } from "@/stores/message-store";
@@ -36,6 +36,7 @@ import { MentionMenu } from "./MentionMenu";
 import { MentionChipDisplay } from "./MentionChipDisplay";
 import { useFileAttach } from "../../hooks/use-file-attach";
 import { useEventStream } from "../../hooks/use-event-stream";
+import { useIncognito } from "../../hooks/use-incognito";
 
 /** Placeholder strings that rotate on an 8-second interval. */
 const PLACEHOLDERS = [
@@ -68,6 +69,7 @@ export function Composer() {
   const isStreaming = streamingState === "streaming";
 
   const { sendMessage, stopGeneration } = useEventStream();
+  const { isIncognito, toggle: toggleIncognito } = useIncognito();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composerWrapperRef = useRef<HTMLDivElement>(null);
@@ -269,8 +271,12 @@ export function Composer() {
           setSlashMenuOpen(false);
           textareaRef.current?.focus();
         }}
-        onSelect={() => {
-          // Phase 3 stub: clear "/" prefix and close
+        onSelect={(cmd) => {
+          // Dispatch slash command actions
+          if (cmd.id === "incognito") {
+            toggleIncognito();
+          }
+          // Clear "/" prefix and close menu
           useComposerStore.getState().setText("");
           setSlashMenuOpen(false);
           textareaRef.current?.focus();
@@ -317,11 +323,11 @@ export function Composer() {
         onDrop={(e) => handleDrop(e.nativeEvent)}
         onDragOver={(e) => handleDragOver(e.nativeEvent)}
         style={{
-          background: "var(--color-bg-deep)",
-          border: `1px solid ${hasFocusBorder ? "var(--color-border-strong)" : "var(--color-border-subtle)"}`,
+          background: isIncognito ? "var(--color-incognito-tint)" : "var(--color-bg-deep)",
+          border: `1px solid ${(isIncognito || hasFocusBorder) ? "var(--color-border-strong)" : "var(--color-border-subtle)"}`,
           borderRadius: "var(--layout-composer-radius)",
           minHeight: "64px",
-          transition: `border-color var(--duration-instant) var(--ease-workhorse)`,
+          transition: "border-color 150ms var(--ease-workhorse), background-color 150ms var(--ease-workhorse)",
         }}
       >
         {/* Editing indicator — shown when in edit-to-branch mode (B2 fix) */}
@@ -407,6 +413,25 @@ export function Composer() {
         >
           {/* Left controls */}
           <div className="flex items-center gap-[var(--spacing-xs)]">
+            {/* Incognito indicator — ghost icon + label (MEM-S02) */}
+            {isIncognito && (
+              <div
+                className="flex items-center gap-1"
+                style={{
+                  animation: "fadeIn 120ms ease-out forwards",
+                  opacity: 0,
+                }}
+              >
+                <Ghost className="w-4 h-4 text-[var(--color-fg-secondary)]" />
+                <span
+                  className="text-[var(--color-fg-secondary)]"
+                  style={{ fontSize: "12px", fontWeight: 450 }}
+                >
+                  Incognito
+                </span>
+              </div>
+            )}
+
             {/* Attach (+) button — wired to useFileAttach (03-07) */}
             <button
               type="button"

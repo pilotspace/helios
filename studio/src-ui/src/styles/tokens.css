@@ -29,6 +29,9 @@
   --color-warning: #E0B050;
   --color-destructive: #D96565;
 
+  /* === Incognito Mode === */
+  --color-incognito-tint: #1E1C1A;           /* subtle composer bg tint in incognito (MEM-S02) */
+
   /* === Spacing Scale (4px grid) === */
   --spacing-xs: 4px;
   --spacing-sm: 8px;
@@ -79,6 +82,7 @@
     --color-border-subtle: #E8E4DE;
     --color-border-strong: #D0CCC6;
     --color-bg-raised: #F0EDE8;
+    --color-incognito-tint: #EDEAE4;
   }
 }
 
