@@ -50,7 +50,7 @@ Helios ships in two milestones. v0.1.0-alpha delivered the memory-first engine f
 - [x] **Phase 8: Artifact Editing & Diff** - Inline editing, element picker, surgical regeneration, version timeline, side-by-side diff with per-hunk accept, export, error recovery
 - [x] **Phase 9: Memory Surface** - Project-scoped memory, incognito mode, citation chips, toast-with-undo, memory management, cross-session recall, bi-temporal tooltips, security
 - [x] **Phase 10: Agent Surface** - Plan mode, approval tiers, subagent pills, todo panel, checkpoints, rewind, kill switch, cost ticker, spend cap, phase-grouped tool calls
-- [ ] **Phase 11: MCP Integration** - External client (stdio + HTTP + OAuth), in-process MCP servers (artifact, session, memory), config UI, namespacing
+- [x] **Phase 11: MCP Integration** - External client (stdio + HTTP + OAuth), in-process MCP servers (artifact, session, memory), config UI, namespacing
 - [ ] **Phase 12: Settings & System** - Command palette, shortcut overlay, settings panel, themes, project management, session export, system tray
 - [ ] **Phase 13: Accessibility & Onboarding** - Keyboard navigation, screen reader labels, colorblind-safe indicators, auto-updater, onboarding flow
 
@@ -253,13 +253,13 @@ Plans:
   4. 3 in-process MCP servers (helios-artifact, helios-session, helios-memory) implemented via tokio mpsc InProcessTransportPair; `helios-artifact` server exposes artifact_list, artifact_get, artifact_create (w/ approval), artifact_update (w/ approval), artifact_history
 **Plans**: 7 plans
 Plans:
-- [ ] 11-01-PLAN.md -- ConnectionState types + McpServerStatusChanged StudioEvent + deny-rule matcher (TDD) (MCP-09)
-- [ ] 11-02-PLAN.md -- InProcessTransportPair via tokio mpsc + rmcp SinkStreamTransport (TDD) (MCP-04)
-- [ ] 11-03-PLAN.md -- McpManager service: lifecycle, exponential backoff, capability gating (TDD) (MCP-01, MCP-09)
-- [ ] 11-04-PLAN.md -- helios-artifact in-process server: 5 verbs with approval gate (TDD) (MCP-04, MCP-05)
-- [ ] 11-05-PLAN.md -- Session + Memory skeleton servers + register all 3 built-ins in McpManager (MCP-04, MCP-05)
-- [ ] 11-06-PLAN.md -- OAuth 2.1 PKCE flow: PRM discovery + localhost callback + keychain storage (TDD) (MCP-02)
-- [ ] 11-07-PLAN.md -- IPC commands + MCP settings panel UI with connection state machine (MCP-03, MCP-09)
+- [x] 11-01-PLAN.md -- ConnectionState types + McpServerStatusChanged StudioEvent + deny-rule matcher (TDD) (MCP-09)
+- [x] 11-02-PLAN.md -- InProcessTransportPair via tokio mpsc + rmcp SinkStreamTransport (TDD) (MCP-04)
+- [x] 11-03-PLAN.md -- McpManager service: lifecycle, exponential backoff, capability gating (TDD) (MCP-01, MCP-09)
+- [x] 11-04-PLAN.md -- helios-artifact in-process server: 5 verbs with approval gate (TDD) (MCP-04, MCP-05)
+- [x] 11-05-PLAN.md -- Session + Memory skeleton servers + register all 3 built-ins in McpManager (MCP-04, MCP-05)
+- [x] 11-06-PLAN.md -- OAuth 2.1 PKCE flow: PRM discovery + localhost callback + keychain storage (TDD) (MCP-02)
+- [x] 11-07-PLAN.md -- IPC commands + MCP settings panel UI with connection state machine (MCP-03, MCP-09)
 **UI hint**: yes
 
 ### Phase 12: Settings & System
