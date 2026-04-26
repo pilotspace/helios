@@ -437,6 +437,84 @@ export type ProviderStatus =
 "unconfigured";
 
 /**
+ *  Cost tier for display in the model picker UI.
+ * 
+ *  Maps to visual indicators (badges, colors) on the frontend.
+ */
+export type CostTier = 
+// Lightweight / cheap models (e.g., Haiku, GPT-4.1-mini).
+"light" | 
+// Mid-range models (e.g., Sonnet, GPT-4.1).
+"medium" | 
+// Expensive / frontier models (e.g., Opus, o3).
+"heavy";
+
+// Model metadata for the picker UI.
+export type ModelInfo = {
+	// Unique model identifier (e.g., `"claude-opus-4"`).
+	id: string,
+	// Human-readable display name (e.g., `"Claude Opus 4"`).
+	name: string,
+	// Short descriptor (e.g., `"Powerful"`, `"Fast"`, `"Balanced"`).
+	descriptor: string,
+	// Cost tier for visual badge display.
+	cost_tier: CostTier,
+	// Context window size in tokens.
+	context_window: number,
+	// Whether the model supports vision/image input.
+	supports_vision: boolean,
+	// Whether the model supports tool use.
+	supports_tools: boolean,
+};
+
+/**
+ *  A registered provider with its models and status.
+ * 
+ *  The `has_key` field is a boolean flag -- the actual key material
+ *  lives exclusively in [`super::keychain::KeychainService`] and never
+ *  crosses IPC to the frontend (threat T-05-04).
+ */
+export type ProviderEntry = {
+	// Unique identifier (e.g., `"anthropic"`, `"ollama"`).
+	id: string,
+	// Human-readable display name (e.g., `"Anthropic"`, `"Ollama"`).
+	name: string,
+	// Underlying provider identity.
+	provider: "anthropic" | "openai" | "gemini" | "azure_openai" | "bedrock" | "ollama" | "vllm" | "lmstudio" | "mock" | "custom",
+	// Cloud vs. local classification.
+	kind: ProviderKind,
+	// Current operational status.
+	status: ProviderStatus,
+	// Optional endpoint URL (required for local providers, optional override for cloud).
+	endpoint: string | null,
+	// Known models available from this provider.
+	models: ModelInfo[],
+	/**
+	 *  Whether the OS keychain has a key stored for this provider.
+	 *  Never the actual key itself (threat T-05-04).
+	 */
+	has_key: boolean,
+};
+
+// Provider kind: cloud (API key required) or local (endpoint URL only).
+export type ProviderKind = 
+// Cloud provider requiring an API key.
+"cloud" | 
+// Local inference server requiring only an endpoint URL.
+"local";
+
+// Provider status in the BYOK registry.
+export type ProviderStatus = 
+// Provider is configured and operational.
+"active" | 
+// Provider encountered an error (e.g., invalid key, unreachable endpoint).
+"error" | 
+// Provider is intentionally disabled by the user.
+"disabled" | 
+// Provider has not been configured yet (default state).
+"unconfigured";
+
+/**
  *  Session metadata response for frontend consumption.
  *  Excludes internal fields (messages, titled) that the frontend doesn't need.
  */
