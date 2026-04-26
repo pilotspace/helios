@@ -132,7 +132,7 @@ pub trait MemoryPort: Send + Sync + 'static {
 }
 
 // ---------------------------------------------------------------------------
-// InMemoryMemoryStore — stub (RED phase: tests compile, methods unimplemented)
+// InMemoryMemoryStore
 // ---------------------------------------------------------------------------
 
 /// In-memory implementation of [`MemoryPort`].
@@ -338,7 +338,7 @@ impl std::fmt::Debug for MemoryService {
 }
 
 // ---------------------------------------------------------------------------
-// Tests — RED phase: all 12 tests written, all should FAIL with stub impls
+// Tests
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
