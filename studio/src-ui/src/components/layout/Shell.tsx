@@ -1,4 +1,5 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
+import { useTheme } from "next-themes";
 import { TitleBar } from "./TitleBar";
 import { Sidebar } from "./Sidebar";
 import { ChatPane } from "./ChatPane";
@@ -12,6 +13,23 @@ import { detachArtifact } from "../artifact/DetachWindow";
 import { ContextWindowMeter } from "../agent/ContextWindowMeter";
 import { TodoPanel } from "../agent/TodoPanel";
 import { useAgentStore } from "../../stores/agent-store";
+import { useSettingsStore } from "../../stores/settings-store";
+
+/**
+ * Bridges the persisted Zustand settings store theme preference to next-themes.
+ *
+ * next-themes initializes from localStorage on mount; this component ensures
+ * that the helios-settings store value (which may differ from next-themes'
+ * own key) is applied after hydration. Renders nothing — pure side-effect.
+ */
+function ThemeSynchronizer() {
+  const theme = useSettingsStore((s) => s.theme);
+  const { setTheme } = useTheme();
+  useEffect(() => {
+    setTheme(theme);
+  }, [theme, setTheme]);
+  return null;
+}
 
 /**
  * Three-column shell layout.
@@ -152,6 +170,8 @@ export function Shell() {
 
   return (
     <TooltipProvider>
+      {/* Sync persisted theme preference from settings store → next-themes */}
+      <ThemeSynchronizer />
       <div className="flex flex-col h-screen overflow-hidden bg-[var(--color-bg-deep)]">
         <TitleBar />
 
