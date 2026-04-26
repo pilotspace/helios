@@ -60,7 +60,7 @@ pub struct MemoryEntry {
 }
 
 /// Settings controlling memory behavior.
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
 pub struct MemorySettings {
     /// Custom storage path for memory data (user/enterprise only).
     pub storage_path: Option<String>,
@@ -68,16 +68,6 @@ pub struct MemorySettings {
     pub paused_projects: HashSet<String>,
     /// Whether global (cross-project) memory is enabled.
     pub global_memory_enabled: bool,
-}
-
-impl Default for MemorySettings {
-    fn default() -> Self {
-        Self {
-            storage_path: None,
-            paused_projects: HashSet::new(),
-            global_memory_enabled: false,
-        }
-    }
 }
 
 /// Source of a settings change — determines what is allowed.
@@ -135,11 +125,7 @@ pub trait MemoryPort: Send + Sync + 'static {
     async fn list(&self, project_id: &str) -> Result<Vec<MemoryEntry>, MemoryError>;
 
     /// Search entries within a project by content substring.
-    async fn search(
-        &self,
-        project_id: &str,
-        query: &str,
-    ) -> Result<Vec<MemoryEntry>, MemoryError>;
+    async fn search(&self, project_id: &str, query: &str) -> Result<Vec<MemoryEntry>, MemoryError>;
 
     /// Delete all entries for a given project.
     async fn delete_by_project(&self, project_id: &str) -> Result<usize, MemoryError>;
@@ -175,48 +161,88 @@ impl Default for InMemoryMemoryStore {
 
 #[async_trait]
 impl MemoryPort for InMemoryMemoryStore {
-    async fn store(&self, _entry: MemoryEntry) -> Result<String, MemoryError> {
-        // RED: stub — always returns empty string (tests will fail)
-        Ok(String::new())
+    async fn store(&self, entry: MemoryEntry) -> Result<String, MemoryError> {
+        let id = entry.id.clone();
+        let mut entries = self.entries.write().await;
+        entries.insert(id.clone(), entry);
+        Ok(id)
     }
 
     async fn recall(
         &self,
-        _project_id: &str,
-        _query: Option<&str>,
-        _limit: usize,
+        project_id: &str,
+        query: Option<&str>,
+        limit: usize,
     ) -> Result<Vec<MemoryEntry>, MemoryError> {
-        // RED: stub — always returns empty
-        Ok(Vec::new())
+        let prefix = format!("helios:transcript/{project_id}/");
+        let entries = self.entries.read().await;
+        let results: Vec<MemoryEntry> = entries
+            .values()
+            .filter(|e| e.source.starts_with(&prefix))
+            .filter(|e| {
+                query
+                    .map(|q| e.content.to_lowercase().contains(&q.to_lowercase()))
+                    .unwrap_or(true)
+            })
+            .take(limit)
+            .cloned()
+            .collect();
+        Ok(results)
     }
 
-    async fn delete(&self, _entry_id: &str) -> Result<(), MemoryError> {
-        // RED: stub — always succeeds (delete tests check absence)
+    async fn delete(&self, entry_id: &str) -> Result<(), MemoryError> {
+        let mut entries = self.entries.write().await;
+        entries
+            .remove(entry_id)
+            .ok_or_else(|| MemoryError::NotFound(entry_id.to_string()))?;
         Ok(())
     }
 
-    async fn update(&self, _entry_id: &str, _content: &str) -> Result<(), MemoryError> {
-        // RED: stub — always succeeds (update tests check content change)
+    async fn update(&self, entry_id: &str, content: &str) -> Result<(), MemoryError> {
+        let mut entries = self.entries.write().await;
+        let entry = entries
+            .get_mut(entry_id)
+            .ok_or_else(|| MemoryError::NotFound(entry_id.to_string()))?;
+        entry.content = content.to_string();
+        entry.transaction_time = chrono::Utc::now().timestamp_millis();
         Ok(())
     }
 
-    async fn list(&self, _project_id: &str) -> Result<Vec<MemoryEntry>, MemoryError> {
-        // RED: stub — always returns empty
-        Ok(Vec::new())
+    async fn list(&self, project_id: &str) -> Result<Vec<MemoryEntry>, MemoryError> {
+        let entries = self.entries.read().await;
+        let results: Vec<MemoryEntry> = entries
+            .values()
+            .filter(|e| e.project_id == project_id)
+            .cloned()
+            .collect();
+        Ok(results)
     }
 
-    async fn search(
-        &self,
-        _project_id: &str,
-        _query: &str,
-    ) -> Result<Vec<MemoryEntry>, MemoryError> {
-        // RED: stub — always returns empty
-        Ok(Vec::new())
+    async fn search(&self, project_id: &str, query: &str) -> Result<Vec<MemoryEntry>, MemoryError> {
+        let prefix = format!("helios:transcript/{project_id}/");
+        let query_lower = query.to_lowercase();
+        let entries = self.entries.read().await;
+        let results: Vec<MemoryEntry> = entries
+            .values()
+            .filter(|e| e.source.starts_with(&prefix))
+            .filter(|e| e.content.to_lowercase().contains(&query_lower))
+            .cloned()
+            .collect();
+        Ok(results)
     }
 
-    async fn delete_by_project(&self, _project_id: &str) -> Result<usize, MemoryError> {
-        // RED: stub — always returns 0
-        Ok(0)
+    async fn delete_by_project(&self, project_id: &str) -> Result<usize, MemoryError> {
+        let mut entries = self.entries.write().await;
+        let to_remove: Vec<String> = entries
+            .values()
+            .filter(|e| e.project_id == project_id)
+            .map(|e| e.id.clone())
+            .collect();
+        let count = to_remove.len();
+        for id in to_remove {
+            entries.remove(&id);
+        }
+        Ok(count)
     }
 }
 
@@ -339,7 +365,10 @@ mod tests {
     async fn test_store_and_list() {
         let store = InMemoryMemoryStore::new();
         let entry = make_entry("e1", "proj-a", "hello world");
-        let id = store.store(entry.clone()).await.expect("store should succeed");
+        let id = store
+            .store(entry.clone())
+            .await
+            .expect("store should succeed");
         assert_eq!(id, "e1", "store should return the entry id");
 
         let entries = store.list("proj-a").await.expect("list should succeed");
@@ -432,11 +461,12 @@ mod tests {
         store.store(e2).await.expect("store e2");
         store.store(e3).await.expect("store e3");
 
-        let results = store
-            .search("proj-a", "rust")
-            .await
-            .expect("search");
-        assert_eq!(results.len(), 1, "should only match proj-a entries with 'rust'");
+        let results = store.search("proj-a", "rust").await.expect("search");
+        assert_eq!(
+            results.len(),
+            1,
+            "should only match proj-a entries with 'rust'"
+        );
         assert_eq!(results[0].id, "e1");
     }
 
@@ -454,7 +484,7 @@ mod tests {
                     msg.contains("project settings"),
                     "error message should mention project settings"
                 );
-            }
+            },
             other => panic!("expected SecurityViolation, got: {other:?}"),
         }
     }
@@ -464,7 +494,10 @@ mod tests {
     async fn test_set_storage_path_accepts_user_source() {
         let svc = MemoryService::new_in_memory();
         let result = svc
-            .set_storage_path("/home/user/.helios/memory".to_string(), SettingsSource::User)
+            .set_storage_path(
+                "/home/user/.helios/memory".to_string(),
+                SettingsSource::User,
+            )
             .await;
         assert!(result.is_ok(), "User source should be accepted");
         let settings = svc.settings().await;
@@ -479,7 +512,10 @@ mod tests {
     async fn test_set_storage_path_accepts_enterprise_source() {
         let svc = MemoryService::new_in_memory();
         let result = svc
-            .set_storage_path("/opt/enterprise/memory".to_string(), SettingsSource::Enterprise)
+            .set_storage_path(
+                "/opt/enterprise/memory".to_string(),
+                SettingsSource::Enterprise,
+            )
             .await;
         assert!(result.is_ok(), "Enterprise source should be accepted");
         let settings = svc.settings().await;
@@ -550,7 +586,10 @@ mod tests {
         assert_eq!(deleted, 2, "should delete 2 entries for proj-a");
 
         let remaining = port.list("proj-a").await.expect("list");
-        assert!(remaining.is_empty(), "proj-a should have no entries after reset");
+        assert!(
+            remaining.is_empty(),
+            "proj-a should have no entries after reset"
+        );
 
         // proj-b untouched
         let b_entries = port.list("proj-b").await.expect("list b");
@@ -579,6 +618,9 @@ mod tests {
         let e = &entries[0];
         assert_eq!(e.valid_time, now - 1000, "valid_time should be preserved");
         assert!(e.transaction_time > 0, "transaction_time should be set");
-        assert!(e.superseded_at.is_none(), "active entry has no superseded_at");
+        assert!(
+            e.superseded_at.is_none(),
+            "active entry has no superseded_at"
+        );
     }
 }
