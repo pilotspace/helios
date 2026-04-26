@@ -1,5 +1,5 @@
 /**
- * TDD RED gate tests for SettingsPanel, SettingsSidebar, and AppearanceSection.
+ * TDD tests for SettingsPanel, SettingsSidebar, and AppearanceSection.
  *
  * Plan 12-05, Task 1 tests:
  * - Test 1: settings_panel_renders_all_nav_sections
@@ -7,41 +7,39 @@
  * - Test 3: settings_panel_active_nav_item_has_accent_border
  * - Test 4: appearance_section_theme_toggle_calls_set_theme
  *
- * MUST fail before implementation exists (RED gate).
- * Run GREEN after SettingsPanel/SettingsSidebar/AppearanceSection are implemented.
+ * Setup: test-setup.ts patches localStorage and extends expect with jest-dom.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, within, fireEvent } from "@testing-library/react";
 import { useSettingsStore } from "../../stores/settings-store";
 
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
 
-// Radix Dialog needs a portal target; jsdom provides document.body
 // Prevent next-themes from erroring in jsdom
 vi.mock("next-themes", () => ({
   useTheme: () => ({ setTheme: vi.fn(), theme: "dark" }),
 }));
 
 // Mock heavy panels that have their own IPC/store deps
-vi.mock("../settings/ModelProviders", () => ({
+vi.mock("../../components/settings/ModelProviders", () => ({
   ModelProviders: () => <div data-testid="model-providers">ModelProviders</div>,
 }));
-vi.mock("../settings/SpendCapPanel", () => ({
+vi.mock("../../components/settings/SpendCapPanel", () => ({
   SpendCapPanel: () => <div data-testid="spend-cap-panel">SpendCapPanel</div>,
 }));
-vi.mock("../settings/MemorySettingsPanel", () => ({
+vi.mock("../../components/settings/MemorySettingsPanel", () => ({
   MemorySettingsPanel: () => (
     <div data-testid="memory-settings-panel">MemorySettingsPanel</div>
   ),
 }));
-vi.mock("../settings/GlobalMemoryToggle", () => ({
+vi.mock("../../components/settings/GlobalMemoryToggle", () => ({
   GlobalMemoryToggle: () => (
     <div data-testid="global-memory-toggle">GlobalMemoryToggle</div>
   ),
 }));
-vi.mock("../settings/McpSettingsPanel", () => ({
+vi.mock("../../components/settings/McpSettingsPanel", () => ({
   McpSettingsPanel: () => (
     <div data-testid="mcp-settings-panel">McpSettingsPanel</div>
   ),
@@ -74,12 +72,14 @@ beforeEach(() => {
 describe("settings_panel_renders_all_nav_sections", () => {
   it("renders all 6 nav section headings when open", () => {
     render(<SettingsPanel open={true} onOpenChange={vi.fn()} />);
-    expect(screen.getByText("General")).toBeInTheDocument();
-    expect(screen.getByText("Models")).toBeInTheDocument();
-    expect(screen.getByText("Memory")).toBeInTheDocument();
-    expect(screen.getByText("Projects")).toBeInTheDocument();
-    expect(screen.getByText("MCP")).toBeInTheDocument();
-    expect(screen.getByText("Account")).toBeInTheDocument();
+    // Query inside the navigation sidebar to avoid matches in content area
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByText("General")).toBeInTheDocument();
+    expect(within(nav).getByText("Models")).toBeInTheDocument();
+    expect(within(nav).getByText("Memory")).toBeInTheDocument();
+    expect(within(nav).getByText("Projects")).toBeInTheDocument();
+    expect(within(nav).getByText("MCP")).toBeInTheDocument();
+    expect(within(nav).getByText("Account")).toBeInTheDocument();
   });
 });
 
@@ -87,12 +87,15 @@ describe("settings_panel_renders_all_nav_sections", () => {
 // Test 2: Search hides non-matching nav items
 // ---------------------------------------------------------------------------
 describe("settings_panel_search_hides_non_matching_nav_items", () => {
-  it("typing 'appear' shows Appearance and hides Keyboard Shortcuts", () => {
+  it("typing 'appear' shows Appearance nav item and hides Keyboard Shortcuts", () => {
     render(<SettingsPanel open={true} onOpenChange={vi.fn()} />);
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
     const searchInput = screen.getByPlaceholderText("Search settings...");
     fireEvent.change(searchInput, { target: { value: "appear" } });
-    expect(screen.getByText("Appearance")).toBeInTheDocument();
-    expect(screen.queryByText("Keyboard Shortcuts")).not.toBeInTheDocument();
+    // The nav item "Appearance" remains
+    expect(within(nav).getByText("Appearance")).toBeInTheDocument();
+    // The nav item "Keyboard Shortcuts" is hidden
+    expect(within(nav).queryByText("Keyboard Shortcuts")).not.toBeInTheDocument();
   });
 });
 

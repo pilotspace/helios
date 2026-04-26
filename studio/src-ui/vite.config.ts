@@ -14,8 +14,13 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    environmentOptions: {
+      jsdom: {
+        url: "http://localhost/",
+      },
+    },
     globals: true,
-    setupFiles: [],
+    setupFiles: ["./src/test-setup.ts"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
