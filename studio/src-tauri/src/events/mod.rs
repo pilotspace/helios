@@ -277,9 +277,21 @@ mod tests {
                 fallback: Some("openai".into()),
                 probe_in_ms: Some(30000),
             },
+            StudioEvent::MemoryRecalled {
+                hits: vec![CitationHitResponse {
+                    source_title: "pricing".into(),
+                    snippet: "prefers monthly".into(),
+                    hlc_timestamp: 1714000000000,
+                    relevance_score: 0.85,
+                }],
+            },
+            StudioEvent::MemoryWritten {
+                summary: "Prefers dark mode".into(),
+                entry_id: "mem1".into(),
+            },
         ];
 
-        assert_eq!(variants.len(), 16, "must cover all 16 StudioEvent variants");
+        assert_eq!(variants.len(), 18, "must cover all 18 StudioEvent variants");
 
         for variant in &variants {
             let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
@@ -288,6 +300,49 @@ mod tests {
             let json2 = serde_json::to_string(&round_trip).expect("re-serialize StudioEvent");
             assert_eq!(json, json2, "Round-trip failed for: {json}");
         }
+    }
+
+    #[test]
+    fn test_memory_recalled_wire_format() {
+        let ev = StudioEvent::MemoryRecalled { hits: vec![] };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"memory_recalled\""),
+            "wrong tag: {json}"
+        );
+    }
+
+    #[test]
+    fn test_memory_written_wire_format() {
+        let ev = StudioEvent::MemoryWritten {
+            summary: "test".into(),
+            entry_id: "e1".into(),
+        };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"memory_written\""),
+            "wrong tag: {json}"
+        );
+    }
+
+    #[test]
+    fn test_citation_hit_response_round_trip() {
+        let hit = CitationHitResponse {
+            source_title: "pricing".into(),
+            snippet: "prefers monthly".into(),
+            hlc_timestamp: 1714000000000,
+            relevance_score: 0.85,
+        };
+        let json = serde_json::to_string(&hit).expect("serialize CitationHitResponse");
+        let round_trip: CitationHitResponse =
+            serde_json::from_str(&json).expect("deserialize CitationHitResponse");
+        assert_eq!(round_trip.source_title, "pricing");
+        assert_eq!(round_trip.snippet, "prefers monthly");
+        assert_eq!(round_trip.hlc_timestamp, 1714000000000);
+        assert!(
+            (round_trip.relevance_score - 0.85).abs() < f64::EPSILON,
+            "relevance_score mismatch"
+        );
     }
 
     #[test]
