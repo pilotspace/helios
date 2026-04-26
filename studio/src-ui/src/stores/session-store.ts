@@ -12,6 +12,8 @@
 import { create } from "zustand";
 import type { SessionMetadata, SessionGroup } from "../types/session";
 import { groupSessionsByTime } from "../types/session";
+import type { PermissionMode } from "../types/agent";
+import { PERMISSION_MODE_CYCLE } from "../types/agent";
 
 interface SessionState {
   /** Ordered list of session metadata for the sidebar. */
@@ -113,6 +115,23 @@ interface SessionState {
    */
   clearSessions(): void;
 
+  /**
+   * Permission mode controlling agent autonomy level for the active session.
+   * Cycled by Shift+Tab: normal -> plan -> accept-edits -> normal.
+   */
+  permissionMode: PermissionMode;
+
+  /**
+   * Cycle permission mode: normal -> plan -> accept-edits -> normal.
+   */
+  cyclePermissionMode(): void;
+
+  /**
+   * Set permission mode to a specific value.
+   * @param mode - The permission mode to set.
+   */
+  setPermissionMode(mode: PermissionMode): void;
+
   /** Set of session IDs currently in incognito mode. */
   incognitoSessions: Set<string>;
 
@@ -131,7 +150,20 @@ interface SessionState {
 export const useSessionStore = create<SessionState>()((set, get) => ({
   sessions: [],
   activeSessionId: null,
+  permissionMode: "normal" as PermissionMode,
   incognitoSessions: new Set<string>(),
+
+  cyclePermissionMode() {
+    set((state) => {
+      const idx = PERMISSION_MODE_CYCLE.indexOf(state.permissionMode);
+      const next = PERMISSION_MODE_CYCLE[(idx + 1) % PERMISSION_MODE_CYCLE.length]!;
+      return { permissionMode: next };
+    });
+  },
+
+  setPermissionMode(mode) {
+    set({ permissionMode: mode });
+  },
 
   addSession(meta) {
     set((state) => ({
@@ -265,7 +297,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   },
 
   clearSessions() {
-    set({ sessions: [], activeSessionId: null, incognitoSessions: new Set() });
+    set({ sessions: [], activeSessionId: null, permissionMode: "normal" as PermissionMode, incognitoSessions: new Set() });
   },
 
   toggleIncognito(sessionId) {

@@ -47,8 +47,10 @@ import { useStreamStore } from "../stores/stream-store";
 import { useMessageStore } from "../stores/message-store";
 import { useArtifactStore } from "../stores/artifact-store";
 import { useMemoryStore } from "../stores/memory-store";
+import { useAgentStore } from "../stores/agent-store";
 import { showMemoryWriteToast } from "../lib/memory-toast";
 import { dispatchSessionTitled } from "./use-session-list";
+import type { ApprovalTier } from "../types/agent";
 
 /** Token batching interval in milliseconds — ~40 fps (CHAT-06). */
 export const BATCH_INTERVAL_MS = 24;
@@ -88,13 +90,24 @@ export function handleEvent(
         // marking the message complete.
         useStreamStore.getState().stopStreaming();
         stopTimer();
+        // Agent turn complete — clear running state for kill switch visibility.
+        useAgentStore.getState().setAgentRunning(false);
         break;
       }
 
-      case "phase_start":
+      case "phase_start": {
+        // Phase 10: wire phase lifecycle to agent-store phase groups.
+        useAgentStore.getState().startPhase(event.phase);
+        useAgentStore.getState().setAgentRunning(true);
+        break;
+      }
+
       case "phase_complete": {
-        // Phase lifecycle events — not consumed in Phase 3.
-        // Phase 10 wires UI phase indicators.
+        // Phase 10: end the active phase group.
+        const activePhaseId = useAgentStore.getState().activePhaseGroupId;
+        if (activePhaseId) {
+          useAgentStore.getState().endPhase(activePhaseId, event.success);
+        }
         break;
       }
 
@@ -146,7 +159,13 @@ export function handleEvent(
       }
 
       case "cost_update": {
-        // Cost tracking — wired in Phase 10 (AGT-12).
+        // Phase 10 (AGT-12): accumulate cost in agent-store.
+        useAgentStore.getState().updateCost({
+          inputTokens: event.input_tokens,
+          outputTokens: event.output_tokens,
+          costUsd: event.cost_usd,
+          steps: event.steps,
+        });
         break;
       }
 
@@ -196,10 +215,88 @@ export function handleEvent(
         break;
       }
 
+      case "tool_dispatch": {
+        // Phase 10 (AGT-06, AGT-14): route tool dispatch to the active phase group.
+        const phaseId = useAgentStore.getState().activePhaseGroupId;
+        if (phaseId) {
+          useAgentStore.getState().addToolCall(phaseId, {
+            callId: event.call_id,
+            toolName: event.tool_name,
+            inputPreview: event.input_preview,
+            status: "running",
+          });
+        }
+        break;
+      }
+
+      case "tool_result": {
+        // Phase 10 (AGT-16): update tool call status in the active phase group.
+        const toolPhaseId = useAgentStore.getState().activePhaseGroupId;
+        if (toolPhaseId) {
+          useAgentStore.getState().updateToolCall(
+            toolPhaseId,
+            event.call_id,
+            {
+              status: event.success ? "done" : "error",
+              summary: event.summary,
+            },
+          );
+        }
+        break;
+      }
+
+      case "subagent_spawned": {
+        // Phase 10 (AGT-04): add subagent pill to agent-store.
+        // hueIndex is assigned by the store's cycling counter, not from the event.
+        useAgentStore.getState().addSubagent({
+          id: event.subagent_id,
+          name: event.name,
+          promptPreview: event.prompt_preview,
+        });
+        break;
+      }
+
+      case "checkpoint_created": {
+        // Phase 10 (AGT-07): create a per-turn checkpoint for rewind.
+        useAgentStore.getState().createCheckpoint(
+          event.turn_index,
+          event.message_ids,
+          event.artifact_version_ids,
+        );
+        break;
+      }
+
+      case "approval_request": {
+        // Phase 10 (AGT-11): enqueue approval request with tier-based deadline.
+        useAgentStore.getState().enqueueApproval({
+          requestId: event.request_id,
+          toolName: event.tool_name,
+          tier: event.tier as ApprovalTier,
+          description: event.description,
+          createdAt: Date.now(),
+        });
+        break;
+      }
+
+      case "spend_cap_warning": {
+        // Phase 10 (AGT-13): toast at 80%, error toast at 100%.
+        if (event.percentage >= 100) {
+          toast.error(
+            "Spend cap reached. Switching to fallback model to continue.",
+            { duration: Infinity },
+          );
+        } else if (event.percentage >= 80) {
+          toast.warning(
+            `Approaching spend cap (${event.percentage.toFixed(0)}%)`,
+            { duration: 5000 },
+          );
+        }
+        break;
+      }
+
       default: {
-        // Other events (tool_dispatch, tool_result, engine recalled, etc.) not
-        // consumed by the chat pipeline. Note: engine `recalled` (budget tracking)
-        // is distinct from the Studio-local `memory_recalled` handled above.
+        // Other events (engine recalled, session_resumed, etc.) not consumed
+        // by the chat pipeline.
         break;
       }
     }
