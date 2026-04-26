@@ -20,3 +20,6 @@ export { RateLimitBanner } from "./RateLimitBanner";
 export { CircuitBreakerPill } from "./CircuitBreakerPill";
 export { CitationChip } from "./CitationChip";
 export { CitationExpansionPanel } from "./CitationExpansionPanel";
+export { PermissionModePill } from "./PermissionModePill";
+export { PlanApprovalDialog } from "./PlanApprovalDialog";
+export type { PlanApprovalOption, PlanApprovalDialogProps } from "./PlanApprovalDialog";

@@ -37,6 +37,8 @@ import { MentionChipDisplay } from "./MentionChipDisplay";
 import { useFileAttach } from "../../hooks/use-file-attach";
 import { useEventStream } from "../../hooks/use-event-stream";
 import { useIncognito } from "../../hooks/use-incognito";
+import { useSessionStore } from "@/stores/session-store";
+import { PermissionModePill } from "./PermissionModePill";
 
 /** Placeholder strings that rotate on an 8-second interval. */
 const PLACEHOLDERS = [
@@ -116,6 +118,25 @@ export function Composer() {
     return () =>
       window.removeEventListener("keydown", handler as unknown as EventListener);
   }, [stopGeneration]);
+
+  // ---------------------------------------------------------------------------
+  // Global Shift+Tab → cycle permission mode (AGT-01, Plan 10-06)
+  // Inline useEffect per plan spec — NOT wired via use-keyboard-shortcuts.ts
+  // (that file is owned exclusively by Plan 10-11 to avoid file conflicts).
+  // Does not interfere with standard Tab navigation: Shift+Tab only advances the
+  // permission mode cycle; it does not prevent focus movement in non-input contexts.
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.shiftKey && e.key === "Tab") {
+        e.preventDefault();
+        useSessionStore.getState().cyclePermissionMode();
+      }
+    };
+    window.addEventListener("keydown", handler as unknown as EventListener);
+    return () =>
+      window.removeEventListener("keydown", handler as unknown as EventListener);
+  }, []);
 
   // ---------------------------------------------------------------------------
   // Send handler — adds user message then streams via IPC
@@ -462,6 +483,9 @@ export function Composer() {
 
           {/* Right controls */}
           <div className="flex items-center gap-[var(--spacing-xs)]">
+            {/* Permission mode pill — bottom-right of composer, 8px gap from send button (AGT-01, 10-06) */}
+            <PermissionModePill />
+
             <ModelPickerPill />
 
             {/* Send / Stop button — 40×40px accent circle */}
