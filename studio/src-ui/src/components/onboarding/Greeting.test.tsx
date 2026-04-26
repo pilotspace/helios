@@ -12,13 +12,18 @@ import { Greeting } from "./Greeting";
 
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
+/**
+ * Set the fake system time so new Date().getHours() returns the given hour.
+ * Uses vi.useFakeTimers + setSystemTime — the correct pattern for Vitest.
+ */
 function mockHour(hour: number) {
   const now = new Date();
-  now.setHours(hour);
-  vi.spyOn(globalThis, "Date").mockImplementation(() => now as unknown as string);
+  now.setHours(hour, 0, 0, 0);
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
 }
 
 describe("Greeting", () => {
@@ -56,8 +61,7 @@ describe("Greeting", () => {
 
   it("applies font class containing 'fraunces' (display typography)", () => {
     mockHour(10);
-    const { container } = render(<Greeting />);
-    const heading = container.querySelector("[class*='fraunces'], [class*='Fraunces']");
+    render(<Greeting />);
     // Also acceptable: inline style with font-family containing Fraunces
     const headingEl = screen.getByRole("heading", { level: 1 });
     const style = headingEl.getAttribute("style") ?? "";

@@ -10,7 +10,7 @@
  * - hasBeenCelebrated() reads localStorage gate
  * - markCelebrated() sets localStorage gate
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import {
   getGreeting,
   hasBeenCelebrated,
