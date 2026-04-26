@@ -20,6 +20,24 @@ use helios_core::{
 
 use super::StudioEvent;
 
+/// Convert an [`AgentEvent`] to zero or more [`StudioEvent`]s.
+///
+/// Returns an empty `Vec` for internal events that the frontend does not consume.
+/// Callers should discard empty vecs without logging — they are expected.
+///
+/// Some engine events expand to multiple studio events. For example, a
+/// `ToolCall` with `tool_name == "Task"` produces both a [`StudioEvent::ToolDispatch`]
+/// and a synthesised [`StudioEvent::SubagentSpawned`].
+///
+/// # Design note
+///
+/// This function intentionally uses `&AgentEvent` (shared reference) so
+/// the caller retains ownership and can forward the same event to other
+/// sinks (TUI, NDJSON log) without cloning the whole enum.
+pub fn to_studio_events(event: &AgentEvent) -> Vec<StudioEvent> {
+    to_studio_event(event).into_iter().collect()
+}
+
 /// Convert an [`AgentEvent`] to zero or one [`StudioEvent`].
 ///
 /// Returns `None` for internal events that the frontend does not consume.
@@ -319,5 +337,114 @@ mod tests {
             },
             other => panic!("Expected CostUpdate, got: {other:?}"),
         }
+    }
+
+    /// RED test: Task tool dispatch should synthesise a SubagentSpawned event
+    /// alongside the normal ToolDispatch event.
+    ///
+    /// Uses JSON string assertions so the test compiles before the
+    /// SubagentSpawned variant exists — it will fail at runtime until
+    /// the bridge synthesis logic is implemented.
+    #[test]
+    fn test_task_tool_produces_subagent_spawned_event() {
+        let call = ToolCall {
+            id: ToolCallId::new(),
+            name: "Task".to_string(),
+            input: serde_json::json!({
+                "description": "Research Rust async patterns",
+                "subagent_type": "@researcher"
+            }),
+        };
+        let event = AgentEvent::ToolCall { call };
+        let events = to_studio_events(&event);
+
+        // Must produce at least 2 events: ToolDispatch + SubagentSpawned
+        assert!(
+            events.len() >= 2,
+            "Task tool dispatch should produce both ToolDispatch and SubagentSpawned, got {} event(s)",
+            events.len()
+        );
+
+        // Serialize all events to JSON and check that subagent_spawned appears
+        let jsons: Vec<String> = events
+            .iter()
+            .map(|e| serde_json::to_string(e).expect("serialize StudioEvent"))
+            .collect();
+
+        let has_tool_dispatch = jsons.iter().any(|j| j.contains("\"type\":\"tool_dispatch\""));
+        let has_subagent_spawned = jsons.iter().any(|j| j.contains("\"type\":\"subagent_spawned\""));
+
+        assert!(has_tool_dispatch, "Should include a tool_dispatch event");
+        assert!(
+            has_subagent_spawned,
+            "Should include a subagent_spawned event, got: {jsons:?}"
+        );
+    }
+
+    /// RED test: SubagentSpawned prompt_preview must be truncated to 200 chars
+    /// (T-10-01 threat mitigation).
+    #[test]
+    fn test_task_tool_truncates_prompt_preview_to_200_chars() {
+        let long_prompt = "x".repeat(500);
+        let call = ToolCall {
+            id: ToolCallId::new(),
+            name: "Task".to_string(),
+            input: serde_json::json!({
+                "description": long_prompt,
+            }),
+        };
+        let event = AgentEvent::ToolCall { call };
+        let events = to_studio_events(&event);
+
+        // Find the subagent_spawned event via JSON
+        let subagent_json = events
+            .iter()
+            .map(|e| serde_json::to_string(e).expect("serialize"))
+            .find(|j| j.contains("\"type\":\"subagent_spawned\""));
+
+        let subagent_json =
+            subagent_json.expect("Should have a subagent_spawned event for truncation test");
+
+        // Parse prompt_preview from JSON and verify truncation
+        let parsed: serde_json::Value =
+            serde_json::from_str(&subagent_json).expect("parse subagent JSON");
+        let preview = parsed["prompt_preview"]
+            .as_str()
+            .expect("prompt_preview should be a string");
+
+        assert!(
+            preview.len() <= 200,
+            "prompt_preview must be truncated to 200 chars, got {} chars",
+            preview.len()
+        );
+    }
+
+    /// RED test: Non-Task tool calls should NOT produce SubagentSpawned.
+    #[test]
+    fn test_non_task_tool_does_not_produce_subagent_spawned() {
+        let call = ToolCall {
+            id: ToolCallId::new(),
+            name: "Read".to_string(),
+            input: serde_json::json!({"path": "/tmp/test.txt"}),
+        };
+        let event = AgentEvent::ToolCall { call };
+        let events = to_studio_events(&event);
+
+        assert_eq!(
+            events.len(),
+            1,
+            "Non-Task tool should produce exactly 1 event, got {}",
+            events.len()
+        );
+
+        let json = serde_json::to_string(&events[0]).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"tool_dispatch\""),
+            "Should be a tool_dispatch event"
+        );
+        assert!(
+            !json.contains("subagent_spawned"),
+            "Non-Task tool should not produce subagent_spawned"
+        );
     }
 }
