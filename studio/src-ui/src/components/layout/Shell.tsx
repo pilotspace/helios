@@ -9,6 +9,7 @@ import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useArtifactStore } from "../../stores/artifact-store";
 import { SettingsOverlay } from "../settings/SettingsOverlay";
 import { detachArtifact } from "../artifact/DetachWindow";
+import { ContextWindowMeter } from "../agent/ContextWindowMeter";
 
 /**
  * Three-column shell layout.
@@ -140,6 +141,13 @@ export function Shell() {
       <div className="flex flex-col h-screen overflow-hidden bg-[var(--color-bg-deep)]">
         <TitleBar />
 
+        {/*
+         * Phase 10 (AGT-12): Context window meter — 4px bar spanning full width.
+         * Hidden at <60% usage; shows amber at 60%+; pulsing at 80%+; red at 95%+.
+         * Positioned between TitleBar and content area so it spans the full viewport width.
+         */}
+        <ContextWindowMeter />
+
         <div className="flex flex-1 min-h-0">
           <Sidebar
             collapsed={sidebarCollapsed}
@@ -148,6 +156,7 @@ export function Shell() {
             onOpenSettings={() => setSettingsOpen(true)}
           />
           <ChatPane />
+          {/* Phase 10-09: TodoPanel renders here when agent is running */}
           {paneVisible && (
             <>
               <Gutter onDrag={handleGutterDrag} onDragEnd={handleGutterDragEnd} />
