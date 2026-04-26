@@ -16,8 +16,10 @@
  * Phase 10 shortcuts (agent surface):
  * - **Cmd+Shift+Z** -- open rewind menu targeting latest checkpoint (AGT-08)
  *
- * Phase 12 shortcuts (settings):
+ * Phase 12 shortcuts (settings + palette):
  * - **Cmd+,** -- open settings panel (SET-03)
+ * - **Cmd+K** -- open command palette (SET-01)
+ * - **?** -- open keyboard shortcut overlay (SET-02); guarded: no-op inside text inputs
  *
  * All shortcuts call `preventDefault()` to avoid browser/OS default action
  * conflicts (T-04-20 mitigation). Cmd+W specifically must preventDefault
@@ -62,6 +64,15 @@ interface ShortcutHandlers {
    * Open the settings panel (Cmd+,, Phase 12 SET-03).
    */
   onOpenSettings?: () => void;
+  /**
+   * Open the command palette (Cmd+K, Phase 12 SET-01).
+   */
+  onOpenPalette?: () => void;
+  /**
+   * Open the keyboard shortcut overlay (?, Phase 12 SET-02).
+   * Guarded: no-op when focus is inside a text input or textarea.
+   */
+  onOpenShortcuts?: () => void;
 }
 
 /**
@@ -77,6 +88,8 @@ export function useKeyboardShortcuts({
   onDetachArtifact,
   onRewind,
   onOpenSettings,
+  onOpenPalette,
+  onOpenShortcuts,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -144,6 +157,27 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      // Cmd+K -- open command palette (Phase 12, SET-01)
+      if (e.metaKey && !e.shiftKey && e.key === "k") {
+        e.preventDefault();
+        onOpenPalette?.();
+        return;
+      }
+
+      // ? -- open keyboard shortcut overlay (Phase 12, SET-02)
+      // Guard: no-op when focus is inside a text input or textarea (T-12-16 mitigation)
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === "?") {
+        if (
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement
+        ) {
+          return;
+        }
+        e.preventDefault();
+        onOpenShortcuts?.();
+        return;
+      }
+
       // Cmd+F -- focus sidebar search
       if (e.metaKey && !e.shiftKey && e.key === "f") {
         e.preventDefault();
@@ -201,5 +235,7 @@ export function useKeyboardShortcuts({
     onDetachArtifact,
     onRewind,
     onOpenSettings,
+    onOpenPalette,
+    onOpenShortcuts,
   ]);
 }

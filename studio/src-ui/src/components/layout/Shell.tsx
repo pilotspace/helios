@@ -11,6 +11,7 @@ import { useArtifactStore } from "../../stores/artifact-store";
 import { SettingsPanel } from "../settings/SettingsPanel";
 // SettingsOverlay (Phase 5 temporary) retained in settings/index.ts but no longer
 // rendered in Shell — replaced by SettingsPanel per Plan 12-05 (SET-03).
+import { CommandPalette, ShortcutOverlay } from "../palette";
 import { detachArtifact } from "../artifact/DetachWindow";
 import { ContextWindowMeter } from "../agent/ContextWindowMeter";
 import { TodoPanel } from "../agent/TodoPanel";
@@ -58,6 +59,10 @@ function ThemeSynchronizer() {
 export function Shell() {
   // Settings overlay -- temporary for Phase 5, replaced by Phase 12 (SET-03)
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Command palette (⌘K, SET-01) and keyboard shortcut overlay (?, SET-02)
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // ---------------------------------------------------------------------------
   // Artifact pane state from store (replaces Phase 2 local useState)
@@ -169,6 +174,8 @@ export function Shell() {
     onTogglePreviewCode: handleTogglePreviewCode,
     onDetachArtifact: handleDetachArtifact,
     onOpenSettings: useCallback(() => setSettingsOpen(true), []),
+    onOpenPalette: useCallback(() => setPaletteOpen(true), []),
+    onOpenShortcuts: useCallback(() => setShortcutsOpen(true), []),
   });
 
   return (
@@ -209,6 +216,21 @@ export function Shell() {
 
         {/* Settings panel -- Phase 12 (SET-03) replaces Phase 5 SettingsOverlay */}
         <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
+
+        {/* Command palette -- Phase 12 (SET-01) */}
+        <CommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          onOpenSettings={(section) => {
+            setSettingsOpen(true);
+            // TODO: pass initialSection to SettingsPanel when it supports it (Plan 12-07)
+            void section;
+          }}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+        />
+
+        {/* Keyboard shortcut overlay -- Phase 12 (SET-02) */}
+        <ShortcutOverlay open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       </div>
     </TooltipProvider>
   );
