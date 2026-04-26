@@ -16,10 +16,17 @@
  * 5. error with code='cancelled': interrupt() called
  * 6. timer does not flush when buffer is empty
  * 7. stopGeneration invokes the backend stop_session command
+ *
+ * Phase 09-08 additions:
+ * 9. memory_recalled event populates citation store for active message (MEM-S03)
+ * 10. memory_recalled with empty hits stores empty array (not undefined)
+ * 11. memory_written event calls showMemoryWriteToast with summary (MEM-S05)
+ * 12. undo callback in toast calls memoryDelete IPC + shows "Memory removed" toast
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useStreamStore } from "../../stores/stream-store";
 import { useMessageStore } from "../../stores/message-store";
+import { useMemoryStore } from "../../stores/memory-store";
 import type { AssistantMessage } from "../../types/chat";
 
 // ---------------------------------------------------------------------------
@@ -36,16 +43,55 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Mock IPC bindings — sendMessage and stopSession are controllable
+// Hoisted mocks — must be declared before vi.mock() factories run.
+// vi.mock() calls are hoisted to the top of the module by vitest, so any
+// variables they reference must also be hoisted via vi.hoisted().
 // ---------------------------------------------------------------------------
-const mockSendMessage = vi.fn().mockResolvedValue({ status: "ok", data: null });
-const mockStopSession = vi.fn().mockResolvedValue({ status: "ok", data: null });
+const {
+  mockSendMessage,
+  mockStopSession,
+  mockMemoryDelete,
+  mockShowMemoryWriteToast,
+  mockToast,
+} = vi.hoisted(() => {
+  const toastFn = Object.assign(vi.fn(), {
+    error: vi.fn(),
+    dismiss: vi.fn(),
+    custom: vi.fn(),
+    success: vi.fn(),
+  });
+  return {
+    mockSendMessage: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    mockStopSession: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    mockMemoryDelete: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    mockShowMemoryWriteToast: vi.fn(),
+    mockToast: toastFn,
+  };
+});
 
+// ---------------------------------------------------------------------------
+// Mock IPC bindings — sendMessage, stopSession, and memoryDelete are controllable
+// ---------------------------------------------------------------------------
 vi.mock("../../ipc/bindings", () => ({
   commands: {
     sendMessage: mockSendMessage,
     stopSession: mockStopSession,
+    memoryDelete: mockMemoryDelete,
   },
+}));
+
+// ---------------------------------------------------------------------------
+// Mock memory-toast — capture showMemoryWriteToast invocations
+// ---------------------------------------------------------------------------
+vi.mock("../../lib/memory-toast", () => ({
+  showMemoryWriteToast: mockShowMemoryWriteToast,
+}));
+
+// ---------------------------------------------------------------------------
+// Mock sonner toast — capture confirmation toasts (e.g. "Memory removed")
+// ---------------------------------------------------------------------------
+vi.mock("sonner", () => ({
+  toast: mockToast,
 }));
 
 // ---------------------------------------------------------------------------
@@ -62,6 +108,7 @@ import { handleEvent, BATCH_INTERVAL_MS } from "../use-event-stream";
 function resetStores() {
   useMessageStore.getState().clearMessages();
   useStreamStore.setState({ state: "idle", activeMessageId: null, buffer: "" });
+  useMemoryStore.getState().clearMemory();
 }
 
 // ---------------------------------------------------------------------------
@@ -74,6 +121,10 @@ describe("useEventStream — event handler + 24ms batching", () => {
     resetStores();
     mockSendMessage.mockClear();
     mockStopSession.mockClear();
+    mockMemoryDelete.mockClear();
+    mockShowMemoryWriteToast.mockClear();
+    mockToast.mockClear();
+    mockToast.error.mockClear();
   });
 
   afterEach(() => {
@@ -216,5 +267,89 @@ describe("useEventStream — event handler + 24ms batching", () => {
     const { commands } = await import("../../ipc/bindings");
     await commands.stopSession();
     expect(mockStopSession).toHaveBeenCalledOnce();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Phase 09-08: memory_recalled and memory_written handler tests
+  // ---------------------------------------------------------------------------
+
+  it("9. memory_recalled populates citationsByMessage for the active message", () => {
+    const stopTimer = vi.fn();
+    const msgId = crypto.randomUUID();
+    useMessageStore.getState().addAssistantMessage(msgId, "mock-studio");
+    useStreamStore.getState().startStreaming(msgId);
+
+    const onmsg = handleEvent(stopTimer);
+    onmsg({
+      type: "memory_recalled",
+      hits: [
+        {
+          source_title: "Session 2024-01-01",
+          snippet: "User prefers dark mode",
+          hlc_timestamp: 1704067200000,
+          relevance_score: 0.92,
+        },
+      ],
+    });
+
+    const citations = useMemoryStore.getState().citationsByMessage[msgId];
+    expect(citations).toBeDefined();
+    expect(citations).toHaveLength(1);
+    expect(citations?.[0]?.source_title).toBe("Session 2024-01-01");
+    expect(citations?.[0]?.relevance_score).toBe(0.92);
+  });
+
+  it("10. memory_recalled with empty hits stores empty array (not undefined)", () => {
+    const stopTimer = vi.fn();
+    const msgId = crypto.randomUUID();
+    useMessageStore.getState().addAssistantMessage(msgId, "mock-studio");
+    useStreamStore.getState().startStreaming(msgId);
+
+    const onmsg = handleEvent(stopTimer);
+    onmsg({ type: "memory_recalled", hits: [] });
+
+    const citations = useMemoryStore.getState().citationsByMessage[msgId];
+    expect(citations).toBeDefined();
+    expect(Array.isArray(citations)).toBe(true);
+    expect(citations).toHaveLength(0);
+  });
+
+  it("11. memory_written calls showMemoryWriteToast with the summary", () => {
+    const stopTimer = vi.fn();
+    const onmsg = handleEvent(stopTimer);
+    onmsg({
+      type: "memory_written",
+      summary: "User prefers TypeScript over JavaScript",
+      entry_id: "entry-001",
+    });
+
+    expect(mockShowMemoryWriteToast).toHaveBeenCalledOnce();
+    expect(mockShowMemoryWriteToast).toHaveBeenCalledWith(
+      "User prefers TypeScript over JavaScript",
+      expect.any(Function),
+      expect.any(Function),
+    );
+  });
+
+  it("12. undo callback in toast calls memoryDelete IPC and fires 'Memory removed' toast", async () => {
+    vi.useRealTimers(); // async callback needs real timers
+
+    const stopTimer = vi.fn();
+    const onmsg = handleEvent(stopTimer);
+    onmsg({
+      type: "memory_written",
+      summary: "Undo test entry",
+      entry_id: "entry-undo-001",
+    });
+
+    expect(mockShowMemoryWriteToast).toHaveBeenCalledOnce();
+    // Extract the onUndo callback (second argument)
+    const onUndo = mockShowMemoryWriteToast.mock.calls[0]?.[1] as () => Promise<void>;
+    expect(typeof onUndo).toBe("function");
+
+    await onUndo();
+
+    expect(mockMemoryDelete).toHaveBeenCalledWith("entry-undo-001");
+    expect(mockToast).toHaveBeenCalledWith("Memory removed", { duration: 3000 });
   });
 });
