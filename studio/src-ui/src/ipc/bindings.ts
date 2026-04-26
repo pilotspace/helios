@@ -241,17 +241,17 @@ export const commands = {
 	artifactGet: (artifactId: string) => typedError<ArtifactResponse, string>(__TAURI_INVOKE("artifact_get", { artifactId })),
 	/**
 	 *  List artifact summaries, optionally cross-session.
-	 *
+	 * 
 	 *  When `session_id` is provided, returns session-scoped artifacts (existing
 	 *  behavior). When `session_id` is `None` and `project_id` is provided,
 	 *  returns all artifacts across sessions (v1: no real project scoping in
 	 *  `InMemoryArtifactStore`). The `query` parameter filters by title substring
 	 *  (v1 placeholder for MEM-S07 RRF-hybrid recall).
-	 *
+	 * 
 	 *  Returns summaries sorted by creation time (most recent first).
-	 *
+	 * 
 	 *  # Errors
-	 *
+	 * 
 	 *  Returns `Err(String)` on invalid session ID or storage error.
 	 */
 	artifactList: (sessionId: string | null, projectId: string | null, query: string | null) => typedError<ArtifactSummaryResponse[], string>(__TAURI_INVOKE("artifact_list", { sessionId, projectId, query })),
@@ -301,6 +301,91 @@ export const commands = {
 	 *  Returns `Err(String)` on invalid IDs, missing versions, or diff timeout.
 	 */
 	artifactDiff: (artifactId: string, versionIdA: string, versionIdB: string) => typedError<DiffHunkResponse[], string>(__TAURI_INVOKE("artifact_diff", { artifactId, versionIdA, versionIdB })),
+	/**
+	 *  Resolve a pending approval request and apply permission rules.
+	 * 
+	 *  # Decision values
+	 * 
+	 *  - `"allow"`: One-time allow (no rule change).
+	 *  - `"allow-session"`: Add session-level Auto rule for this tool.
+	 *  - `"always-allow"`: Add permanent Auto rule for this tool.
+	 *    Rejects Critical-tier tools (T-10-05 mitigation).
+	 *  - `"deny"`: Deny the tool execution.
+	 * 
+	 *  # Note
+	 * 
+	 *  The actual approval queue and engine response channel are not yet
+	 *  wired (ApprovalRouter is a stub). This command currently applies
+	 *  the permission side-effects only. Full queue wiring lands in a
+	 *  later wave when the engine dispatches real approval requests.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the decision is invalid or if `always-allow`
+	 *  is attempted on a Critical-tier tool.
+	 */
+	submitApproval: (requestId: string, toolName: string, decision: string) => typedError<null, string>(__TAURI_INVOKE("submit_approval", { requestId, toolName, decision })),
+	/**
+	 *  List all checkpoint snapshots for the active session.
+	 * 
+	 *  Returns checkpoints sorted by `turn_index` ascending.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	listCheckpoints: () => typedError<CheckpointSnapshot[], string>(__TAURI_INVOKE("list_checkpoints")),
+	/**
+	 *  Rewind conversation state to the specified checkpoint.
+	 * 
+	 *  The `mode` parameter indicates what should be restored:
+	 *  - `"conversation"`: Rewind messages only
+	 *  - `"artifacts"`: Rewind artifact versions only
+	 *  - `"both"`: Rewind both messages and artifacts
+	 *  - `"summarize"`: Rewind and generate a summary of removed turns
+	 * 
+	 *  In v1, all modes call the same `CheckpointService::rewind_to` which
+	 *  removes checkpoints after the target. Nuanced restore is UI-driven
+	 *  and deferred to a future milestone.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the checkpoint ID is not found (T-10-12).
+	 */
+	rewindToCheckpoint: (checkpointId: string, mode: string) => typedError<null, string>(__TAURI_INVOKE("rewind_to_checkpoint", { checkpointId, mode })),
+	/**
+	 *  Configure the hard spend cap for the current session.
+	 * 
+	 *  Setting `cap_usd` to `0.0` disables the spend cap (T-10-11 accepted).
+	 *  An optional `fallback_model` configures which model to downgrade to
+	 *  when the cap is reached.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	setSpendCap: (capUsd: number, fallbackModel: string | null) => typedError<null, string>(__TAURI_INVOKE("set_spend_cap", { capUsd, fallbackModel })),
+	/**
+	 *  Update the active permission mode on the backend.
+	 * 
+	 *  Valid modes: `"normal"`, `"plan"`, `"accept-edits"`.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the mode string is not recognized.
+	 */
+	setPermissionMode: (mode: string) => typedError<null, string>(__TAURI_INVOKE("set_permission_mode", { mode })),
+	/**
+	 *  Get the current cost summary for the active session.
+	 * 
+	 *  Returns accumulated input/output tokens, estimated USD cost, and
+	 *  number of model invocation steps.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	getAgentCost: () => typedError<CostSummary, string>(__TAURI_INVOKE("get_agent_cost")),
 	/**
 	 *  List all memory entries for a project.
 	 * 
@@ -408,6 +493,20 @@ export type ArtifactUpdateResponse = {
 	created_by: string,
 };
 
+// A per-turn snapshot of conversation and artifact state.
+export type CheckpointSnapshot = {
+	// Unique checkpoint identifier.
+	id: string,
+	// Turn index when this checkpoint was created.
+	turn_index: number,
+	// Message IDs captured at this checkpoint.
+	message_ids: string[],
+	// Artifact version IDs captured at this checkpoint.
+	artifact_version_ids: string[],
+	// Timestamp (ms since epoch) when checkpoint was created.
+	created_at: number,
+};
+
 /**
  *  A single memory citation hit for the frontend.
  * 
@@ -423,6 +522,22 @@ export type CitationHitResponse = {
 	hlc_timestamp: number,
 	// Relevance score from recall (0.0 to 1.0).
 	relevance_score: number,
+};
+
+/**
+ *  Snapshot of accumulated cost for the current session.
+ * 
+ *  Returned by [`CostTracker::summary`] and surfaced via the `get_agent_cost` IPC command.
+ */
+export type CostSummary = {
+	// Total input tokens consumed.
+	input_tokens: number,
+	// Total output tokens consumed.
+	output_tokens: number,
+	// Estimated cost in USD.
+	cost_usd: number,
+	// Number of model invocations.
+	steps: number,
 };
 
 /**
@@ -766,50 +881,59 @@ probe_in_ms: number | null } |
 // Human-readable error message.
 message: string; 
 // Machine-readable error code for programmatic handling.
-code: string } |
+code: string } | 
 /**
  *  A subagent (Task tool) was spawned by the agent.
- *
+ * 
  *  Synthesised in the bridge from `ToolDispatch` when `tool_name == "Task"`.
  *  Frontend renders this as a coloured pill inline in the chat transcript.
  */
-{ type: "subagent_spawned";
+{ type: "subagent_spawned"; 
 // Unique identifier for this subagent instance (matches the tool call ID).
-subagent_id: string;
-// Subagent name (e.g., `"@researcher"`).
-name: string;
-// First ~200 characters of the subagent prompt (truncated for T-10-01).
-prompt_preview: string;
+subagent_id: string; 
+/**
+ *  Subagent name (e.g., `"@researcher"`). Parsed from the Task tool input;
+ *  falls back to `"subagent"` if the input cannot be parsed.
+ */
+name: string; 
+/**
+ *  First ~200 characters of the subagent prompt (truncated for T-10-01
+ *  threat mitigation -- never expose full subagent prompt to frontend wire).
+ */
+prompt_preview: string; 
 // Colour index `0..5` for pill rendering, assigned via a cycling counter.
-hue_index: number } |
+hue_index: number } | 
 /**
  *  A per-turn checkpoint was created after an assistant turn completed.
- *
- *  Frontend uses these for the Cmd+Shift+Z rewind menu.
+ * 
+ *  Stored as in-memory snapshots (real Lunaris Episodes deferred to future
+ *  milestone). Frontend uses these for the Cmd+Shift+Z rewind menu.
  */
-{ type: "checkpoint_created";
+{ type: "checkpoint_created"; 
 // UUID for this checkpoint.
-checkpoint_id: string;
+checkpoint_id: string; 
 // Sequential turn number in the conversation.
-turn_index: number;
+turn_index: number; 
 // Message IDs included up to this checkpoint.
-message_ids: string[];
+message_ids: string[]; 
 // Current artifact version IDs at this checkpoint.
-artifact_version_ids: string[];
+artifact_version_ids: string[]; 
 // Unix timestamp in milliseconds when this checkpoint was created.
-created_at: number } |
+created_at: number } | 
 /**
- *  Spend cap warning -- emitted when session cost approaches or exceeds
- *  the configured spend cap.
- *
- *  Frontend renders a toast at 80% and a blocking dialog at 100%.
+ *  Spend cap warning -- emitted when session cost approaches or exceeds the
+ *  configured spend cap.
+ * 
+ *  Frontend renders a toast at 80 % and a blocking dialog at 100 %.
+ *  Enforcement happens in the backend cost tracker; this event is
+ *  display-only (T-10-02 accepted risk).
  */
-{ type: "spend_cap_warning";
+{ type: "spend_cap_warning"; 
 // Current accumulated cost in USD for this session.
-current_cost_usd: number;
+current_cost_usd: number; 
 // Configured spend cap in USD.
-cap_usd: number;
-// Percentage of cap consumed (current / cap * 100), e.g. 80.0, 100.0.
+cap_usd: number; 
+// Percentage of cap consumed (`current / cap * 100`), e.g. `80.0`, `100.0`.
 percentage: number };
 
 /**
