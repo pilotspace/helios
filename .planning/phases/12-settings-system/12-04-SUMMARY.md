@@ -103,7 +103,10 @@ New module `studio/src-tauri/src/tray.rs` with:
 
 ## Known Stubs
 
-None — `TrayManager::update_status()` is fully implemented and exported for Phase 10 agent event stream integration. The HUD renders `index.html?hud=1` which the frontend React app (Plan 05) will detect via `window.location.search`; until Plan 05 ships, the HUD shows the main app at compact size.
+| Stub | File | Line | Reason |
+|------|------|------|--------|
+| Tray icon does not change by status (no `set_icon` call) | studio/src-tauri/src/tray.rs | `update_status()` | Must-have #4 ("idle monochrome, running amber, error red") requires three icon assets (`tray-idle.png`, `tray-running.png`, `tray-error.png`) and `tray.set_icon(Some(...))` in `update_status`. Icon authoring was not scoped as a task in this plan. `update_status` currently only updates tooltip and menu label. Defer to Phase 10 wiring or a follow-up plan when icon assets are created. |
+| HUD renders main app at compact size | studio/src-tauri/src/tray.rs | `toggle_hud()` | `index.html?hud=1` loads the full shell until Plan 05 (Appearance section) adds the React HUD component that checks `window.location.search`. Intentional — Plan 05 resolves. |
 
 ## Threat Surface Scan
 
