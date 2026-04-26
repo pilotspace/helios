@@ -283,7 +283,13 @@ Plans:
   2. State indicators use shape encoding redundant with color (colorblind-safe); error/success/warning states distinguishable without color alone
   3. Desktop auto-updater via tauri-plugin-updater with signed `latest.json`; update check on launch, user-initiated check in settings
   4. Time-aware greeting + four suggestion chips calibrated to artifact strengths; no forced tour; first-artifact celebration toast; BYOK setup achievable within first 60 seconds of launch
-**Plans**: TBD
+**Plans**: 5 plans
+Plans:
+- [ ] 13-01-PLAN.md -- A11y primitives: useReducedMotion hook + StateIndicator component + axe-core scaffold (SET-08, SET-09)
+- [ ] 13-02-PLAN.md -- Desktop auto-updater: tauri-plugin-updater + UpdaterToast + Settings General tab (SHL-07)
+- [ ] 13-03-PLAN.md -- Onboarding empty state: Greeting + SuggestionChips + FirstArtifactToast + Composer integration (SESS-05)
+- [ ] 13-04-PLAN.md -- ARIA hardening pass: Shell landmarks + skip link + TabStrip/SessionList/Settings ARIA (SET-08, SET-09)
+- [ ] 13-05-PLAN.md -- Contextual tips + first-launch BYOK screen + Settings reset (SESS-05)
 **UI hint**: yes
 
 ## Progress
