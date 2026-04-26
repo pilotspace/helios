@@ -526,6 +526,35 @@ export const commands = {
 	 *  Returns `Err(String)` only on internal lock failure (should not happen).
 	 */
 	mcpGetTools: (denyPrefixes: string[]) => typedError<McpToolInfo[], string>(__TAURI_INVOKE("mcp_get_tools", { denyPrefixes })),
+	/**
+	 *  Check whether a signed update is available from the configured endpoint.
+	 * 
+	 *  The check is non-blocking from the UI perspective — callers should invoke
+	 *  this command on a background effect (e.g. `useEffect` after mount with a
+	 *  2-second delay) so the startup experience is not blocked.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns a `String` error if the updater plugin is unavailable or the
+	 *  network request fails. The frontend treats this as "silently failed" on
+	 *  launch and as a visible error on user-initiated check.
+	 */
+	checkForUpdates: () => typedError<UpdateCheckResult, string>(__TAURI_INVOKE("check_for_updates")),
+	/**
+	 *  Download the available update and relaunch the application.
+	 * 
+	 *  This command should only be called after [`check_for_updates`] returns
+	 *  [`UpdateCheckResult::UpdateAvailable`] and the user explicitly clicks
+	 *  "Install & Relaunch" (T-13-06 — no silent auto-install).
+	 * 
+	 *  If no update is available when this command runs, the function is a no-op.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns a `String` error if the download or installation fails. The app
+	 *  is NOT relaunched on error — the frontend should surface a retry prompt.
+	 */
+	installUpdate: () => typedError<null, string>(__TAURI_INVOKE("install_update")),
 };
 
 /** Events */
@@ -1139,6 +1168,22 @@ percentage: number } |
 { type: "mcp_server_status_changed"; 
 // Payload carrying server name, new state, and optional error context.
 data: McpServerStatusPayload };
+
+/**
+ *  Result of a call to [`check_for_updates`].
+ * 
+ *  Serialised to the frontend as `{ "kind": "UpdateAvailable", "version": "...", "body": null }`
+ *  or `{ "kind": "UpToDate" }`.
+ */
+export type UpdateCheckResult = 
+// A newer version is available for download.
+{ kind: "UpdateAvailable"; 
+// The new version string (e.g. `"0.2.0"`).
+version: string; 
+// Optional release notes from `latest.json`.
+body: string | null } | 
+// The installed version is already the latest.
+{ kind: "UpToDate" };
 
 /**
  *  Result of a provider validation attempt.
