@@ -49,7 +49,7 @@ Helios ships in two milestones. v0.1.0-alpha delivered the memory-first engine f
 - [x] **Phase 7: Artifact Pane & Renderers** - Artifact pane, drag gutter, tab strip, 9 renderers, detach-to-window, Python/Pyodide, content limits
 - [x] **Phase 8: Artifact Editing & Diff** - Inline editing, element picker, surgical regeneration, version timeline, side-by-side diff with per-hunk accept, export, error recovery
 - [x] **Phase 9: Memory Surface** - Project-scoped memory, incognito mode, citation chips, toast-with-undo, memory management, cross-session recall, bi-temporal tooltips, security
-- [ ] **Phase 10: Agent Surface** - Plan mode, approval tiers, subagent pills, todo panel, checkpoints, rewind, kill switch, cost ticker, spend cap, phase-grouped tool calls
+- [x] **Phase 10: Agent Surface** - Plan mode, approval tiers, subagent pills, todo panel, checkpoints, rewind, kill switch, cost ticker, spend cap, phase-grouped tool calls
 - [ ] **Phase 11: MCP Integration** - External client (stdio + HTTP + OAuth), in-process MCP servers (artifact, session, memory), config UI, namespacing
 - [ ] **Phase 12: Settings & System** - Command palette, shortcut overlay, settings panel, themes, project management, session export, system tray
 - [ ] **Phase 13: Accessibility & Onboarding** - Keyboard navigation, screen reader labels, colorblind-safe indicators, auto-updater, onboarding flow
@@ -228,18 +228,18 @@ Plans:
   5. Phase-grouped tool-call rendering: related tools grouped into named phases ("Research - 5 searches", "Implementation - 12 edits") each collapsed to single row with count; errors auto-expand
 **Plans**: 12 plans
 Plans:
-- [ ] 10-01-PLAN.md -- Backend StudioEvent extensions (AGT-04, AGT-07, AGT-12, AGT-13) [TDD]
-- [ ] 10-02-PLAN.md -- Frontend agent-store + type contracts (AGT-01, AGT-04, AGT-06, AGT-07, AGT-12, AGT-14, AGT-16) [TDD]
-- [ ] 10-03-PLAN.md -- Backend agent services: checkpoints, permissions, cost, spend cap (AGT-07, AGT-11, AGT-12, AGT-13) [TDD]
-- [ ] 10-04-PLAN.md -- Event stream wiring + session-store permissionMode (AGT-01, AGT-04, AGT-06, AGT-07, AGT-12, AGT-14, AGT-16)
-- [ ] 10-05-PLAN.md -- IPC commands + AppState AgentServices (AGT-07, AGT-08, AGT-11, AGT-13)
-- [ ] 10-06-PLAN.md -- Permission Mode Pill + Plan Approval Dialog (AGT-01, AGT-02)
-- [ ] 10-07-PLAN.md -- Kill Switch + Cost Ticker + Context Window Meter in Shell (AGT-10, AGT-12)
-- [ ] 10-08-PLAN.md -- Subagent Pills + Phase-Grouped Tool Rendering (AGT-04, AGT-05, AGT-14, AGT-16)
-- [ ] 10-09-PLAN.md -- Todo Panel right-rail (AGT-06)
-- [ ] 10-10-PLAN.md -- Permission Cascade UI: DEFAULT card + CRITICAL modal (AGT-11)
-- [ ] 10-11-PLAN.md -- Rewind Menu + Checkpoint Indicators (AGT-07, AGT-08)
-- [ ] 10-12-PLAN.md -- Spend Cap settings panel (AGT-13)
+- [x] 10-01-PLAN.md -- Backend StudioEvent extensions (AGT-04, AGT-07, AGT-12, AGT-13) [TDD]
+- [x] 10-02-PLAN.md -- Frontend agent-store + type contracts (AGT-01, AGT-04, AGT-06, AGT-07, AGT-12, AGT-14, AGT-16) [TDD]
+- [x] 10-03-PLAN.md -- Backend agent services: checkpoints, permissions, cost, spend cap (AGT-07, AGT-11, AGT-12, AGT-13) [TDD]
+- [x] 10-04-PLAN.md -- Event stream wiring + session-store permissionMode (AGT-01, AGT-04, AGT-06, AGT-07, AGT-12, AGT-14, AGT-16)
+- [x] 10-05-PLAN.md -- IPC commands + AppState AgentServices (AGT-07, AGT-08, AGT-11, AGT-13)
+- [x] 10-06-PLAN.md -- Permission Mode Pill + Plan Approval Dialog (AGT-01, AGT-02)
+- [x] 10-07-PLAN.md -- Kill Switch + Cost Ticker + Context Window Meter in Shell (AGT-10, AGT-12)
+- [x] 10-08-PLAN.md -- Subagent Pills + Phase-Grouped Tool Rendering (AGT-04, AGT-05, AGT-14, AGT-16)
+- [x] 10-09-PLAN.md -- Todo Panel right-rail (AGT-06)
+- [x] 10-10-PLAN.md -- Permission Cascade UI: DEFAULT card + CRITICAL modal (AGT-11)
+- [x] 10-11-PLAN.md -- Rewind Menu + Checkpoint Indicators (AGT-07, AGT-08)
+- [x] 10-12-PLAN.md -- Spend Cap settings panel (AGT-13)
 **UI hint**: yes
 
 ### Phase 11: MCP Integration
