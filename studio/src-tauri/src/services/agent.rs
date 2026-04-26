@@ -7,10 +7,10 @@
 //! - [`SpendCapEnforcer`]: Downgrade-only spend cap enforcement (no hard stop).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -119,6 +119,32 @@ pub struct CostSummary {
 }
 
 // ---------------------------------------------------------------------------
+// Destructive keyword detection
+// ---------------------------------------------------------------------------
+
+/// Keywords that classify a tool name as destructive (Critical tier).
+const DESTRUCTIVE_KEYWORDS: &[&str] = &[
+    "rm",
+    "delete",
+    "drop",
+    "destroy",
+    "remove",
+    "purge",
+    "wipe",
+    "truncate",
+    "force",
+    "dangerous",
+];
+
+/// Check if a tool name contains any destructive keyword.
+fn is_destructive(tool_name: &str) -> bool {
+    let lower = tool_name.to_lowercase();
+    DESTRUCTIVE_KEYWORDS
+        .iter()
+        .any(|keyword| lower.contains(keyword))
+}
+
+// ---------------------------------------------------------------------------
 // CheckpointService
 // ---------------------------------------------------------------------------
 
@@ -126,14 +152,20 @@ pub struct CostSummary {
 ///
 /// Checkpoints are stored in-memory (not Lunaris Episodes) for Studio v1.
 /// A future milestone replaces this with real Lunaris Episode storage.
+///
+/// All methods are synchronous, using `std::sync::RwLock` to avoid
+/// `.await` while holding locks (clippy `await_holding_lock = "deny"`).
 pub struct CheckpointService {
+    /// Stored checkpoints. Insertion order is arbitrary; sorting happens on read.
     checkpoints: RwLock<Vec<CheckpointSnapshot>>,
 }
 
 impl CheckpointService {
     /// Create a new empty checkpoint service.
     pub fn new() -> Self {
-        unimplemented!("RED phase -- CheckpointService::new")
+        Self {
+            checkpoints: RwLock::new(Vec::new()),
+        }
     }
 
     /// Create a checkpoint at the given turn index.
@@ -141,31 +173,64 @@ impl CheckpointService {
     /// Returns the generated checkpoint ID.
     pub fn create_checkpoint(
         &self,
-        _turn_index: u32,
-        _msg_ids: Vec<String>,
-        _artifact_ids: Vec<String>,
+        turn_index: u32,
+        msg_ids: Vec<String>,
+        artifact_ids: Vec<String>,
     ) -> String {
-        unimplemented!("RED phase -- create_checkpoint")
+        let id = uuid::Uuid::new_v4().to_string();
+        let snapshot = CheckpointSnapshot {
+            id: id.clone(),
+            turn_index,
+            message_ids: msg_ids,
+            artifact_version_ids: artifact_ids,
+            created_at: chrono::Utc::now().timestamp_millis(),
+        };
+        let mut checkpoints = self.checkpoints.write().expect("checkpoint lock poisoned");
+        checkpoints.push(snapshot);
+        id
     }
 
     /// Retrieve a checkpoint by ID.
-    pub fn get_checkpoint(&self, _id: &str) -> Option<CheckpointSnapshot> {
-        unimplemented!("RED phase -- get_checkpoint")
+    pub fn get_checkpoint(&self, id: &str) -> Option<CheckpointSnapshot> {
+        let checkpoints = self.checkpoints.read().expect("checkpoint lock poisoned");
+        checkpoints.iter().find(|cp| cp.id == id).cloned()
     }
 
     /// List all checkpoints sorted by turn_index ascending.
     pub fn list_checkpoints(&self) -> Vec<CheckpointSnapshot> {
-        unimplemented!("RED phase -- list_checkpoints")
+        let checkpoints = self.checkpoints.read().expect("checkpoint lock poisoned");
+        let mut sorted = checkpoints.clone();
+        sorted.sort_by_key(|cp| cp.turn_index);
+        sorted
     }
 
     /// Remove all checkpoints with turn_index greater than the target checkpoint's turn_index.
-    pub fn rewind_to(&self, _checkpoint_id: &str) -> Result<(), AgentServiceError> {
-        unimplemented!("RED phase -- rewind_to")
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AgentServiceError::CheckpointNotFound`] if the target checkpoint
+    /// does not exist.
+    pub fn rewind_to(&self, checkpoint_id: &str) -> Result<(), AgentServiceError> {
+        let mut checkpoints = self.checkpoints.write().expect("checkpoint lock poisoned");
+        let target_turn = checkpoints
+            .iter()
+            .find(|cp| cp.id == checkpoint_id)
+            .map(|cp| cp.turn_index)
+            .ok_or_else(|| AgentServiceError::CheckpointNotFound(checkpoint_id.to_string()))?;
+        checkpoints.retain(|cp| cp.turn_index <= target_turn);
+        Ok(())
     }
 
     /// Remove all checkpoints.
     pub fn clear(&self) {
-        unimplemented!("RED phase -- clear")
+        let mut checkpoints = self.checkpoints.write().expect("checkpoint lock poisoned");
+        checkpoints.clear();
+    }
+}
+
+impl Default for CheckpointService {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -184,28 +249,101 @@ impl std::fmt::Debug for CheckpointService {
 /// Hardcoded rules classify tools into three tiers based on tool name
 /// keywords. Session-level overrides allow the user to promote tools
 /// to `Auto` for the current session.
+///
+/// Classification priority (highest to lowest):
+/// 1. `always_allow` set (forces `Auto`)
+/// 2. `session_overrides` map
+/// 3. `default_rules` map (exact match)
+/// 4. Destructive keyword detection (returns `Critical`)
+/// 5. Fallback: `Default`
 pub struct PermissionCascade {
+    /// Hardcoded rules: exact tool name -> tier.
     default_rules: HashMap<String, PermissionTier>,
+    /// Per-session overrides set by user.
     session_overrides: RwLock<HashMap<String, PermissionTier>>,
+    /// Tools marked as permanently Auto for this session.
     always_allow: RwLock<HashSet<String>>,
 }
 
 impl PermissionCascade {
     /// Create a new permission cascade with hardcoded default rules.
+    ///
+    /// Default classification:
+    /// - Auto: Read, Search, List, Glob, Grep
+    /// - Default: Write, ArtifactCreate, ArtifactUpdate, Bash
+    /// - Critical: rm, delete, drop (and any tool name containing destructive keywords)
     pub fn new() -> Self {
-        unimplemented!("RED phase -- PermissionCascade::new")
+        let mut default_rules = HashMap::new();
+
+        // Auto tier: read-only tools
+        for tool in &["Read", "Search", "List", "Glob", "Grep"] {
+            default_rules.insert(tool.to_string(), PermissionTier::Auto);
+        }
+
+        // Default tier: write/execute tools
+        for tool in &["Write", "ArtifactCreate", "ArtifactUpdate", "Bash"] {
+            default_rules.insert(tool.to_string(), PermissionTier::Default);
+        }
+
+        // Critical tier: destructive tools (exact matches)
+        for tool in &["rm", "delete", "drop"] {
+            default_rules.insert(tool.to_string(), PermissionTier::Critical);
+        }
+
+        Self {
+            default_rules,
+            session_overrides: RwLock::new(HashMap::new()),
+            always_allow: RwLock::new(HashSet::new()),
+        }
     }
 
     /// Classify a tool name into a permission tier.
     ///
-    /// Priority: always_allow > session_overrides > default_rules > Default (fallback).
-    pub fn classify(&self, _tool_name: &str) -> PermissionTier {
-        unimplemented!("RED phase -- classify")
+    /// Priority: always_allow > session_overrides > default_rules > destructive keywords > Default (fallback).
+    pub fn classify(&self, tool_name: &str) -> PermissionTier {
+        // 1. Check always_allow (forces Auto)
+        {
+            let allow_set = self
+                .always_allow
+                .read()
+                .expect("always_allow lock poisoned");
+            if allow_set.contains(tool_name) {
+                return PermissionTier::Auto;
+            }
+        }
+
+        // 2. Check session overrides
+        {
+            let overrides = self
+                .session_overrides
+                .read()
+                .expect("session_overrides lock poisoned");
+            if let Some(tier) = overrides.get(tool_name) {
+                return tier.clone();
+            }
+        }
+
+        // 3. Check default rules (exact match)
+        if let Some(tier) = self.default_rules.get(tool_name) {
+            return tier.clone();
+        }
+
+        // 4. Check destructive keywords
+        if is_destructive(tool_name) {
+            return PermissionTier::Critical;
+        }
+
+        // 5. Fallback: Default (safe default for unknown tools)
+        PermissionTier::Default
     }
 
     /// Add a session-level permission override for a tool.
-    pub fn add_session_rule(&self, _tool_name: &str, _tier: PermissionTier) {
-        unimplemented!("RED phase -- add_session_rule")
+    pub fn add_session_rule(&self, tool_name: &str, tier: PermissionTier) {
+        let mut overrides = self
+            .session_overrides
+            .write()
+            .expect("session_overrides lock poisoned");
+        overrides.insert(tool_name.to_string(), tier);
     }
 
     /// Mark a tool as permanently Auto for this session.
@@ -214,8 +352,27 @@ impl PermissionCascade {
     ///
     /// Returns [`AgentServiceError::CriticalToolCannotBeAlwaysAllowed`] if
     /// the tool is classified as Critical (T-10-05 mitigation).
-    pub fn add_always_allow(&self, _tool_name: &str) -> Result<(), AgentServiceError> {
-        unimplemented!("RED phase -- add_always_allow")
+    pub fn add_always_allow(&self, tool_name: &str) -> Result<(), AgentServiceError> {
+        // Check classification BEFORE adding to always_allow
+        let current_tier = self.classify(tool_name);
+        if current_tier == PermissionTier::Critical {
+            return Err(AgentServiceError::CriticalToolCannotBeAlwaysAllowed(
+                tool_name.to_string(),
+            ));
+        }
+
+        let mut allow_set = self
+            .always_allow
+            .write()
+            .expect("always_allow lock poisoned");
+        allow_set.insert(tool_name.to_string());
+        Ok(())
+    }
+}
+
+impl Default for PermissionCascade {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -229,14 +386,29 @@ impl std::fmt::Debug for PermissionCascade {
 // CostTracker
 // ---------------------------------------------------------------------------
 
+/// Hardcoded context window limits (total tokens) per model.
+fn context_window_limit(model: &str) -> u64 {
+    match model {
+        "claude-4-opus" => 200_000,
+        "claude-4-sonnet" => 200_000,
+        "claude-4-haiku" => 200_000,
+        "gpt-4o" => 128_000,
+        "gpt-4o-mini" => 128_000,
+        _ => 200_000, // conservative default
+    }
+}
+
 /// Token usage accumulator with cost estimation.
 ///
 /// Tracks input/output tokens across model invocations and estimates
 /// cost in USD from a hardcoded model pricing table. Uses atomic operations
-/// for thread-safe accumulation without locks.
+/// for thread-safe accumulation without locks on the hot path.
 pub struct CostTracker {
+    /// Accumulated input tokens.
     input_tokens: AtomicU64,
+    /// Accumulated output tokens.
     output_tokens: AtomicU64,
+    /// Number of model invocations.
     steps: AtomicU32,
     /// (input_cost_per_1m, output_cost_per_1m) keyed by model name.
     model_costs: HashMap<String, (f64, f64)>,
@@ -246,38 +418,111 @@ pub struct CostTracker {
 
 impl CostTracker {
     /// Create a new cost tracker with the default model pricing table.
+    ///
+    /// Pricing (per 1M tokens):
+    /// - claude-4-opus: $15 input / $75 output
+    /// - claude-4-sonnet: $3 input / $15 output
+    /// - claude-4-haiku: $0.80 input / $4 output
+    /// - gpt-4o: $2.50 input / $10 output
+    /// - gpt-4o-mini: $0.15 input / $0.60 output
     pub fn new() -> Self {
-        unimplemented!("RED phase -- CostTracker::new")
+        let mut model_costs = HashMap::new();
+        model_costs.insert("claude-4-opus".to_string(), (15.0, 75.0));
+        model_costs.insert("claude-4-sonnet".to_string(), (3.0, 15.0));
+        model_costs.insert("claude-4-haiku".to_string(), (0.80, 4.0));
+        model_costs.insert("gpt-4o".to_string(), (2.50, 10.0));
+        model_costs.insert("gpt-4o-mini".to_string(), (0.15, 0.60));
+
+        Self {
+            input_tokens: AtomicU64::new(0),
+            output_tokens: AtomicU64::new(0),
+            steps: AtomicU32::new(0),
+            model_costs,
+            accumulated_cost_usd: RwLock::new(0.0),
+        }
     }
 
     /// Record token usage for a single model invocation.
-    pub fn record_usage(&self, _input: u32, _output: u32, _model: &str) {
-        unimplemented!("RED phase -- record_usage")
+    ///
+    /// Accumulates tokens and updates the running cost estimate.
+    pub fn record_usage(&self, input: u32, output: u32, model: &str) {
+        self.input_tokens
+            .fetch_add(u64::from(input), Ordering::Relaxed);
+        self.output_tokens
+            .fetch_add(u64::from(output), Ordering::Relaxed);
+        self.steps.fetch_add(1, Ordering::Relaxed);
+
+        // Compute incremental cost for this call
+        let (input_rate, output_rate) = self.model_costs.get(model).copied().unwrap_or((3.0, 15.0)); // default to sonnet pricing if unknown model
+
+        let incremental_cost = (f64::from(input) / 1_000_000.0) * input_rate
+            + (f64::from(output) / 1_000_000.0) * output_rate;
+
+        let mut cost = self
+            .accumulated_cost_usd
+            .write()
+            .expect("cost lock poisoned");
+        *cost += incremental_cost;
     }
 
     /// Get accumulated totals: (input_tokens, output_tokens, steps).
     pub fn get_totals(&self) -> (u64, u64, u32) {
-        unimplemented!("RED phase -- get_totals")
+        (
+            self.input_tokens.load(Ordering::Relaxed),
+            self.output_tokens.load(Ordering::Relaxed),
+            self.steps.load(Ordering::Relaxed),
+        )
     }
 
     /// Get estimated cost in USD based on accumulated usage.
     pub fn estimated_cost_usd(&self) -> f64 {
-        unimplemented!("RED phase -- estimated_cost_usd")
+        let cost = self
+            .accumulated_cost_usd
+            .read()
+            .expect("cost lock poisoned");
+        *cost
     }
 
     /// Get context window usage as a percentage (0.0 .. 100.0).
-    pub fn context_window_percent(&self, _model: &str) -> f64 {
-        unimplemented!("RED phase -- context_window_percent")
+    ///
+    /// Computed as `(input_tokens + output_tokens) / context_limit * 100`.
+    pub fn context_window_percent(&self, model: &str) -> f64 {
+        let total_tokens =
+            self.input_tokens.load(Ordering::Relaxed) + self.output_tokens.load(Ordering::Relaxed);
+        let limit = context_window_limit(model);
+        if limit == 0 {
+            return 0.0;
+        }
+        (total_tokens as f64 / limit as f64) * 100.0
     }
 
     /// Reset all accumulators to zero.
     pub fn reset(&self) {
-        unimplemented!("RED phase -- reset")
+        self.input_tokens.store(0, Ordering::Relaxed);
+        self.output_tokens.store(0, Ordering::Relaxed);
+        self.steps.store(0, Ordering::Relaxed);
+        let mut cost = self
+            .accumulated_cost_usd
+            .write()
+            .expect("cost lock poisoned");
+        *cost = 0.0;
     }
 
     /// Get a snapshot of accumulated cost for the current session.
     pub fn summary(&self) -> CostSummary {
-        unimplemented!("RED phase -- summary")
+        let (input_tokens, output_tokens, steps) = self.get_totals();
+        CostSummary {
+            input_tokens,
+            output_tokens,
+            cost_usd: self.estimated_cost_usd(),
+            steps,
+        }
+    }
+}
+
+impl Default for CostTracker {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -291,37 +536,81 @@ impl std::fmt::Debug for CostTracker {
 // SpendCapEnforcer
 // ---------------------------------------------------------------------------
 
+/// Default fallback model when spend cap triggers downgrade.
+const DEFAULT_FALLBACK_MODEL: &str = "claude-4-haiku";
+
 /// Downgrade-only spend cap enforcement.
 ///
 /// When the accumulated cost reaches the configured cap, the enforcer
 /// returns [`SpendCapAction::Downgrade`] with the configured fallback model.
 /// There is **no hard stop** -- the agent always continues with the cheaper model.
 pub struct SpendCapEnforcer {
+    /// Configured spend cap in USD. 0.0 means disabled.
     cap_usd: RwLock<f64>,
+    /// Optional fallback model for downgrade. Defaults to [`DEFAULT_FALLBACK_MODEL`].
     fallback_model: RwLock<Option<String>>,
 }
 
 impl SpendCapEnforcer {
     /// Create a new enforcer with the given cap (0.0 = disabled).
-    pub fn new(_cap_usd: f64) -> Self {
-        unimplemented!("RED phase -- SpendCapEnforcer::new")
+    pub fn new(cap_usd: f64) -> Self {
+        Self {
+            cap_usd: RwLock::new(cap_usd),
+            fallback_model: RwLock::new(None),
+        }
     }
 
     /// Check the current cost against the cap.
     ///
-    /// Returns the appropriate action based on the percentage consumed.
-    pub fn check(&self, _current_cost_usd: f64) -> SpendCapAction {
-        unimplemented!("RED phase -- check")
+    /// Returns the appropriate action based on the percentage consumed:
+    /// - `cap == 0.0` -> `Continue` (disabled)
+    /// - `cost / cap < 0.8` -> `Continue`
+    /// - `cost / cap >= 0.8 && < 1.0` -> `Warn { percentage }`
+    /// - `cost / cap >= 1.0` -> `Downgrade { fallback_model }`
+    pub fn check(&self, current_cost_usd: f64) -> SpendCapAction {
+        let cap = {
+            let cap_guard = self.cap_usd.read().expect("cap lock poisoned");
+            *cap_guard
+        };
+
+        // Disabled cap: always continue
+        if cap <= 0.0 {
+            return SpendCapAction::Continue;
+        }
+
+        let ratio = current_cost_usd / cap;
+
+        if ratio >= 1.0 {
+            // >= 100%: downgrade to fallback model
+            let fallback = {
+                let fb_guard = self.fallback_model.read().expect("fallback lock poisoned");
+                fb_guard
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_FALLBACK_MODEL.to_string())
+            };
+            SpendCapAction::Downgrade {
+                fallback_model: fallback,
+            }
+        } else if ratio >= 0.8 {
+            // >= 80%: warn
+            SpendCapAction::Warn {
+                percentage: ratio * 100.0,
+            }
+        } else {
+            SpendCapAction::Continue
+        }
     }
 
     /// Update the configured cap.
-    pub fn set_cap(&self, _cap: f64) {
-        unimplemented!("RED phase -- set_cap")
+    pub fn set_cap(&self, cap: f64) {
+        let mut cap_guard = self.cap_usd.write().expect("cap lock poisoned");
+        *cap_guard = cap;
     }
 
     /// Configure the fallback model for downgrade.
-    pub fn set_fallback_model(&self, _model: &str) {
-        unimplemented!("RED phase -- set_fallback_model")
+    pub fn set_fallback_model(&self, model: &str) {
+        let mut fb_guard = self.fallback_model.write().expect("fallback lock poisoned");
+        *fb_guard = Some(model.to_string());
     }
 }
 
@@ -347,11 +636,7 @@ mod tests {
     #[test]
     fn test_create_checkpoint_stores_and_returns_id() {
         let svc = CheckpointService::new();
-        let id = svc.create_checkpoint(
-            0,
-            vec!["msg-1".to_string()],
-            vec!["art-v1".to_string()],
-        );
+        let id = svc.create_checkpoint(0, vec!["msg-1".to_string()], vec!["art-v1".to_string()]);
         assert!(!id.is_empty(), "checkpoint id should not be empty");
 
         let cp = svc.get_checkpoint(&id);
@@ -366,11 +651,7 @@ mod tests {
     #[test]
     fn test_get_checkpoint_retrieves_stored() {
         let svc = CheckpointService::new();
-        let id = svc.create_checkpoint(
-            1,
-            vec!["msg-2".to_string()],
-            vec!["art-v2".to_string()],
-        );
+        let id = svc.create_checkpoint(1, vec!["msg-2".to_string()], vec!["art-v2".to_string()]);
         let cp = svc.get_checkpoint(&id).expect("checkpoint should exist");
         assert_eq!(cp.turn_index, 1);
         assert_eq!(cp.message_ids, vec!["msg-2".to_string()]);
@@ -410,7 +691,11 @@ mod tests {
         svc.rewind_to(&id1).expect("rewind should succeed");
 
         let list = svc.list_checkpoints();
-        assert_eq!(list.len(), 1, "only checkpoint at turn_index 1 should remain");
+        assert_eq!(
+            list.len(),
+            1,
+            "only checkpoint at turn_index 1 should remain"
+        );
         assert_eq!(list[0].turn_index, 1);
     }
 
@@ -424,7 +709,10 @@ mod tests {
         svc.clear();
 
         let list = svc.list_checkpoints();
-        assert!(list.is_empty(), "all checkpoints should be removed after clear");
+        assert!(
+            list.is_empty(),
+            "all checkpoints should be removed after clear"
+        );
     }
 
     // ===================================================================
@@ -463,7 +751,10 @@ mod tests {
     #[test]
     fn test_classify_destructive_returns_critical() {
         let cascade = PermissionCascade::new();
-        assert_eq!(cascade.classify("dangerous_command"), PermissionTier::Critical);
+        assert_eq!(
+            cascade.classify("dangerous_command"),
+            PermissionTier::Critical
+        );
         assert_eq!(cascade.classify("rm"), PermissionTier::Critical);
         assert_eq!(cascade.classify("delete"), PermissionTier::Critical);
         assert_eq!(cascade.classify("drop"), PermissionTier::Critical);
@@ -473,7 +764,10 @@ mod tests {
     #[test]
     fn test_classify_unknown_returns_default() {
         let cascade = PermissionCascade::new();
-        assert_eq!(cascade.classify("some_unknown_tool"), PermissionTier::Default);
+        assert_eq!(
+            cascade.classify("some_unknown_tool"),
+            PermissionTier::Default
+        );
     }
 
     // Test 13: add_session_rule overrides classification for session
@@ -494,7 +788,9 @@ mod tests {
         // Bash is normally Default
         assert_eq!(cascade.classify("Bash"), PermissionTier::Default);
 
-        cascade.add_always_allow("Bash").expect("should succeed for non-critical tool");
+        cascade
+            .add_always_allow("Bash")
+            .expect("should succeed for non-critical tool");
         assert_eq!(cascade.classify("Bash"), PermissionTier::Auto);
     }
 
@@ -583,7 +879,10 @@ mod tests {
         assert_eq!(output, 0);
         assert_eq!(steps, 0);
         let cost = tracker.estimated_cost_usd();
-        assert!((cost).abs() < 1e-9, "cost should be 0 after reset, got {cost}");
+        assert!(
+            (cost).abs() < 1e-9,
+            "cost should be 0 after reset, got {cost}"
+        );
     }
 
     // Test 20: context_window_percent returns usage / model limit * 100
