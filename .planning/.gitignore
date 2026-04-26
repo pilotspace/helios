@@ -1,0 +1,17 @@
+# Submodule-local ignores (GSD planning submodule)
+# OS cruft
+.DS_Store
+
+# Large archives — keep source docs in-tree, not packed
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# GSD workspace state (per-user, never committed even when planning is shared)
+workspaces/
+state/
+cache/
+
+# Transient commit-message scratch from executor agents
+tmp/
