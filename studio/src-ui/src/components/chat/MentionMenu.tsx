@@ -5,12 +5,14 @@
  * Level 1: category list (Files, URLs, Past chats, Artifacts, Memory, MCP tools).
  * Level 2: item list for the selected category.
  *
- * The Artifacts category fetches real data from the backend via
- * `commands.artifactList(sessionId)`. Other categories still use mock data
- * (to be wired in their respective phases).
+ * The Artifacts category fetches session-scoped data from the backend via
+ * `commands.artifactList(sessionId, null, null)`, plus cross-session results
+ * via the `useArtifactSearch` hook (MEM-S07 v1: title-substring filter).
+ * Other categories still use mock data (to be wired in their respective phases).
  *
- * Selecting an item calls `onSelect` with a `MentionChip`; the chip is rendered
- * above the textarea by `MentionChipDisplay`.
+ * Selecting an artifact inserts `@artifact:[title]` chip into the composer
+ * (backspace-atomic). Cross-session search is debounced 150ms after last
+ * keystroke per UI-SPEC Component 7.
  *
  * Keyboard behaviour:
  * - Arrow up/down: cmdk native navigation
@@ -48,6 +50,7 @@ import {
 } from "lucide-react";
 import type { MentionChip } from "../../types/chat";
 import type { ArtifactSummaryResponse } from "../../ipc/bindings";
+import { useArtifactSearch, type ArtifactSearchResult } from "../../hooks/use-artifact-search";
 
 interface MentionMenuProps {
   /** Whether the popover is open. */
@@ -122,6 +125,22 @@ function getKindIcon(kind: string): typeof FileCode {
 /** Maximum number of artifact results shown in the picker. */
 const MAX_ARTIFACT_RESULTS = 50;
 
+/** Format a Unix ms timestamp as a relative date string for display. */
+function formatRelativeDate(timestampMs: number): string {
+  const now = Date.now();
+  const diffMs = now - timestampMs;
+  const diffMinutes = Math.floor(diffMs / 60_000);
+  const diffHours = Math.floor(diffMs / 3_600_000);
+  const diffDays = Math.floor(diffMs / 86_400_000);
+
+  if (diffMinutes < 1) return "just now";
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffDays < 7) return `${diffDays}d ago`;
+  if (diffDays < 30) return `${Math.floor(diffDays / 7)}w ago`;
+  return `${Math.floor(diffDays / 30)}mo ago`;
+}
+
 export function MentionMenu({
   open,
   onClose,
@@ -134,6 +153,28 @@ export function MentionMenu({
   );
   const [artifactItems, setArtifactItems] = useState<ArtifactSummaryResponse[]>([]);
   const [artifactLoading, setArtifactLoading] = useState(false);
+  const [artifactSearchQuery, setArtifactSearchQuery] = useState("");
+
+  // Cross-session artifact search (MEM-S07 v1: title-substring filter).
+  // projectId is read lazily from session store to avoid a hook dependency
+  // on the store (MentionMenu may mount before any session exists).
+  const [projectId, setProjectId] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedCategory === "artifacts") {
+      void (async () => {
+        const { useSessionStore } = await import("../../stores/session-store");
+        const state = useSessionStore.getState();
+        const session = state.sessions.find((s) => s.id === state.activeSessionId);
+        setProjectId(session?.projectId ?? null);
+      })();
+    }
+  }, [selectedCategory]);
+
+  const {
+    results: crossSessionArtifacts,
+    loading: crossSessionLoading,
+    search: searchArtifacts,
+  } = useArtifactSearch(projectId);
 
   // Reset category when menu closes
   const handleClose = useCallback(() => {
@@ -165,7 +206,7 @@ export function MentionMenu({
           setArtifactLoading(false);
           return;
         }
-        const result = await commands.artifactList(sessionId);
+        const result = await commands.artifactList(sessionId, null, null);
         if (cancelled) return;
         if (result.status === "ok") {
           setArtifactItems(result.data.slice(0, MAX_ARTIFACT_RESULTS));
@@ -229,7 +270,7 @@ export function MentionMenu({
       const chip: MentionChip = {
         id: crypto.randomUUID(),
         category: "artifacts",
-        label: artifact.title,
+        label: `@artifact:${artifact.title}`,
         value: artifact.artifact_id,
         artifactId: artifact.artifact_id,
         kind: artifact.kind,
@@ -237,6 +278,26 @@ export function MentionMenu({
       onSelect(chip);
       setSelectedCategory(null);
       setArtifactItems([]);
+      setArtifactSearchQuery("");
+    },
+    [onSelect],
+  );
+
+  /** Handle cross-session artifact selection (Past Artifacts group). */
+  const handleCrossSessionArtifactSelect = useCallback(
+    (result: ArtifactSearchResult) => {
+      const chip: MentionChip = {
+        id: crypto.randomUUID(),
+        category: "artifacts",
+        label: `@artifact:${result.title}`,
+        value: result.id,
+        artifactId: result.id,
+        kind: result.kind,
+      };
+      onSelect(chip);
+      setSelectedCategory(null);
+      setArtifactItems([]);
+      setArtifactSearchQuery("");
     },
     [onSelect],
   );
@@ -291,49 +352,89 @@ export function MentionMenu({
                 <span>{categoryMeta.label}</span>
               </button>
               <CommandInput
-                placeholder={`Search ${categoryMeta.label.toLowerCase()}...`}
+                placeholder={selectedCategory === "artifacts" ? "Search all artifacts..." : `Search ${categoryMeta.label.toLowerCase()}...`}
                 autoFocus
                 className="h-[36px] text-[13px]"
                 style={{ borderBottom: "1px solid var(--color-border-subtle)" }}
+                onValueChange={(value) => {
+                  if (selectedCategory === "artifacts") {
+                    setArtifactSearchQuery(value);
+                    searchArtifacts(value);
+                  }
+                }}
               />
               <CommandList className="max-h-[200px] overflow-y-auto">
                 {selectedCategory === "artifacts" ? (
-                  // Artifacts -- real data from backend
+                  // Artifacts -- session-scoped + cross-session search
                   <>
                     <CommandEmpty
                       className="py-[var(--spacing-md)] text-center text-[13px]"
                       style={{ color: "var(--color-fg-tertiary)" }}
                     >
-                      {artifactLoading
+                      {artifactLoading || crossSessionLoading
                         ? "Loading artifacts..."
-                        : "No artifacts in this project yet"}
+                        : "No matching artifacts. Start a new conversation to create one."}
                     </CommandEmpty>
-                    <CommandGroup>
-                      {artifactItems.map((artifact) => {
-                        const KindIcon = getKindIcon(artifact.kind);
-                        return (
-                          <CommandItem
-                            key={artifact.artifact_id}
-                            value={artifact.title}
-                            onSelect={() => handleArtifactSelect(artifact)}
-                            className="h-[32px] px-[var(--spacing-sm)] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450]"
-                            style={{ color: "var(--color-fg-primary)" }}
-                          >
-                            <KindIcon
-                              className="w-[14px] h-[14px] flex-shrink-0"
-                              style={{ color: "var(--color-fg-secondary)" }}
-                            />
-                            <span className="font-[450] truncate max-w-[220px]">{artifact.title}</span>
-                            <span
-                              className="ml-auto text-[11px] px-[4px] py-[1px] rounded-[var(--radius-sm)] bg-[var(--color-bg-deep)] border border-[var(--color-border-subtle)]"
-                              style={{ color: "var(--color-fg-tertiary)" }}
+                    {/* Session-scoped artifacts (current session) */}
+                    {artifactItems.length > 0 && (
+                      <CommandGroup heading="Current Session">
+                        {artifactItems.map((artifact) => {
+                          const KindIcon = getKindIcon(artifact.kind);
+                          return (
+                            <CommandItem
+                              key={artifact.artifact_id}
+                              value={artifact.title}
+                              onSelect={() => handleArtifactSelect(artifact)}
+                              className="h-[40px] px-[8px] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450]"
+                              style={{ color: "var(--color-fg-primary)" }}
                             >
-                              {artifact.kind}
-                            </span>
-                          </CommandItem>
-                        );
-                      })}
-                    </CommandGroup>
+                              <KindIcon
+                                className="w-[16px] h-[16px] flex-shrink-0"
+                                style={{ color: "var(--color-fg-secondary)" }}
+                              />
+                              <span className="font-[450] truncate max-w-[220px]">{artifact.title}</span>
+                              <span
+                                className="ml-auto text-[11px] px-[4px] py-[1px] rounded-[var(--radius-sm)] bg-[var(--color-bg-deep)] border border-[var(--color-border-subtle)]"
+                                style={{ color: "var(--color-fg-tertiary)" }}
+                              >
+                                {artifact.kind}
+                              </span>
+                            </CommandItem>
+                          );
+                        })}
+                      </CommandGroup>
+                    )}
+                    {/* Cross-session artifacts (Past Artifacts -- MEM-S07 v1) */}
+                    {artifactSearchQuery.trim() && crossSessionArtifacts.length > 0 && (
+                      <CommandGroup heading="Past Artifacts">
+                        {crossSessionArtifacts
+                          .filter((r) => !artifactItems.some((a) => a.artifact_id === r.id))
+                          .map((result) => {
+                            const KindIcon = getKindIcon(result.kind);
+                            return (
+                              <CommandItem
+                                key={`cross-${result.id}`}
+                                value={`${result.title} past`}
+                                onSelect={() => handleCrossSessionArtifactSelect(result)}
+                                className="h-[40px] px-[8px] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450]"
+                                style={{ color: "var(--color-fg-primary)" }}
+                              >
+                                <KindIcon
+                                  className="w-[16px] h-[16px] flex-shrink-0"
+                                  style={{ color: "var(--color-fg-secondary)" }}
+                                />
+                                <span className="font-[450] truncate max-w-[220px]">{result.title}</span>
+                                <span
+                                  className="ml-auto text-[11px] font-[400]"
+                                  style={{ color: "var(--color-fg-secondary)" }}
+                                >
+                                  Last used {formatRelativeDate(result.lastUsed)}
+                                </span>
+                              </CommandItem>
+                            );
+                          })}
+                      </CommandGroup>
+                    )}
                   </>
                 ) : (
                   // Other categories -- mock data

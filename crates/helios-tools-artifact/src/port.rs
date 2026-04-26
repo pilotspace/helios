@@ -94,6 +94,30 @@ pub trait ArtifactPort: Send + Sync + 'static {
         version_id: VersionId,
     ) -> HeliosResult<String>;
 
+    /// List all artifact summaries across all sessions, optionally filtered
+    /// by a title-substring query.
+    ///
+    /// This is the v1 cross-session listing method. The `query` parameter
+    /// performs a case-insensitive title substring match. When `query` is
+    /// `None`, all artifacts are returned.
+    ///
+    /// Results are sorted by `created_at` descending. If `limit` is `Some(n)`,
+    /// at most `n` summaries are returned.
+    ///
+    /// The default implementation returns an empty vec (backward compatible
+    /// with existing `ArtifactPort` implementors that only support
+    /// session-scoped listing).
+    async fn list_all(
+        &self,
+        query: Option<&str>,
+        limit: Option<u32>,
+    ) -> HeliosResult<Vec<ArtifactSummary>> {
+        // Default: no cross-session support.
+        // Overridden by InMemoryArtifactStore.
+        let _ = (query, limit);
+        Ok(Vec::new())
+    }
+
     /// Append a new version with an explicit `created_by` author tag.
     ///
     /// This extends [`update`](Self::update) to support user-authored

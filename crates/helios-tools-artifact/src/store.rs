@@ -236,6 +236,47 @@ impl ArtifactPort for InMemoryArtifactStore {
             })
     }
 
+    async fn list_all(
+        &self,
+        query: Option<&str>,
+        limit: Option<u32>,
+    ) -> HeliosResult<Vec<ArtifactSummary>> {
+        let map = self.artifacts.read().await;
+        let mut summaries: Vec<ArtifactSummary> = map
+            .values()
+            .filter(|a| {
+                // V1: case-insensitive title substring filter.
+                // Full RRF-hybrid recall from Lunaris is a later-phase upgrade.
+                match query {
+                    Some(q) if !q.is_empty() => a.title.to_lowercase().contains(&q.to_lowercase()),
+                    _ => true,
+                }
+            })
+            .filter_map(|a| {
+                let latest = a.versions.last()?;
+                Some(ArtifactSummary {
+                    id: a.id,
+                    title: a.title.clone(),
+                    kind: a.kind,
+                    #[allow(clippy::cast_possible_truncation)]
+                    version_count: a.versions.len() as u32,
+                    latest_version_id: latest.version_id,
+                    created_at: a.created_at,
+                    updated_at: latest.created_at,
+                })
+            })
+            .collect();
+
+        // Sort by created_at descending (most recent first).
+        summaries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+
+        if let Some(n) = limit {
+            summaries.truncate(n as usize);
+        }
+
+        Ok(summaries)
+    }
+
     async fn update_with_author(
         &self,
         artifact_id: ArtifactId,
@@ -466,6 +507,90 @@ mod tests {
             .await
             .expect("v2 content");
         assert_eq!(c2, "version-2");
+    }
+
+    #[tokio::test]
+    async fn test_list_all_returns_across_sessions() {
+        let store = InMemoryArtifactStore::new();
+        let session_a = SessionId::new();
+        let session_b = SessionId::new();
+
+        store
+            .create(
+                session_a,
+                ArtifactKind::Code,
+                "file_a.rs".into(),
+                "a".into(),
+            )
+            .await
+            .expect("create a");
+        store
+            .create(
+                session_b,
+                ArtifactKind::Markdown,
+                "file_b.md".into(),
+                "b".into(),
+            )
+            .await
+            .expect("create b");
+
+        // list_all with no query returns all
+        let all = store.list_all(None, None).await.expect("list_all");
+        assert_eq!(all.len(), 2, "should list artifacts across sessions");
+
+        // list_all with query filters by title substring
+        let filtered = store
+            .list_all(Some("file_a"), None)
+            .await
+            .expect("list_all filtered");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].title, "file_a.rs");
+    }
+
+    #[tokio::test]
+    async fn test_list_all_case_insensitive_query() {
+        let store = InMemoryArtifactStore::new();
+        let session = SessionId::new();
+
+        store
+            .create(
+                session,
+                ArtifactKind::Code,
+                "Dashboard.tsx".into(),
+                "x".into(),
+            )
+            .await
+            .expect("create");
+
+        let results = store
+            .list_all(Some("dashboard"), None)
+            .await
+            .expect("case-insensitive search");
+        assert_eq!(results.len(), 1, "case-insensitive match should find it");
+    }
+
+    #[tokio::test]
+    async fn test_list_all_with_limit() {
+        let store = InMemoryArtifactStore::new();
+        let session = SessionId::new();
+
+        for i in 0..5 {
+            store
+                .create(
+                    session,
+                    ArtifactKind::Code,
+                    format!("art-{i}"),
+                    format!("content-{i}"),
+                )
+                .await
+                .expect("create");
+        }
+
+        let limited = store
+            .list_all(None, Some(3))
+            .await
+            .expect("list_all limited");
+        assert_eq!(limited.len(), 3, "should respect limit");
     }
 
     #[tokio::test]

@@ -240,15 +240,21 @@ export const commands = {
 	 */
 	artifactGet: (artifactId: string) => typedError<ArtifactResponse, string>(__TAURI_INVOKE("artifact_get", { artifactId })),
 	/**
-	 *  List all artifact summaries for a session.
-	 * 
+	 *  List artifact summaries, optionally cross-session.
+	 *
+	 *  When `session_id` is provided, returns session-scoped artifacts (existing
+	 *  behavior). When `session_id` is `None` and `project_id` is provided,
+	 *  returns all artifacts across sessions (v1: no real project scoping in
+	 *  `InMemoryArtifactStore`). The `query` parameter filters by title substring
+	 *  (v1 placeholder for MEM-S07 RRF-hybrid recall).
+	 *
 	 *  Returns summaries sorted by creation time (most recent first).
-	 * 
+	 *
 	 *  # Errors
-	 * 
+	 *
 	 *  Returns `Err(String)` on invalid session ID or storage error.
 	 */
-	artifactList: (sessionId: string) => typedError<ArtifactSummaryResponse[], string>(__TAURI_INVOKE("artifact_list", { sessionId })),
+	artifactList: (sessionId: string | null, projectId: string | null, query: string | null) => typedError<ArtifactSummaryResponse[], string>(__TAURI_INVOKE("artifact_list", { sessionId, projectId, query })),
 	/**
 	 *  Save user edits as a new MVCC version of an artifact.
 	 * 
@@ -386,6 +392,8 @@ export type ArtifactSummaryResponse = {
 	version_count: number,
 	// Most recent version identifier.
 	latest_version_id: string,
+	// Unix ms timestamp of the most recent version (for "Last used" display).
+	updated_at: number,
 };
 
 // Response from [`artifact_update`] after creating a new MVCC version.
