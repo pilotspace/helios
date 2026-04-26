@@ -766,7 +766,51 @@ probe_in_ms: number | null } |
 // Human-readable error message.
 message: string; 
 // Machine-readable error code for programmatic handling.
-code: string };
+code: string } |
+/**
+ *  A subagent (Task tool) was spawned by the agent.
+ *
+ *  Synthesised in the bridge from `ToolDispatch` when `tool_name == "Task"`.
+ *  Frontend renders this as a coloured pill inline in the chat transcript.
+ */
+{ type: "subagent_spawned";
+// Unique identifier for this subagent instance (matches the tool call ID).
+subagent_id: string;
+// Subagent name (e.g., `"@researcher"`).
+name: string;
+// First ~200 characters of the subagent prompt (truncated for T-10-01).
+prompt_preview: string;
+// Colour index `0..5` for pill rendering, assigned via a cycling counter.
+hue_index: number } |
+/**
+ *  A per-turn checkpoint was created after an assistant turn completed.
+ *
+ *  Frontend uses these for the Cmd+Shift+Z rewind menu.
+ */
+{ type: "checkpoint_created";
+// UUID for this checkpoint.
+checkpoint_id: string;
+// Sequential turn number in the conversation.
+turn_index: number;
+// Message IDs included up to this checkpoint.
+message_ids: string[];
+// Current artifact version IDs at this checkpoint.
+artifact_version_ids: string[];
+// Unix timestamp in milliseconds when this checkpoint was created.
+created_at: number } |
+/**
+ *  Spend cap warning -- emitted when session cost approaches or exceeds
+ *  the configured spend cap.
+ *
+ *  Frontend renders a toast at 80% and a blocking dialog at 100%.
+ */
+{ type: "spend_cap_warning";
+// Current accumulated cost in USD for this session.
+current_cost_usd: number;
+// Configured spend cap in USD.
+cap_usd: number;
+// Percentage of cap consumed (current / cap * 100), e.g. 80.0, 100.0.
+percentage: number };
 
 /**
  *  Result of a provider validation attempt.
