@@ -52,7 +52,7 @@ Helios ships in two milestones. v0.1.0-alpha delivered the memory-first engine f
 - [x] **Phase 10: Agent Surface** - Plan mode, approval tiers, subagent pills, todo panel, checkpoints, rewind, kill switch, cost ticker, spend cap, phase-grouped tool calls
 - [x] **Phase 11: MCP Integration** - External client (stdio + HTTP + OAuth), in-process MCP servers (artifact, session, memory), config UI, namespacing
 - [x] **Phase 12: Settings & System** - Command palette, shortcut overlay, settings panel, themes, project management, session export, system tray
-- [ ] **Phase 13: Accessibility & Onboarding** - Keyboard navigation, screen reader labels, colorblind-safe indicators, auto-updater, onboarding flow
+- [x] **Phase 13: Accessibility & Onboarding** - Keyboard navigation, screen reader labels, colorblind-safe indicators, auto-updater, onboarding flow
 
 ## Phase Details
 
