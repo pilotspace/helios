@@ -281,6 +281,19 @@ impl MemoryService {
         Arc::clone(&self.port)
     }
 
+    /// Store a memory entry, respecting the project pause state.
+    ///
+    /// Returns `Ok(None)` without persisting if the entry's project is paused.
+    /// Otherwise delegates to the underlying [`MemoryPort::store`] and returns
+    /// the entry id wrapped in `Some`.
+    pub async fn store(&self, entry: MemoryEntry) -> Result<Option<String>, MemoryError> {
+        if self.is_paused(&entry.project_id).await {
+            return Ok(None);
+        }
+        let id = self.port.store(entry).await?;
+        Ok(Some(id))
+    }
+
     /// Set the storage path, rejecting project-committed overrides.
     ///
     /// Only `User` and `Enterprise` settings sources are allowed to change
@@ -534,25 +547,37 @@ mod tests {
         svc.toggle_pause("proj-a").await;
         assert!(svc.is_paused("proj-a").await, "project should be paused");
 
-        // Attempt to store — should be rejected because paused
+        // Attempt to store via MemoryService::store — should return Ok(None)
         let entry = make_entry("e1", "proj-a", "should not persist");
-        // We test via the service: store should check pause first
-        let port = svc.arc_port();
-        // When paused, the caller (IPC layer) checks is_paused before calling port.store().
-        // But the plan says "store() when is_paused returns true -> entry not persisted".
-        // We test that is_paused is correctly reporting pause state.
-        assert!(svc.is_paused("proj-a").await);
+        let result = svc.store(entry).await.expect("store call should not error");
+        assert!(
+            result.is_none(),
+            "store should return None when project is paused"
+        );
 
-        // For the in-memory test, verify that a store + list doesn't persist
-        // if we guard by is_paused (which is the expected usage pattern).
-        if !svc.is_paused("proj-a").await {
-            port.store(entry).await.expect("store");
-        }
+        // Verify nothing was persisted
+        let port = svc.arc_port();
         let entries = port.list("proj-a").await.expect("list");
         assert!(
             entries.is_empty(),
             "no entries should be stored when project is paused"
         );
+
+        // Unpause and verify store works
+        svc.toggle_pause("proj-a").await;
+        assert!(!svc.is_paused("proj-a").await, "project should be unpaused");
+
+        let entry2 = make_entry("e2", "proj-a", "should persist now");
+        let result2 = svc.store(entry2).await.expect("store after unpause");
+        assert_eq!(
+            result2,
+            Some("e2".to_string()),
+            "store should return Some(id) when not paused"
+        );
+
+        let entries2 = port.list("proj-a").await.expect("list after unpause");
+        assert_eq!(entries2.len(), 1, "entry should persist after unpause");
+        assert_eq!(entries2[0].content, "should persist now");
     }
 
     // Test 11: toggle_pause flips pause state; reset_project deletes all entries
