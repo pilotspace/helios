@@ -10,3 +10,4 @@ export { useComposerStore } from "./composer-store";
 export { useSessionStore } from "./session-store";
 export { useModelStore } from "./model-store";
 export { useArtifactStore } from "./artifact-store";
+export { useAgentStore } from "./agent-store";
