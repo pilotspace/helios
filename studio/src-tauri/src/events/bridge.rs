@@ -13,12 +13,77 @@
 //! Studio-local events emitted directly by `MemoryService` IPC handlers.
 //! They do NOT pass through the AgentEvent bridge — no match arm needed here.
 
+use std::cell::Cell;
+
 use helios_core::{
     event::{AgentEvent, StreamEvent},
     model::ContentBlock,
 };
 
 use super::StudioEvent;
+
+/// Number of distinct hue slots for subagent pill colouring.
+const HUE_SLOT_COUNT: u32 = 5;
+
+/// Maximum length of `prompt_preview` in [`StudioEvent::SubagentSpawned`].
+///
+/// Enforces T-10-01 threat mitigation: never expose full subagent prompt
+/// to the frontend wire.
+const PROMPT_PREVIEW_MAX_CHARS: usize = 200;
+
+thread_local! {
+    /// Cycling counter for subagent pill hue assignment (0..5).
+    static NEXT_HUE: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Allocate the next hue index for a subagent pill, cycling through `0..5`.
+fn next_hue_index() -> u32 {
+    NEXT_HUE.with(|cell| {
+        let current = cell.get();
+        cell.set((current + 1) % HUE_SLOT_COUNT);
+        current
+    })
+}
+
+/// Truncate a string to at most `max_chars` **characters** (not bytes).
+///
+/// If the string is longer than `max_chars`, it is truncated and no
+/// ellipsis is appended (the frontend handles overflow display).
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
+/// Parse a subagent name from the Task tool input JSON.
+///
+/// Looks for `"subagent_type"` first, then `"name"`, falling back to
+/// `"subagent"` if neither key exists or the value is not a string.
+fn parse_subagent_name(input_json: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(input_json)
+        .ok()
+        .and_then(|v| {
+            v.get("subagent_type")
+                .or_else(|| v.get("name"))
+                .and_then(|val| val.as_str().map(String::from))
+        })
+        .unwrap_or_else(|| "subagent".to_string())
+}
+
+/// Parse a prompt preview from the Task tool input JSON.
+///
+/// Looks for `"description"` first, then `"prompt"`, falling back to the
+/// raw `input_json` string itself.
+fn parse_prompt_preview(input_json: &str) -> String {
+    let raw = serde_json::from_str::<serde_json::Value>(input_json)
+        .ok()
+        .and_then(|v| {
+            v.get("description")
+                .or_else(|| v.get("prompt"))
+                .and_then(|val| val.as_str().map(String::from))
+        })
+        .unwrap_or_else(|| input_json.to_string());
+
+    truncate_chars(&raw, PROMPT_PREVIEW_MAX_CHARS)
+}
 
 /// Convert an [`AgentEvent`] to zero or more [`StudioEvent`]s.
 ///
@@ -35,7 +100,28 @@ use super::StudioEvent;
 /// the caller retains ownership and can forward the same event to other
 /// sinks (TUI, NDJSON log) without cloning the whole enum.
 pub fn to_studio_events(event: &AgentEvent) -> Vec<StudioEvent> {
-    to_studio_event(event).into_iter().collect()
+    match event {
+        AgentEvent::ToolCall { call } if call.name == "Task" => {
+            let input_json =
+                serde_json::to_string(&call.input).unwrap_or_else(|_| "{}".to_string());
+
+            let tool_dispatch = StudioEvent::ToolDispatch {
+                call_id: call.id.to_string(),
+                tool_name: call.name.clone(),
+                input_preview: input_json.clone(),
+            };
+
+            let subagent_spawned = StudioEvent::SubagentSpawned {
+                subagent_id: call.id.to_string(),
+                name: parse_subagent_name(&input_json),
+                prompt_preview: parse_prompt_preview(&input_json),
+                hue_index: next_hue_index(),
+            };
+
+            vec![tool_dispatch, subagent_spawned]
+        },
+        _ => to_studio_event(event).into_iter().collect(),
+    }
 }
 
 /// Convert an [`AgentEvent`] to zero or one [`StudioEvent`].
@@ -371,8 +457,12 @@ mod tests {
             .map(|e| serde_json::to_string(e).expect("serialize StudioEvent"))
             .collect();
 
-        let has_tool_dispatch = jsons.iter().any(|j| j.contains("\"type\":\"tool_dispatch\""));
-        let has_subagent_spawned = jsons.iter().any(|j| j.contains("\"type\":\"subagent_spawned\""));
+        let has_tool_dispatch = jsons
+            .iter()
+            .any(|j| j.contains("\"type\":\"tool_dispatch\""));
+        let has_subagent_spawned = jsons
+            .iter()
+            .any(|j| j.contains("\"type\":\"subagent_spawned\""));
 
         assert!(has_tool_dispatch, "Should include a tool_dispatch event");
         assert!(

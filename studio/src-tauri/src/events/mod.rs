@@ -227,6 +227,55 @@ pub enum StudioEvent {
         /// Machine-readable error code for programmatic handling.
         code: String,
     },
+
+    /// A subagent (Task tool) was spawned by the agent.
+    ///
+    /// Synthesised in the bridge from `ToolDispatch` when `tool_name == "Task"`.
+    /// Frontend renders this as a coloured pill inline in the chat transcript.
+    SubagentSpawned {
+        /// Unique identifier for this subagent instance (matches the tool call ID).
+        subagent_id: String,
+        /// Subagent name (e.g., `"@researcher"`). Parsed from the Task tool input;
+        /// falls back to `"subagent"` if the input cannot be parsed.
+        name: String,
+        /// First ~200 characters of the subagent prompt (truncated for T-10-01
+        /// threat mitigation -- never expose full subagent prompt to frontend wire).
+        prompt_preview: String,
+        /// Colour index `0..5` for pill rendering, assigned via a cycling counter.
+        hue_index: u32,
+    },
+
+    /// A per-turn checkpoint was created after an assistant turn completed.
+    ///
+    /// Stored as in-memory snapshots (real Lunaris Episodes deferred to future
+    /// milestone). Frontend uses these for the Cmd+Shift+Z rewind menu.
+    CheckpointCreated {
+        /// UUID for this checkpoint.
+        checkpoint_id: String,
+        /// Sequential turn number in the conversation.
+        turn_index: u32,
+        /// Message IDs included up to this checkpoint.
+        message_ids: Vec<String>,
+        /// Current artifact version IDs at this checkpoint.
+        artifact_version_ids: Vec<String>,
+        /// Unix timestamp in milliseconds when this checkpoint was created.
+        created_at: i64,
+    },
+
+    /// Spend cap warning -- emitted when session cost approaches or exceeds the
+    /// configured spend cap.
+    ///
+    /// Frontend renders a toast at 80 % and a blocking dialog at 100 %.
+    /// Enforcement happens in the backend cost tracker; this event is
+    /// display-only (T-10-02 accepted risk).
+    SpendCapWarning {
+        /// Current accumulated cost in USD for this session.
+        current_cost_usd: f64,
+        /// Configured spend cap in USD.
+        cap_usd: f64,
+        /// Percentage of cap consumed (`current / cap * 100`), e.g. `80.0`, `100.0`.
+        percentage: f64,
+    },
 }
 
 #[cfg(test)]
@@ -323,9 +372,27 @@ mod tests {
                 summary: "Prefers dark mode".into(),
                 entry_id: "mem1".into(),
             },
+            StudioEvent::SubagentSpawned {
+                subagent_id: "sa1".into(),
+                name: "@researcher".into(),
+                prompt_preview: "Research Rust async patterns".into(),
+                hue_index: 0,
+            },
+            StudioEvent::CheckpointCreated {
+                checkpoint_id: "cp1".into(),
+                turn_index: 3,
+                message_ids: vec!["m1".into(), "m2".into()],
+                artifact_version_ids: vec!["v1".into()],
+                created_at: 1714000000000,
+            },
+            StudioEvent::SpendCapWarning {
+                current_cost_usd: 4.0,
+                cap_usd: 5.0,
+                percentage: 80.0,
+            },
         ];
 
-        assert_eq!(variants.len(), 18, "must cover all 18 StudioEvent variants");
+        assert_eq!(variants.len(), 21, "must cover all 21 StudioEvent variants");
 
         for variant in &variants {
             let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
@@ -401,5 +468,101 @@ mod tests {
         let json = serde_json::to_string(&ev).expect("serialize");
         assert!(json.contains("\"type\":\"error\""), "wrong tag: {json}");
         assert!(json.contains("timeout"), "missing message: {json}");
+    }
+
+    #[test]
+    fn test_subagent_spawned_wire_format() {
+        let ev = StudioEvent::SubagentSpawned {
+            subagent_id: "sa1".into(),
+            name: "@researcher".into(),
+            prompt_preview: "Research patterns".into(),
+            hue_index: 2,
+        };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"subagent_spawned\""),
+            "wrong tag: {json}"
+        );
+        assert!(json.contains("@researcher"), "missing name: {json}");
+        assert!(
+            json.contains("\"hue_index\":2"),
+            "missing hue_index: {json}"
+        );
+
+        // Round-trip
+        let round_trip: StudioEvent =
+            serde_json::from_str(&json).expect("deserialize SubagentSpawned");
+        let json2 = serde_json::to_string(&round_trip).expect("re-serialize");
+        assert_eq!(json, json2);
+    }
+
+    #[test]
+    fn test_checkpoint_created_wire_format() {
+        let ev = StudioEvent::CheckpointCreated {
+            checkpoint_id: "cp1".into(),
+            turn_index: 5,
+            message_ids: vec!["m1".into(), "m2".into()],
+            artifact_version_ids: vec!["v1".into()],
+            created_at: 1714000000000,
+        };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"checkpoint_created\""),
+            "wrong tag: {json}"
+        );
+        assert!(
+            json.contains("\"turn_index\":5"),
+            "missing turn_index: {json}"
+        );
+        assert!(json.contains("\"m1\""), "missing message_id: {json}");
+
+        // Round-trip
+        let round_trip: StudioEvent =
+            serde_json::from_str(&json).expect("deserialize CheckpointCreated");
+        let json2 = serde_json::to_string(&round_trip).expect("re-serialize");
+        assert_eq!(json, json2);
+    }
+
+    #[test]
+    fn test_spend_cap_warning_wire_format() {
+        let ev = StudioEvent::SpendCapWarning {
+            current_cost_usd: 4.0,
+            cap_usd: 5.0,
+            percentage: 80.0,
+        };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"spend_cap_warning\""),
+            "wrong tag: {json}"
+        );
+        assert!(
+            json.contains("\"percentage\":80.0"),
+            "missing percentage: {json}"
+        );
+
+        // Round-trip
+        let round_trip: StudioEvent =
+            serde_json::from_str(&json).expect("deserialize SpendCapWarning");
+        let json2 = serde_json::to_string(&round_trip).expect("re-serialize");
+        assert_eq!(json, json2);
+    }
+
+    /// Regression guard: CostUpdate still round-trips unchanged after adding new variants.
+    #[test]
+    fn test_cost_update_regression_round_trip() {
+        let ev = StudioEvent::CostUpdate {
+            input_tokens: 500,
+            output_tokens: 200,
+            cost_usd: 0.015,
+            steps: 3,
+        };
+        let json = serde_json::to_string(&ev).expect("serialize");
+        assert!(
+            json.contains("\"type\":\"cost_update\""),
+            "wrong tag: {json}"
+        );
+        let round_trip: StudioEvent = serde_json::from_str(&json).expect("deserialize CostUpdate");
+        let json2 = serde_json::to_string(&round_trip).expect("re-serialize");
+        assert_eq!(json, json2);
     }
 }
