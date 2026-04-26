@@ -8,6 +8,10 @@
 //! Phase-specific events (`ArtifactCreated`, `ApprovalRequest`,
 //! `SessionResumed`) have no `AgentEvent` source yet — they will be wired
 //! in Phases 6 and 10 respectively.
+//!
+//! Note: [`StudioEvent::MemoryRecalled`] and [`StudioEvent::MemoryWritten`] are
+//! Studio-local events emitted directly by `MemoryService` IPC handlers.
+//! They do NOT pass through the AgentEvent bridge — no match arm needed here.
 
 use helios_core::{
     event::{AgentEvent, StreamEvent},
