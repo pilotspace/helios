@@ -39,6 +39,8 @@ import { useEventStream } from "../../hooks/use-event-stream";
 import { useIncognito } from "../../hooks/use-incognito";
 import { useSessionStore } from "@/stores/session-store";
 import { PermissionModePill } from "./PermissionModePill";
+import { useContextualTip } from "@/hooks/use-contextual-tip";
+import { ContextualTip } from "@/components/onboarding/ContextualTip";
 
 /** Placeholder strings that rotate on an 8-second interval. */
 const PLACEHOLDERS = [
@@ -72,6 +74,7 @@ export function Composer() {
 
   const { sendMessage, stopGeneration } = useEventStream();
   const { isIncognito, toggle: toggleIncognito } = useIncognito();
+  const { canShowTip, showTip, activeTips, onDismiss: dismissTip } = useContextualTip();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composerWrapperRef = useRef<HTMLDivElement>(null);
@@ -262,9 +265,16 @@ export function Composer() {
       if (newValue.endsWith("@") && newValue.length > (text?.length ?? 0)) {
         setMentionInitialCategory(null);
         setMentionMenuOpen(true);
+        // tip-at-mention: show on first "@" typed
+        if (canShowTip("tip-at-mention")) showTip("tip-at-mention");
+      }
+
+      // tip-slash-menu: show on first "/" typed
+      if (newValue.endsWith("/") && newValue.length > (text?.length ?? 0)) {
+        if (canShowTip("tip-slash-menu")) showTip("tip-slash-menu");
       }
     },
-    [setText, setMentionMenuOpen, text],
+    [setText, setMentionMenuOpen, text, canShowTip, showTip],
   );
 
   // ---------------------------------------------------------------------------
@@ -337,7 +347,7 @@ export function Composer() {
         initialCategory={mentionInitialCategory}
       />
 
-      {/* Composer chrome — drag-drop target (03-07) */}
+      {/* Composer chrome — drag-drop target (03-07); position:relative for contextual tip anchoring */}
       <div
         ref={composerWrapperRef}
         className="relative flex flex-col"
@@ -402,6 +412,26 @@ export function Composer() {
           />
         )}
 
+        {/* Contextual tips — tip-slash-menu and tip-at-mention */}
+        {activeTips.has("tip-slash-menu") && (
+          <div style={{ position: "absolute", bottom: "calc(100% + 8px)", left: "var(--spacing-md)", zIndex: 10 }}>
+            <ContextualTip
+              id="tip-slash-menu"
+              body="Type / to access commands like /plan, /remember, and /diff."
+              onDismiss={() => dismissTip("tip-slash-menu")}
+            />
+          </div>
+        )}
+        {activeTips.has("tip-at-mention") && (
+          <div style={{ position: "absolute", bottom: "calc(100% + 8px)", left: "var(--spacing-md)", zIndex: 10 }}>
+            <ContextualTip
+              id="tip-at-mention"
+              body="Use @ to attach files, past artifacts, or memory to your message."
+              onDismiss={() => dismissTip("tip-at-mention")}
+            />
+          </div>
+        )}
+
         {/* Textarea row — paste handler wired for image/file paste (03-07) */}
         <textarea
           ref={textareaRef}
@@ -414,6 +444,13 @@ export function Composer() {
           placeholder={placeholder}
           aria-label="Message Helios"
           aria-multiline="true"
+          aria-describedby={
+            activeTips.has("tip-slash-menu")
+              ? "tooltip-tip-slash-menu"
+              : activeTips.has("tip-at-mention")
+              ? "tooltip-tip-at-mention"
+              : undefined
+          }
           rows={1}
           className="w-full resize-none border-none outline-none text-[var(--color-fg-primary)] placeholder:text-[var(--color-fg-tertiary)]"
           style={{

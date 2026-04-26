@@ -23,6 +23,8 @@ import { VersionTimeline } from "./VersionTimeline";
 import { EmptyState } from "./EmptyState";
 import { SizeLimitBanner } from "./SizeLimitBanner";
 import { DiffView } from "./diff";
+import { useContextualTip } from "@/hooks/use-contextual-tip";
+import { ContextualTip } from "@/components/onboarding/ContextualTip";
 
 /** Content size limits per artifact kind (bytes). ART-19. */
 const SIZE_LIMITS: Record<string, number> = {
@@ -106,6 +108,12 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
     currentTab.contentSize > sizeLimit;
 
   // ---------------------------------------------------------------------------
+  // SESS-05: tip-artifact-pane — show once when first artifact is created
+  // ---------------------------------------------------------------------------
+  const { canShowTip, showTip, activeTips, onDismiss: dismissTip } = useContextualTip();
+  const artifactTipShownRef = useRef(false);
+
+  // ---------------------------------------------------------------------------
   // Soft-open toast state
   // ---------------------------------------------------------------------------
   const [toastVisible, setToastVisible] = useState(false);
@@ -150,8 +158,14 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
         dismissToast();
         toastTimerRef.current = null;
       }, TOAST_DURATION_MS);
+
+      // SESS-05: show tip-artifact-pane on first artifact created
+      if (!artifactTipShownRef.current && canShowTip("tip-artifact-pane")) {
+        artifactTipShownRef.current = true;
+        showTip("tip-artifact-pane");
+      }
     }
-  }, [tabs.length, dismissToast]);
+  }, [tabs.length, dismissToast, canShowTip, showTip]);
 
   // Cleanup toast timer on unmount
   useEffect(() => {
@@ -227,6 +241,17 @@ export function ArtifactPane({ children }: ArtifactPaneProps) {
           </>
         )}
       </div>
+
+      {/* SESS-05: tip-artifact-pane -- anchored top-left of pane on first artifact */}
+      {activeTips.has("tip-artifact-pane") && (
+        <div style={{ position: "absolute", top: "56px", left: "var(--spacing-md, 16px)", zIndex: 20 }}>
+          <ContextualTip
+            id="tip-artifact-pane"
+            body="Your artifact lives here. Click to edit, or drag the gutter to resize."
+            onDismiss={() => dismissTip("tip-artifact-pane")}
+          />
+        </div>
+      )}
 
       {/* Soft-open toast -- anchored bottom-right, outside content flow */}
       {toastVisible && (

@@ -12,6 +12,9 @@ import { useArtifactStore } from "../../stores/artifact-store";
 import { SettingsPanel } from "../settings/SettingsPanel";
 // SettingsOverlay (Phase 5 temporary) retained in settings/index.ts but no longer
 // rendered in Shell — replaced by SettingsPanel per Plan 12-05 (SET-03).
+import { FirstLaunchScreen } from "../onboarding/FirstLaunchScreen";
+import { useModelStore } from "../../stores/model-store";
+import { isFirstLaunchDismissed } from "@/lib/onboarding";
 import { CommandPalette, ShortcutOverlay } from "../palette";
 import { detachArtifact } from "../artifact/DetachWindow";
 import { ContextWindowMeter } from "../agent/ContextWindowMeter";
@@ -68,6 +71,16 @@ type UpdateCheckResult =
 export function Shell() {
   // Settings overlay -- temporary for Phase 5, replaced by Phase 12 (SET-03)
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // ---------------------------------------------------------------------------
+  // SESS-05: First-launch screen — shown when no providers configured
+  // Dismissed on first provider added or when user clicks "Skip for now".
+  // ---------------------------------------------------------------------------
+  const providers = useModelStore((s) => s.providers);
+  const [firstLaunchDismissed, setFirstLaunchDismissed] = useState(
+    () => isFirstLaunchDismissed(),
+  );
+  const showFirstLaunch = !firstLaunchDismissed && providers.length === 0;
 
   // ---------------------------------------------------------------------------
   // SHL-07: Silent launch-time update check (non-blocking, 2s delay)
@@ -293,6 +306,19 @@ export function Shell() {
             )}
           </div>
         </div>
+
+        {/* SESS-05: First-launch screen -- shown when no providers configured */}
+        {showFirstLaunch && (
+          <FirstLaunchScreen
+            onAddKeys={() => {
+              setFirstLaunchDismissed(true);
+              setSettingsOpen(true);
+            }}
+            onSkip={() => {
+              setFirstLaunchDismissed(true);
+            }}
+          />
+        )}
 
         {/* Settings panel -- Phase 12 (SET-03) replaces Phase 5 SettingsOverlay */}
         <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
