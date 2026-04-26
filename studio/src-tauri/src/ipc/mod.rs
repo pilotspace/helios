@@ -5,6 +5,7 @@
 //! Real session, artifact, and model commands are added in their
 //! respective phases (3, 5, 6, 10, 11).
 
+pub mod agent;
 pub mod artifact;
 pub mod health;
 pub mod memory;
