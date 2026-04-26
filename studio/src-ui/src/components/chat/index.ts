@@ -23,3 +23,7 @@ export { CitationExpansionPanel } from "./CitationExpansionPanel";
 export { PermissionModePill } from "./PermissionModePill";
 export { PlanApprovalDialog } from "./PlanApprovalDialog";
 export type { PlanApprovalOption, PlanApprovalDialogProps } from "./PlanApprovalDialog";
+export { SubagentPill } from "./SubagentPill";
+export { SubagentOverlay } from "./SubagentOverlay";
+export { PhaseGroup } from "./PhaseGroup";
+export { ToolCallCard } from "./ToolCallCard";

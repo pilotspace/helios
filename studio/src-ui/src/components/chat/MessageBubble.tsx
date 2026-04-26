@@ -21,9 +21,12 @@ import { MessageActions } from "./MessageActions";
 import { AutoBadge } from "./AutoBadge";
 import { CitationChip } from "./CitationChip";
 import { CitationExpansionPanel } from "./CitationExpansionPanel";
+import { SubagentPill } from "./SubagentPill";
+import { PhaseGroup } from "./PhaseGroup";
 import { useMessageStore } from "../../stores/message-store";
 import { useComposerStore } from "../../stores/composer-store";
 import { useModelStore } from "../../stores/model-store";
+import { useAgentStore } from "../../stores/agent-store";
 import { useCitation } from "../../hooks/use-citation";
 import {
   Popover,
@@ -129,6 +132,16 @@ function AssistantBubble({
   const branchInfo = useMessageStore.getState().getBranchInfo(message.id);
   const citations = useCitation(message.id);
 
+  // Agent surface state — subagent pills and phase groups shown in last
+  // assistant bubble only (store has no per-message correlation; per-message
+  // attribution requires a schema extension out of scope for 10-08).
+  const subagents = useAgentStore((s) =>
+    isLastAssistant ? Array.from(s.subagents.values()) : [],
+  );
+  const phaseGroups = useAgentStore((s) =>
+    isLastAssistant ? s.phaseGroups : [],
+  );
+
   return (
     <div
       className="flex justify-start px-[var(--spacing-md)] py-[12px]"
@@ -162,6 +175,24 @@ function AssistantBubble({
             </span>
           )}
         </div>
+
+        {/* Subagent pills — inline at Task tool invocation points (AGT-04, AGT-05) */}
+        {subagents.length > 0 && (
+          <div className="flex flex-col gap-[4px] mt-[8px]">
+            {subagents.map((subagent) => (
+              <SubagentPill key={subagent.id} subagent={subagent} />
+            ))}
+          </div>
+        )}
+
+        {/* Phase-grouped tool calls (AGT-14, AGT-16) */}
+        {phaseGroups.length > 0 && (
+          <div className="flex flex-col gap-[6px] mt-[8px]">
+            {phaseGroups.map((group) => (
+              <PhaseGroup key={group.id} group={group} />
+            ))}
+          </div>
+        )}
 
         {/* Citation chip — 8px below assistant reply (mt-2) */}
         {citations.length > 0 && (
