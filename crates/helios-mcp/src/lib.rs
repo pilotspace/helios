@@ -40,6 +40,7 @@ pub use oauth::{
     KeychainStore, KeychainTokenStore, OAuthError, OAuthFlow, OAuthFlowState, OAuthTokens,
 };
 pub use registry::McpRegistry;
+pub use rmcp::{ServerHandler, ServiceExt, serve_server};
 pub use servers::artifact::{
     ApprovalAction, ApprovalGate, ArtifactServerBridge, AutoApproveGate, AutoRejectGate,
     HeliosArtifactServer,

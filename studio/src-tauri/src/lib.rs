@@ -18,6 +18,7 @@ pub mod services;
 
 use app_state::AppState;
 use specta_typescript::Typescript;
+use tauri::Manager as _;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 /// Path to the generated TypeScript bindings file, relative to the
@@ -131,11 +132,30 @@ pub fn run() -> Result<(), tauri::Error> {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(builder.invoke_handler())
+        .manage(AppState::new())
         .setup(move |app| {
             builder.mount_events(app);
+            // Initialise in-process built-in MCP servers asynchronously after
+            // the Tokio runtime is running. Errors are logged but do not abort
+            // app startup — the UI can display a degraded state.
+            let state: tauri::State<'_, AppState> = app.state();
+            // Clone the inner Arcs needed to outlive the setup closure.
+            let mcp: std::sync::Arc<tokio::sync::RwLock<crate::services::mcp::McpManager>> =
+                std::sync::Arc::clone(&state.mcp);
+            let artifacts: std::sync::Arc<
+                tokio::sync::RwLock<crate::app_state::ArtifactManager>,
+            > = std::sync::Arc::clone(&state.artifacts);
+            tauri::async_runtime::spawn(async move {
+                let artifact_port = artifacts.read().await.arc_port();
+                if let Err(e) = mcp.read().await.register_builtin_servers(artifact_port).await {
+                    tracing::error!(
+                        target: "helios-studio::mcp",
+                        "failed to register built-in MCP servers: {e}"
+                    );
+                }
+            });
             Ok(())
         })
-        .manage(AppState::new())
         .run(tauri::generate_context!())
 }
 

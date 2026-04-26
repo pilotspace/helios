@@ -37,12 +37,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use helios_mcp::McpServerConfig;
 use helios_mcp::client::{McpClient, McpToolAdvertisement};
-use helios_mcp::config::Transport;
+use helios_mcp::config::{StdioTransport, Transport};
 use helios_mcp::error::{McpError, McpResult};
+use helios_mcp::inprocess::InProcessTransportPair;
 use helios_mcp::oauth::{KeychainStore, KeychainTokenStore, OAuthError, OAuthFlow};
+use helios_mcp::servers::artifact::{
+    ApprovalGate, ArtifactServerBridge, AutoApproveGate, HeliosArtifactServer,
+};
+use helios_mcp::servers::memory::HeliosMemoryServer;
+use helios_mcp::servers::session::HeliosSessionServer;
 use helios_mcp::tool::namespace_deny_match;
+use helios_mcp::serve_server;
+use helios_tools_artifact::ArtifactPort;
+use serde_json::Value;
 use tokio::sync::{RwLock, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
@@ -120,6 +130,9 @@ struct ServerEntry {
     cancel: CancellationToken,
     /// In-flight OAuth session, if any.
     oauth_session: Option<PendingOAuth>,
+    /// Built-in servers (artifact, session, memory) cannot be removed via
+    /// [`McpManager::remove_server`] (T-11-05-1).
+    is_builtin: bool,
 }
 
 impl ServerEntry {
@@ -130,7 +143,105 @@ impl ServerEntry {
             client: None,
             cancel: CancellationToken::new(),
             oauth_session: None,
+            is_builtin: false,
         }
+    }
+
+    /// Construct a pre-connected built-in server entry.
+    fn new_builtin(config: McpServerConfig, client: Arc<McpClient>) -> Self {
+        Self {
+            config,
+            state: ConnectionState::Connected,
+            client: Some(client),
+            cancel: CancellationToken::new(),
+            oauth_session: None,
+            is_builtin: true,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ArtifactPortBridgeAdapter — wires ArtifactPort into ArtifactServerBridge
+// ---------------------------------------------------------------------------
+
+/// Adapts a [`helios_tools_artifact::ArtifactPort`] to the
+/// [`ArtifactServerBridge`] trait expected by [`HeliosArtifactServer`].
+///
+/// This adapter lives in the studio crate because only here do we have
+/// visibility into both `helios-tools-artifact` and `helios-mcp` —
+/// importing the former from `helios-mcp` directly would create a cycle.
+struct ArtifactPortBridgeAdapter {
+    port: Arc<dyn ArtifactPort>,
+}
+
+#[async_trait]
+impl ArtifactServerBridge for ArtifactPortBridgeAdapter {
+    async fn list(&self, session_id: &str, limit: Option<u32>) -> Result<Value, String> {
+        use std::str::FromStr;
+        use helios_tools_artifact::types::SessionId;
+        let sid = SessionId::from_str(session_id).map_err(|e| e.to_string())?;
+        let summaries = self.port.list(sid, limit).await.map_err(|e| e.to_string())?;
+        serde_json::to_value(summaries).map_err(|e| e.to_string())
+    }
+
+    async fn get(&self, artifact_id: &str) -> Result<Value, String> {
+        use std::str::FromStr;
+        use helios_tools_artifact::types::ArtifactId;
+        let aid = ArtifactId::from_str(artifact_id).map_err(|e| e.to_string())?;
+        let artifact = self.port.get_full(aid).await.map_err(|e| e.to_string())?;
+        serde_json::to_value(artifact).map_err(|e| e.to_string())
+    }
+
+    async fn create(
+        &self,
+        session_id: &str,
+        kind: &str,
+        title: &str,
+        content: &str,
+    ) -> Result<Value, String> {
+        use std::str::FromStr;
+        use helios_tools_artifact::types::{ArtifactKind, SessionId};
+        let sid = SessionId::from_str(session_id).map_err(|e| e.to_string())?;
+        // ArtifactKind uses snake_case serde; parse via JSON string literal.
+        let ak: ArtifactKind = serde_json::from_str(&format!("\"{kind}\""))
+            .map_err(|e| format!("invalid artifact kind `{kind}`: {e}"))?;
+        let (artifact_id, version_id) = self
+            .port
+            .create(sid, ak, title.to_string(), content.to_string())
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({
+            "artifact_id": artifact_id.to_string(),
+            "version_id": version_id.to_string(),
+        }))
+    }
+
+    async fn update(
+        &self,
+        artifact_id: &str,
+        content: &str,
+        description: Option<&str>,
+    ) -> Result<Value, String> {
+        use std::str::FromStr;
+        use helios_tools_artifact::types::ArtifactId;
+        let aid = ArtifactId::from_str(artifact_id).map_err(|e| e.to_string())?;
+        let (version_id, version_number) = self
+            .port
+            .update(aid, content.to_string(), description.map(str::to_string))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({
+            "version_id": version_id.to_string(),
+            "version_number": version_number,
+        }))
+    }
+
+    async fn history(&self, artifact_id: &str) -> Result<Value, String> {
+        use std::str::FromStr;
+        use helios_tools_artifact::types::ArtifactId;
+        let aid = ArtifactId::from_str(artifact_id).map_err(|e| e.to_string())?;
+        let artifact = self.port.get_full(aid).await.map_err(|e| e.to_string())?;
+        serde_json::to_value(artifact.versions).map_err(|e| e.to_string())
     }
 }
 
@@ -161,6 +272,31 @@ impl Inner {
         };
         // Fire-and-forget: if the channel is closed, we're shutting down.
         let _ = self.status_tx.try_send(payload);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helper: synthetic McpServerConfig for built-in in-process servers
+// ---------------------------------------------------------------------------
+
+/// Build a minimal [`McpServerConfig`] for an in-process built-in server.
+///
+/// The `transport` field is set to a dummy `Stdio` entry (the transport is
+/// never actually used — in-process servers connect via
+/// [`InProcessTransportPair`] in [`McpManager::register_builtin_servers`]).
+/// Only the `name` and `timeout_ms` fields are meaningful.
+fn builtin_config(name: &str) -> McpServerConfig {
+    McpServerConfig {
+        name: name.to_string(),
+        transport: Transport::Stdio(StdioTransport {
+            command: String::new(), // unused — transport is in-process
+            args: Vec::new(),
+            env: Default::default(),
+            cwd: None,
+        }),
+        disable: false,
+        timeout_ms: None, // use DEFAULT_TIMEOUT_MS
+        concurrency_safe: true,
     }
 }
 
@@ -631,8 +767,21 @@ impl McpManager {
     }
 
     /// Remove a registered server, cancelling any in-flight reconnect task.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError::Config`] if the server is not registered **or** if
+    /// it is a built-in server (T-11-05-1: built-ins cannot be removed).
     pub async fn remove_server(&self, name: &str) -> McpResult<()> {
         let mut guard = self.inner.write().await;
+        // T-11-05-1: guard against removing built-in servers.
+        if let Some(entry) = guard.servers.get(name)
+            && entry.is_builtin
+        {
+            return Err(McpError::Config(format!(
+                "built-in server `{name}` cannot be removed"
+            )));
+        }
         let entry = guard
             .servers
             .remove(name)
@@ -648,6 +797,132 @@ impl McpManager {
                 client.shutdown().await;
             });
         }
+        Ok(())
+    }
+
+    /// Register all 3 in-process built-in MCP servers.
+    ///
+    /// Creates in-process transport pairs for each server, spawns the server
+    /// task, and connects the client half. Built-in servers are marked
+    /// `is_builtin = true` and start in the `Connected` state.
+    ///
+    /// # Servers registered
+    ///
+    /// - `helios-artifact` — 5-verb artifact CRUD server (real tools).
+    /// - `helios-session` — skeleton (0 tools, MCP-06 deferred).
+    /// - `helios-memory`  — skeleton (0 tools, MCP-07 deferred).
+    ///
+    /// # Approval gate
+    ///
+    /// Uses [`AutoApproveGate`] for the artifact server in v1.0. The
+    /// production approval router (Plan 10 / MCP-05) will replace this
+    /// by injecting an `Arc<dyn ApprovalGate>` that calls `AppState::approval`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError::Config`] if the MCP initialize handshake fails for
+    /// any server.
+    pub async fn register_builtin_servers(
+        &self,
+        artifact_port: Arc<dyn ArtifactPort>,
+    ) -> McpResult<()> {
+        // ── 1. helios-artifact ───────────────────────────────────────────────
+        {
+            let bridge: Arc<dyn ArtifactServerBridge> =
+                Arc::new(ArtifactPortBridgeAdapter { port: artifact_port });
+            let approval: Arc<dyn ApprovalGate> = Arc::new(AutoApproveGate);
+            let artifact_server = HeliosArtifactServer::new(bridge, approval);
+
+            let (client_t, server_t) = InProcessTransportPair::with_default_buffer().split();
+
+            // Spawn server task (T-11-05-2: log errors; don't propagate).
+            tokio::spawn(async move {
+                if let Err(e) = serve_server(artifact_server, server_t).await {
+                    error!(
+                        target: "helios-studio::mcp",
+                        server = "helios-artifact",
+                        "in-process server error: {e}"
+                    );
+                }
+            });
+
+            let config = builtin_config("helios-artifact");
+            let client = Arc::new(McpClient::new(config.clone()));
+            client.connect_inprocess(client_t).await.map_err(|e| {
+                McpError::Config(format!("helios-artifact in-process handshake failed: {e}"))
+            })?;
+
+            let mut guard = self.inner.write().await;
+            guard.servers.insert(
+                "helios-artifact".to_string(),
+                ServerEntry::new_builtin(config, client),
+            );
+            guard.emit("helios-artifact", ConnectionState::Connected, None);
+        }
+
+        // ── 2. helios-session (skeleton) ─────────────────────────────────────
+        {
+            let session_server = HeliosSessionServer::new();
+            let (client_t, server_t) = InProcessTransportPair::with_default_buffer().split();
+
+            tokio::spawn(async move {
+                if let Err(e) = serve_server(session_server, server_t).await {
+                    error!(
+                        target: "helios-studio::mcp",
+                        server = "helios-session",
+                        "in-process server error: {e}"
+                    );
+                }
+            });
+
+            let config = builtin_config("helios-session");
+            let client = Arc::new(McpClient::new(config.clone()));
+            client.connect_inprocess(client_t).await.map_err(|e| {
+                McpError::Config(format!("helios-session in-process handshake failed: {e}"))
+            })?;
+
+            let mut guard = self.inner.write().await;
+            guard.servers.insert(
+                "helios-session".to_string(),
+                ServerEntry::new_builtin(config, client),
+            );
+            guard.emit("helios-session", ConnectionState::Connected, None);
+        }
+
+        // ── 3. helios-memory (skeleton) ──────────────────────────────────────
+        {
+            let memory_server = HeliosMemoryServer::new();
+            let (client_t, server_t) = InProcessTransportPair::with_default_buffer().split();
+
+            tokio::spawn(async move {
+                if let Err(e) = serve_server(memory_server, server_t).await {
+                    error!(
+                        target: "helios-studio::mcp",
+                        server = "helios-memory",
+                        "in-process server error: {e}"
+                    );
+                }
+            });
+
+            let config = builtin_config("helios-memory");
+            let client = Arc::new(McpClient::new(config.clone()));
+            client.connect_inprocess(client_t).await.map_err(|e| {
+                McpError::Config(format!("helios-memory in-process handshake failed: {e}"))
+            })?;
+
+            let mut guard = self.inner.write().await;
+            guard.servers.insert(
+                "helios-memory".to_string(),
+                ServerEntry::new_builtin(config, client),
+            );
+            guard.emit("helios-memory", ConnectionState::Connected, None);
+        }
+
+        info!(
+            target: "helios-studio::mcp",
+            "registered 3 built-in in-process MCP servers \
+             (helios-artifact, helios-session, helios-memory)"
+        );
         Ok(())
     }
 
@@ -1179,5 +1454,88 @@ mod tests {
             result.is_err(),
             "initiate_oauth on HTTP server without oauth config should return Err"
         );
+    }
+
+    // ── Test 15: remove_server rejects built-in servers (T-11-05-1) ──────────
+
+    #[tokio::test]
+    async fn remove_server_rejects_builtin_entries() {
+        let (tx, _rx) = mpsc::channel(64);
+        let mgr = McpManager::new(tx);
+
+        // Manually insert a synthetic built-in entry directly (bypasses the
+        // in-process handshake so tests don't need a running Tokio server).
+        {
+            let mut guard = mgr.inner.write().await;
+            let config = builtin_config("helios-artifact");
+            let client = Arc::new(McpClient::new(config.clone()));
+            guard.servers.insert(
+                "helios-artifact".to_string(),
+                ServerEntry::new_builtin(config, client),
+            );
+        }
+
+        // remove_server must reject the built-in.
+        let result = mgr.remove_server("helios-artifact").await;
+        assert!(
+            result.is_err(),
+            "remove_server must reject built-in server; got Ok unexpectedly"
+        );
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("cannot be removed"),
+            "error message must mention 'cannot be removed'; got: {err_msg}"
+        );
+
+        // The built-in must still be registered after the failed removal.
+        let servers = mgr.list_servers().await;
+        assert_eq!(
+            servers.len(),
+            1,
+            "built-in server must still be present after rejected remove"
+        );
+    }
+
+    // ── Test 16: register_builtin_servers wires 3 in-process servers ─────────
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn register_builtin_servers_wires_three_connected_servers() {
+        use helios_tools_artifact::InMemoryArtifactStore;
+
+        let (tx, _rx) = mpsc::channel(64);
+        let mgr = McpManager::new(tx);
+        let port: Arc<dyn helios_tools_artifact::ArtifactPort> =
+            Arc::new(InMemoryArtifactStore::new());
+
+        mgr.register_builtin_servers(port)
+            .await
+            .expect("register_builtin_servers must succeed");
+
+        let servers = mgr.list_servers().await;
+        assert_eq!(servers.len(), 3, "expected 3 built-in servers registered");
+
+        let names: Vec<_> = servers.iter().map(|(c, _)| c.name.as_str()).collect();
+        assert!(
+            names.contains(&"helios-artifact"),
+            "helios-artifact must be registered"
+        );
+        assert!(
+            names.contains(&"helios-session"),
+            "helios-session must be registered"
+        );
+        assert!(
+            names.contains(&"helios-memory"),
+            "helios-memory must be registered"
+        );
+
+        // All three must be Connected.
+        for (cfg, state) in &servers {
+            assert_eq!(
+                *state,
+                ConnectionState::Connected,
+                "built-in server {} must start Connected; got {state:?}",
+                cfg.name
+            );
+        }
     }
 }
