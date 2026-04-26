@@ -17,9 +17,7 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::services::agent::{
-    CheckpointService, CostTracker, PermissionCascade, SpendCapEnforcer,
-};
+use crate::services::agent::{CheckpointService, CostTracker, PermissionCascade, SpendCapEnforcer};
 use crate::services::keychain::KeychainService;
 use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
@@ -484,10 +482,7 @@ mod tests {
     #[test]
     fn test_agent_services_default_permission_mode_is_normal() {
         let services = AgentServices::new();
-        let mode = services
-            .permission_mode
-            .read()
-            .expect("lock not poisoned");
+        let mode = services.permission_mode.read().expect("lock not poisoned");
         assert_eq!(*mode, "normal");
     }
 

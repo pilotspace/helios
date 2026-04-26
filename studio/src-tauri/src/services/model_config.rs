@@ -165,21 +165,21 @@ pub fn validate_key_format(provider_id: &str, key: &str) -> Result<(), String> {
             } else {
                 Ok(())
             }
-        }
+        },
         "openai" | "azure_openai" => {
             if !key.starts_with("sk-") {
                 Err("OpenAI keys start with sk-. Check and try again.".into())
             } else {
                 Ok(())
             }
-        }
+        },
         "gemini" => {
             if key.len() < 10 {
                 Err("Gemini API keys are typically 39+ characters.".into())
             } else {
                 Ok(())
             }
-        }
+        },
         "bedrock" => {
             // AWS access key + secret key pair, format: AKIAXXXX:secretXXXX
             if !key.contains(':') {
@@ -187,7 +187,7 @@ pub fn validate_key_format(provider_id: &str, key: &str) -> Result<(), String> {
             } else {
                 Ok(())
             }
-        }
+        },
         // Local providers don't need key validation
         "ollama" | "vllm" | "lmstudio" => Ok(()),
         _ => Ok(()),
@@ -327,11 +327,7 @@ impl ProviderConfigStore {
         self.entries
             .iter()
             .filter(|e| e.status == ProviderStatus::Active)
-            .flat_map(|e| {
-                e.models
-                    .iter()
-                    .map(move |m| (e.id.clone(), m.clone()))
-            })
+            .flat_map(|e| e.models.iter().map(move |m| (e.id.clone(), m.clone())))
             .collect()
     }
 }
@@ -360,13 +356,18 @@ pub fn resolve_model(
     model_id: Option<&str>,
 ) -> Result<ResilientModelWrapper, String> {
     // Check if any providers are active at all
-    let has_active = config.list().iter().any(|e| e.status == ProviderStatus::Active);
+    let has_active = config
+        .list()
+        .iter()
+        .any(|e| e.status == ProviderStatus::Active);
 
     if !has_active {
         // Dev mode fallback: no providers configured, use MockModel
         tracing::warn!("No active providers configured — falling back to MockModel (dev mode)");
         let mock = helios_provider::MockModel::builder()
-            .push_text_turn("MockModel fallback: configure a provider in Settings to use real models.")
+            .push_text_turn(
+                "MockModel fallback: configure a provider in Settings to use real models.",
+            )
             .build();
         let wrapper = ResilientModelWrapper::new(Arc::new(mock), ResilienceConfig::default());
         return Ok(wrapper);
@@ -480,10 +481,9 @@ fn build_model_for_provider(
         },
         Provider::Ollama | Provider::VLLM | Provider::LMStudio => {
             // Local providers: use OpenAI-compatible endpoint, no API key
-            let endpoint = entry
-                .endpoint
-                .as_deref()
-                .ok_or_else(|| format!("No endpoint configured for local provider '{}'", entry.name))?;
+            let endpoint = entry.endpoint.as_deref().ok_or_else(|| {
+                format!("No endpoint configured for local provider '{}'", entry.name)
+            })?;
             let config = helios_provider::OpenAIConfig {
                 base_url: endpoint.to_string(),
                 api_key: SecretString::from(String::new()),
@@ -793,7 +793,10 @@ mod tests {
             // Each model must have a valid cost tier
             for model in &entry.models {
                 assert!(
-                    matches!(model.cost_tier, CostTier::Light | CostTier::Medium | CostTier::Heavy),
+                    matches!(
+                        model.cost_tier,
+                        CostTier::Light | CostTier::Medium | CostTier::Heavy
+                    ),
                     "model '{}' in provider '{}' has invalid cost tier",
                     model.id,
                     entry.id
@@ -857,10 +860,7 @@ mod tests {
             "anthropic is Active and has models; should return them"
         );
         for (provider_id, _model) in &active {
-            assert_eq!(
-                provider_id, "anthropic",
-                "only anthropic is Active"
-            );
+            assert_eq!(provider_id, "anthropic", "only anthropic is Active");
         }
     }
 
@@ -873,18 +873,27 @@ mod tests {
 
         store.set_has_key("openai", true);
         let entry = store.get("openai").expect("openai must exist");
-        assert!(entry.has_key, "has_key must be true after set_has_key(true)");
+        assert!(
+            entry.has_key,
+            "has_key must be true after set_has_key(true)"
+        );
 
         store.set_has_key("openai", false);
         let entry = store.get("openai").expect("openai must exist");
-        assert!(!entry.has_key, "has_key must be false after set_has_key(false)");
+        assert!(
+            !entry.has_key,
+            "has_key must be false after set_has_key(false)"
+        );
     }
 
     #[test]
     fn test_set_endpoint_updates_entry() {
         let mut store = ProviderConfigStore::new();
         let entry = store.get("ollama").expect("ollama must exist");
-        assert!(entry.endpoint.is_none(), "initially endpoint should be None");
+        assert!(
+            entry.endpoint.is_none(),
+            "initially endpoint should be None"
+        );
 
         store.set_endpoint("ollama", "http://localhost:11434".to_string());
         let entry = store.get("ollama").expect("ollama must exist");
@@ -912,7 +921,10 @@ mod tests {
     fn test_validate_key_format_anthropic_invalid() {
         // Behavior 2: sk-xxx should fail with hint about sk-ant-api03-
         let result = validate_key_format("anthropic", "sk-xxx");
-        assert!(result.is_err(), "Anthropic key without sk-ant- prefix must be rejected");
+        assert!(
+            result.is_err(),
+            "Anthropic key without sk-ant- prefix must be rejected"
+        );
         let err = result.unwrap_err();
         assert!(
             err.contains("sk-ant"),
@@ -986,7 +998,11 @@ mod tests {
         let entries = store.list();
         assert_eq!(entries.len(), 8, "must have 8 default providers");
         for entry in entries {
-            assert!(!entry.has_key, "initially has_key must be false for {}", entry.id);
+            assert!(
+                !entry.has_key,
+                "initially has_key must be false for {}",
+                entry.id
+            );
             assert_eq!(
                 entry.status,
                 ProviderStatus::Unconfigured,
@@ -1005,7 +1021,11 @@ mod tests {
         store.update_status("anthropic", ProviderStatus::Active);
         let entry = store.get("anthropic").expect("anthropic must exist");
         assert!(entry.has_key, "has_key must be true after add");
-        assert_eq!(entry.status, ProviderStatus::Active, "status must be Active after add");
+        assert_eq!(
+            entry.status,
+            ProviderStatus::Active,
+            "status must be Active after add"
+        );
     }
 
     #[test]
@@ -1054,7 +1074,10 @@ mod tests {
     #[test]
     fn test_set_default_model_valid() {
         let mut store = ProviderConfigStore::new();
-        assert!(store.default_model_id().is_none(), "initially no default model");
+        assert!(
+            store.default_model_id().is_none(),
+            "initially no default model"
+        );
         let result = store.set_default_model("claude-opus-4");
         assert!(result.is_ok(), "setting known model should succeed");
         assert_eq!(store.default_model_id(), Some("claude-opus-4"));
@@ -1140,7 +1163,11 @@ mod tests {
         let result = resolve_model(&store, &keychain, Some("claude-sonnet-4"));
         cleanup_keychain(&keychain, &["anthropic"]);
 
-        assert!(result.is_ok(), "resolve_model should succeed: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "resolve_model should succeed: {:?}",
+            result.err()
+        );
         let wrapper = result.expect("just checked");
         // ResilientModelWrapper.spec() delegates to primary
         let spec = wrapper.spec();
@@ -1168,7 +1195,11 @@ mod tests {
         let result = resolve_model(&store, &keychain, Some("gpt-4.1"));
         cleanup_keychain(&keychain, &["openai"]);
 
-        assert!(result.is_ok(), "resolve_model should succeed: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "resolve_model should succeed: {:?}",
+            result.err()
+        );
         let wrapper = result.expect("just checked");
         let spec = wrapper.spec();
         match spec {
@@ -1207,7 +1238,10 @@ mod tests {
 
         let result = resolve_model(&store, &keychain, None);
 
-        assert!(result.is_ok(), "resolve_model should fall back to MockModel");
+        assert!(
+            result.is_ok(),
+            "resolve_model should fall back to MockModel"
+        );
         let wrapper = result.expect("just checked");
         let spec = wrapper.spec();
         match spec {
@@ -1265,12 +1299,20 @@ mod tests {
 
         let result = resolve_model(&store, &keychain, Some("llama3"));
 
-        assert!(result.is_ok(), "resolve_model should succeed for local provider: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "resolve_model should succeed for local provider: {:?}",
+            result.err()
+        );
         let wrapper = result.expect("just checked");
         let spec = wrapper.spec();
         match spec {
             helios_core::model::ModelSpec::Single { provider, name, .. } => {
-                assert_eq!(*provider, Provider::OpenAI, "local providers route through OpenAI-compat");
+                assert_eq!(
+                    *provider,
+                    Provider::OpenAI,
+                    "local providers route through OpenAI-compat"
+                );
                 assert_eq!(name, "llama3");
             },
             other => panic!("expected Single spec, got: {other:?}"),

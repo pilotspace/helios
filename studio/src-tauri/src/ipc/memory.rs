@@ -97,10 +97,7 @@ async fn memory_list_inner(
     port: Arc<dyn MemoryPort>,
     project_id: String,
 ) -> Result<Vec<MemoryEntryResponse>, String> {
-    let entries = port
-        .list(&project_id)
-        .await
-        .map_err(|e| e.to_string())?;
+    let entries = port.list(&project_id).await.map_err(|e| e.to_string())?;
     Ok(entries.into_iter().map(MemoryEntryResponse::from).collect())
 }
 
@@ -126,13 +123,8 @@ async fn memory_search_inner(
 /// # Errors
 ///
 /// Returns `Err(String)` if the entry does not exist.
-async fn memory_delete_inner(
-    port: Arc<dyn MemoryPort>,
-    entry_id: String,
-) -> Result<(), String> {
-    port.delete(&entry_id)
-        .await
-        .map_err(|e| e.to_string())
+async fn memory_delete_inner(port: Arc<dyn MemoryPort>, entry_id: String) -> Result<(), String> {
+    port.delete(&entry_id).await.map_err(|e| e.to_string())
 }
 
 /// Update a memory entry's content.
@@ -366,8 +358,14 @@ pub async fn memory_update_settings(
     state: tauri::State<'_, crate::app_state::AppState>,
 ) -> Result<(), String> {
     let svc = state.memory_service.read().await;
-    memory_update_settings_inner(&svc, project_id, global_memory_enabled, storage_path, source)
-        .await
+    memory_update_settings_inner(
+        &svc,
+        project_id,
+        global_memory_enabled,
+        storage_path,
+        source,
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -458,9 +456,13 @@ mod tests {
         let entry = make_entry("e1", "proj-a", "original content");
         port.store(entry).await.expect("store");
 
-        memory_update_inner(port.clone(), "e1".to_string(), "updated content".to_string())
-            .await
-            .expect("memory_update_inner should succeed");
+        memory_update_inner(
+            port.clone(),
+            "e1".to_string(),
+            "updated content".to_string(),
+        )
+        .await
+        .expect("memory_update_inner should succeed");
 
         let list = memory_list_inner(port, "proj-a".to_string())
             .await
@@ -497,9 +499,18 @@ mod tests {
             .expect("memory_get_settings_inner should succeed");
 
         assert!(!result.is_paused, "default should not be paused");
-        assert!(!result.global_memory_enabled, "default global_memory_enabled is false");
-        assert!(result.storage_path.is_none(), "default storage_path is None");
-        assert!(!result.override_attempted, "default override_attempted is false");
+        assert!(
+            !result.global_memory_enabled,
+            "default global_memory_enabled is false"
+        );
+        assert!(
+            result.storage_path.is_none(),
+            "default storage_path is None"
+        );
+        assert!(
+            !result.override_attempted,
+            "default override_attempted is false"
+        );
     }
 
     // Test 7: memory_update_settings with storage_path + source=Project returns error containing "Security"
@@ -567,7 +578,10 @@ mod tests {
         let settings_before = memory_get_settings_inner(&svc, "proj-a".to_string())
             .await
             .expect("get_settings before");
-        assert!(!settings_before.override_attempted, "should be false initially");
+        assert!(
+            !settings_before.override_attempted,
+            "should be false initially"
+        );
 
         // Attempt a project-source storage path override (should fail)
         let _ = memory_update_settings_inner(

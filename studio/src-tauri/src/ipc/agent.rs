@@ -21,9 +21,7 @@
 use tauri::State;
 
 use crate::app_state::AppState;
-use crate::services::agent::{
-    AgentServiceError, CheckpointSnapshot, CostSummary, PermissionTier,
-};
+use crate::services::agent::{AgentServiceError, CheckpointSnapshot, CostSummary, PermissionTier};
 
 // ---------------------------------------------------------------------------
 // submit_approval (AGT-11)
@@ -217,10 +215,7 @@ pub async fn set_spend_cap(
 /// Returns `Err(String)` if the mode string is not recognized.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_permission_mode(
-    mode: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn set_permission_mode(mode: String, state: State<'_, AppState>) -> Result<(), String> {
     match mode.as_str() {
         "normal" | "plan" | "accept-edits" => {},
         other => {
@@ -256,9 +251,7 @@ pub async fn set_permission_mode(
 /// Returns `Err(String)` on internal state error (should not happen).
 #[tauri::command]
 #[specta::specta]
-pub async fn get_agent_cost(
-    state: State<'_, AppState>,
-) -> Result<CostSummary, String> {
+pub async fn get_agent_cost(state: State<'_, AppState>) -> Result<CostSummary, String> {
     let summary = state.agent_services.cost_tracker.summary();
     Ok(summary)
 }
@@ -299,8 +292,7 @@ mod tests {
             steps: 3,
         };
         let json = serde_json::to_string(&summary).expect("serialize CostSummary");
-        let round_trip: CostSummary =
-            serde_json::from_str(&json).expect("deserialize CostSummary");
+        let round_trip: CostSummary = serde_json::from_str(&json).expect("deserialize CostSummary");
         assert_eq!(round_trip.input_tokens, 1000);
         assert_eq!(round_trip.output_tokens, 500);
         assert_eq!(round_trip.steps, 3);

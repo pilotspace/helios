@@ -60,7 +60,10 @@ impl ConnectionState {
     /// Returns `true` when the current state allows disabling the server.
     #[must_use]
     pub fn can_disable(&self) -> bool {
-        matches!(self, Self::Connected | Self::Failed | Self::NeedsAuth | Self::Pending)
+        matches!(
+            self,
+            Self::Connected | Self::Failed | Self::NeedsAuth | Self::Pending
+        )
     }
 
     /// Returns `true` when a reconnect attempt is permitted from this state.
@@ -178,9 +181,18 @@ mod tests {
     #[test]
     fn pending_transitions_to_connected_failed_needsauth() {
         let p = ConnectionState::Pending;
-        assert_eq!(p.transition_to(ConnectionState::Connected).unwrap(), ConnectionState::Connected);
-        assert_eq!(p.transition_to(ConnectionState::Failed).unwrap(), ConnectionState::Failed);
-        assert_eq!(p.transition_to(ConnectionState::NeedsAuth).unwrap(), ConnectionState::NeedsAuth);
+        assert_eq!(
+            p.transition_to(ConnectionState::Connected).unwrap(),
+            ConnectionState::Connected
+        );
+        assert_eq!(
+            p.transition_to(ConnectionState::Failed).unwrap(),
+            ConnectionState::Failed
+        );
+        assert_eq!(
+            p.transition_to(ConnectionState::NeedsAuth).unwrap(),
+            ConnectionState::NeedsAuth
+        );
         assert!(p.transition_to(ConnectionState::Pending).is_err());
         assert!(p.transition_to(ConnectionState::Disabled).is_err());
     }
@@ -188,8 +200,14 @@ mod tests {
     #[test]
     fn failed_transitions_to_pending_disabled_only() {
         let f = ConnectionState::Failed;
-        assert_eq!(f.transition_to(ConnectionState::Pending).unwrap(), ConnectionState::Pending);
-        assert_eq!(f.transition_to(ConnectionState::Disabled).unwrap(), ConnectionState::Disabled);
+        assert_eq!(
+            f.transition_to(ConnectionState::Pending).unwrap(),
+            ConnectionState::Pending
+        );
+        assert_eq!(
+            f.transition_to(ConnectionState::Disabled).unwrap(),
+            ConnectionState::Disabled
+        );
         assert!(f.transition_to(ConnectionState::Connected).is_err());
         assert!(f.transition_to(ConnectionState::NeedsAuth).is_err());
         assert!(f.transition_to(ConnectionState::Failed).is_err());
@@ -198,8 +216,14 @@ mod tests {
     #[test]
     fn needsauth_transitions_to_pending_disabled_only() {
         let na = ConnectionState::NeedsAuth;
-        assert_eq!(na.transition_to(ConnectionState::Pending).unwrap(), ConnectionState::Pending);
-        assert_eq!(na.transition_to(ConnectionState::Disabled).unwrap(), ConnectionState::Disabled);
+        assert_eq!(
+            na.transition_to(ConnectionState::Pending).unwrap(),
+            ConnectionState::Pending
+        );
+        assert_eq!(
+            na.transition_to(ConnectionState::Disabled).unwrap(),
+            ConnectionState::Disabled
+        );
         assert!(na.transition_to(ConnectionState::Connected).is_err());
         assert!(na.transition_to(ConnectionState::Failed).is_err());
         assert!(na.transition_to(ConnectionState::NeedsAuth).is_err());
@@ -208,9 +232,18 @@ mod tests {
     #[test]
     fn connected_transitions_to_pending_failed_disabled() {
         let c = ConnectionState::Connected;
-        assert_eq!(c.transition_to(ConnectionState::Pending).unwrap(), ConnectionState::Pending);
-        assert_eq!(c.transition_to(ConnectionState::Failed).unwrap(), ConnectionState::Failed);
-        assert_eq!(c.transition_to(ConnectionState::Disabled).unwrap(), ConnectionState::Disabled);
+        assert_eq!(
+            c.transition_to(ConnectionState::Pending).unwrap(),
+            ConnectionState::Pending
+        );
+        assert_eq!(
+            c.transition_to(ConnectionState::Failed).unwrap(),
+            ConnectionState::Failed
+        );
+        assert_eq!(
+            c.transition_to(ConnectionState::Disabled).unwrap(),
+            ConnectionState::Disabled
+        );
         assert!(c.transition_to(ConnectionState::Connected).is_err());
         assert!(c.transition_to(ConnectionState::NeedsAuth).is_err());
     }
@@ -218,7 +251,10 @@ mod tests {
     #[test]
     fn disabled_transitions_to_pending_only() {
         let d = ConnectionState::Disabled;
-        assert_eq!(d.transition_to(ConnectionState::Pending).unwrap(), ConnectionState::Pending);
+        assert_eq!(
+            d.transition_to(ConnectionState::Pending).unwrap(),
+            ConnectionState::Pending
+        );
         assert!(d.transition_to(ConnectionState::Connected).is_err());
         assert!(d.transition_to(ConnectionState::Failed).is_err());
         assert!(d.transition_to(ConnectionState::NeedsAuth).is_err());
@@ -249,8 +285,7 @@ mod tests {
             error_message: None,
         };
         let json = serde_json::to_string(&payload).expect("serialize");
-        let round_trip: McpServerStatusPayload =
-            serde_json::from_str(&json).expect("deserialize");
+        let round_trip: McpServerStatusPayload = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(round_trip.server_name, "github");
         assert_eq!(round_trip.state, ConnectionState::Connected);
         assert!(round_trip.error_message.is_none());
@@ -265,8 +300,10 @@ mod tests {
         };
         let json = serde_json::to_string(&payload).expect("serialize");
         assert!(json.contains("connection refused"));
-        let round_trip: McpServerStatusPayload =
-            serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(round_trip.error_message.as_deref(), Some("connection refused"));
+        let round_trip: McpServerStatusPayload = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(
+            round_trip.error_message.as_deref(),
+            Some("connection refused")
+        );
     }
 }

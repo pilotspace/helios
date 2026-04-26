@@ -43,3 +43,8 @@ reqwest = { workspace = true }
 async-trait.workspace = true
 tauri-plugin-store         = "2"
 helios-tools-artifact      = { path = "../../crates/helios-tools-artifact" }
+helios-mcp                 = { path = "../../crates/helios-mcp" }
+
+[dev-dependencies]
+tokio      = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
+wiremock   = { workspace = true }

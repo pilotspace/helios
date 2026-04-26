@@ -22,8 +22,8 @@ use tauri::State;
 
 use crate::app_state::AppState;
 use crate::services::model_config::{
-    validate_endpoint_url, validate_key_format, ModelInfo, ProviderEntry, ProviderKind,
-    ProviderStatus,
+    ModelInfo, ProviderEntry, ProviderKind, ProviderStatus, validate_endpoint_url,
+    validate_key_format,
 };
 
 /// HTTP client timeout for provider validation calls (T-05-10).
@@ -72,9 +72,7 @@ fn provider_auth_header(provider_id: &str) -> (&'static str, fn(&str) -> String)
 /// Returns `Err(String)` on internal state error (should not happen).
 #[tauri::command]
 #[specta::specta]
-pub async fn list_providers(
-    state: State<'_, AppState>,
-) -> Result<Vec<ProviderEntry>, String> {
+pub async fn list_providers(state: State<'_, AppState>) -> Result<Vec<ProviderEntry>, String> {
     let store = state.models.read().await;
     Ok(store.list().to_vec())
 }
@@ -129,7 +127,7 @@ pub async fn add_provider(
                 .keychain
                 .set_key(&provider_id, &key)
                 .map_err(|e| format!("Keychain error: {e}"))?;
-        }
+        },
         Some(ProviderKind::Local) => {
             let ep = endpoint.ok_or("Endpoint URL required for local providers")?;
             validate_endpoint_url(&ep)?;
@@ -137,7 +135,7 @@ pub async fn add_provider(
             // Store endpoint in config
             let mut store = state.models.write().await;
             store.set_endpoint(&provider_id, ep);
-        }
+        },
         None => return Err(format!("Unknown provider: {provider_id}")),
     }
 
@@ -253,11 +251,10 @@ pub async fn validate_provider(
     match kind {
         ProviderKind::Cloud => validate_cloud_provider(&client, &provider_id, &api_key).await,
         ProviderKind::Local => {
-            let ep = endpoint.ok_or_else(|| {
-                format!("No endpoint configured for {name}. Add one first.")
-            })?;
+            let ep = endpoint
+                .ok_or_else(|| format!("No endpoint configured for {name}. Add one first."))?;
             validate_local_provider(&client, &name, &ep).await
-        }
+        },
     }
 }
 
@@ -277,7 +274,7 @@ async fn validate_cloud_provider(
                 models: vec![],
                 error: None,
             });
-        }
+        },
     };
 
     let (header_name, header_fn) = provider_auth_header(provider_id);
@@ -305,7 +302,7 @@ async fn validate_cloud_provider(
                 models: vec![],
                 error: Some(format!("Could not reach provider: {e}")),
             });
-        }
+        },
     };
 
     let status = response.status();
@@ -320,9 +317,7 @@ async fn validate_cloud_provider(
         return Ok(ValidationResult {
             success: false,
             models: vec![],
-            error: Some(
-                "Rate limited during validation. Wait 30s and try again.".into(),
-            ),
+            error: Some("Rate limited during validation. Wait 30s and try again.".into()),
         });
     }
     if !status.is_success() {
@@ -371,9 +366,7 @@ async fn validate_local_provider(
                 Ok(ValidationResult {
                     success: false,
                     models: vec![],
-                    error: Some(format!(
-                        "Endpoint timed out. Is {provider_name} running?"
-                    )),
+                    error: Some(format!("Endpoint timed out. Is {provider_name} running?")),
                 })
             } else {
                 Ok(ValidationResult {
@@ -384,7 +377,7 @@ async fn validate_local_provider(
                     )),
                 })
             }
-        }
+        },
     }
 }
 
@@ -398,9 +391,7 @@ async fn validate_local_provider(
 /// Returns `Err(String)` on internal state error (should not happen).
 #[tauri::command]
 #[specta::specta]
-pub async fn list_models(
-    state: State<'_, AppState>,
-) -> Result<Vec<ModelInfo>, String> {
+pub async fn list_models(state: State<'_, AppState>) -> Result<Vec<ModelInfo>, String> {
     let store = state.models.read().await;
     let models: Vec<ModelInfo> = store
         .all_active_models()
@@ -420,10 +411,7 @@ pub async fn list_models(
 /// Returns `Err(String)` if the model ID is not found.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_default_model(
-    state: State<'_, AppState>,
-    model_id: String,
-) -> Result<(), String> {
+pub async fn set_default_model(state: State<'_, AppState>, model_id: String) -> Result<(), String> {
     let mut store = state.models.write().await;
     store.set_default_model(&model_id)
 }

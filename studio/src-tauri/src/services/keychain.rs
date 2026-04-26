@@ -46,9 +46,7 @@ pub enum KeychainError {
 impl From<keyring::Error> for KeychainError {
     fn from(err: keyring::Error) -> Self {
         match err {
-            keyring::Error::NoEntry => {
-                KeychainError::NotFound("no entry in keychain".to_string())
-            },
+            keyring::Error::NoEntry => KeychainError::NotFound("no entry in keychain".to_string()),
             keyring::Error::NoStorageAccess(_) | keyring::Error::Ambiguous(_) => {
                 KeychainError::AccessDenied(err.to_string())
             },

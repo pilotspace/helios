@@ -761,7 +761,10 @@ mod tests {
     #[test]
     fn test_plan_mode_injection() {
         let instruction = build_mode_system_instruction("plan");
-        assert!(instruction.is_some(), "plan mode should produce an instruction");
+        assert!(
+            instruction.is_some(),
+            "plan mode should produce an instruction"
+        );
         let text = instruction.expect("instruction should exist");
         assert!(
             text.contains("You are in Plan mode"),
