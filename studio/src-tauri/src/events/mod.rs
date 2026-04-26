@@ -7,9 +7,14 @@
 //!
 //! # Bridge
 //!
-//! [`bridge::to_studio_event`] translates from `AgentEvent` to
-//! `Option<StudioEvent>`. Returning `None` means the event is
-//! intentionally not forwarded to the frontend.
+//! [`bridge::to_studio_events`] translates from `AgentEvent` to
+//! `Vec<StudioEvent>`. Some engine events expand to multiple studio
+//! events (e.g., `ToolCall { name: "Task" }` produces both
+//! `ToolDispatch` and `SubagentSpawned`). An empty vec means the
+//! event is intentionally not forwarded to the frontend.
+//!
+//! [`bridge::to_studio_event`] is the legacy single-event API
+//! returning `Option<StudioEvent>` — prefer `to_studio_events`.
 
 pub mod bridge;
 
