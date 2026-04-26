@@ -147,6 +147,8 @@ interface AgentState {
   // -- Spend cap (AGT-13) --
   spendCap: SpendCapConfig;
   setSpendCap(capUsd: number, fallbackModelId?: string): void;
+  /** Enable or disable the spend cap without changing its amount. */
+  setSpendCapEnabled(enabled: boolean): void;
   isCapReached(): boolean;
   isCapWarning(): boolean;
 }
@@ -563,6 +565,12 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
         fallbackModelId,
       },
     });
+  },
+
+  setSpendCapEnabled(enabled) {
+    set((state) => ({
+      spendCap: { ...state.spendCap, enabled },
+    }));
   },
 
   isCapReached() {
