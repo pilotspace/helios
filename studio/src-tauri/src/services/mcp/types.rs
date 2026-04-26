@@ -60,29 +60,26 @@ impl ConnectionState {
     /// Returns `true` when the current state allows disabling the server.
     #[must_use]
     pub fn can_disable(&self) -> bool {
-        // STUB: always returns false — tests should fail
-        false
+        matches!(self, Self::Connected | Self::Failed | Self::NeedsAuth | Self::Pending)
     }
 
     /// Returns `true` when a reconnect attempt is permitted from this state.
     #[must_use]
     pub fn can_reconnect(&self) -> bool {
-        // STUB: always returns false — tests should fail
-        false
+        matches!(self, Self::Failed | Self::Disabled)
     }
 
     /// Returns `true` when the state indicates OAuth is required.
     #[must_use]
     pub fn needs_auth(&self) -> bool {
-        // STUB: always returns false — tests should fail
-        false
+        matches!(self, Self::NeedsAuth)
     }
 
-    /// Returns `true` when the state is a terminal state.
+    /// Returns `true` when the state is a terminal state that requires explicit
+    /// action to leave (no automatic retries apply).
     #[must_use]
     pub fn is_terminal(&self) -> bool {
-        // STUB: always returns false — tests should fail
-        false
+        matches!(self, Self::Disabled)
     }
 
     /// Attempt a state transition, enforcing the guard matrix.
@@ -92,8 +89,22 @@ impl ConnectionState {
     /// Returns [`McpStateError::InvalidTransition`] when the transition is not
     /// permitted by the guard matrix.
     pub fn transition_to(&self, next: Self) -> Result<Self, McpStateError> {
-        // STUB: always succeeds — tests for invalid transitions should fail
-        Ok(next)
+        let allowed = match self {
+            Self::Pending => matches!(next, Self::Connected | Self::Failed | Self::NeedsAuth),
+            Self::Failed => matches!(next, Self::Pending | Self::Disabled),
+            Self::NeedsAuth => matches!(next, Self::Pending | Self::Disabled),
+            Self::Connected => matches!(next, Self::Pending | Self::Failed | Self::Disabled),
+            Self::Disabled => matches!(next, Self::Pending),
+        };
+
+        if allowed {
+            Ok(next)
+        } else {
+            Err(McpStateError::InvalidTransition {
+                from: *self,
+                to: next,
+            })
+        }
     }
 }
 
