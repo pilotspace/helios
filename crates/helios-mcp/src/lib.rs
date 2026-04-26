@@ -25,6 +25,7 @@ pub mod error;
 pub mod inprocess;
 pub mod oauth;
 pub mod registry;
+pub mod servers;
 pub mod tool;
 pub mod transport;
 
@@ -39,4 +40,10 @@ pub use oauth::{
     KeychainStore, KeychainTokenStore, OAuthError, OAuthFlow, OAuthFlowState, OAuthTokens,
 };
 pub use registry::McpRegistry;
+pub use servers::artifact::{
+    ApprovalAction, ApprovalGate, ArtifactServerBridge, AutoApproveGate, AutoRejectGate,
+    HeliosArtifactServer,
+};
+pub use servers::memory::HeliosMemoryServer;
+pub use servers::session::HeliosSessionServer;
 pub use tool::{McpTool, namespace_deny_match, namespace_tool, parse_mcp_name};

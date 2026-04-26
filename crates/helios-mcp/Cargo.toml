@@ -15,6 +15,7 @@ helios-core  = { path = "../helios-core" }
 # rmcp 1.5: client + stdio subprocess + streamable HTTP (+ SSE) + OAuth.
 rmcp = { version = "1.5", features = [
     "client",
+    "server",
     "client-side-sse",
     "transport-child-process",
     "transport-streamable-http-client-reqwest",
