@@ -16,11 +16,18 @@
  * - Click in readOnly mode calls onStartEditing to enter edit mode
  * - Cmd+Z/Y: Monaco native undo/redo (default behavior when editing)
  *
+ * Phase 8 (ART-08):
+ * - Right-click on selected text shows "Ask Helios to rewrite this selection"
+ * - CodeSelectionContextMenu wraps editor; Monaco's own contextmenu disabled when editing
+ * - useSurgicalRegen hook provides rewrite/explain prefill logic
+ *
  * Default export for React.lazy compatibility.
  */
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { LoadingFallback } from "./LoadingFallback";
+import { CodeSelectionContextMenu } from "../CodeSelectionContextMenu";
+import { useSurgicalRegen, type MonacoEditorLike } from "../../../hooks/use-surgical-regen";
 
 /** Props passed from RendererRouter. */
 interface CodeRendererProps {
@@ -84,6 +91,14 @@ export default function CodeRenderer({
 }: CodeRendererProps) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Monaco editor instance type from onMount
   const editorRef = useRef<any>(null);
+  const surgicalEditorRef = useRef<MonacoEditorLike | null>(null);
+  const [selectionActive, setSelectionActive] = useState(false);
+
+  // Surgical regen hook — provides rewrite/explain prefill for selected code
+  const { handleRewrite, handleExplain } = useSurgicalRegen(
+    artifactId,
+    surgicalEditorRef,
+  );
 
   /**
    * On mount, wire up click-to-edit behavior.
@@ -92,6 +107,13 @@ export default function CodeRenderer({
   const handleMount: OnMount = useCallback(
     (editor) => {
       editorRef.current = editor;
+      surgicalEditorRef.current = editor as unknown as MonacoEditorLike;
+
+      // Track selection changes for context menu visibility
+      editor.onDidChangeCursorSelection(() => {
+        const sel = editor.getSelection();
+        setSelectionActive(sel != null && !sel.isEmpty());
+      });
 
       // Click-to-edit: when readOnly, mouse down starts editing.
       // startEditing is idempotent (re-setting "editing" is harmless),
@@ -119,62 +141,76 @@ export default function CodeRenderer({
     [onContentChange],
   );
 
+  const editorElement = (
+    <Editor
+      height="100%"
+      language={language}
+      value={content}
+      theme="helios-dark"
+      beforeMount={handleBeforeMount}
+      onMount={handleMount}
+      onChange={onEdit ? handleChange : undefined}
+      loading={<LoadingFallback />}
+      options={{
+        readOnly: !onEdit,
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
+        wordWrap: "off",
+        automaticLayout: true,
+        folding: true,
+        fontSize: 13,
+        fontFamily:
+          "'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Consolas, monospace",
+        lineHeight: 1.6 * 13, // 1.6 ratio at 13px = ~20.8px
+        padding: { top: 16, bottom: 16 },
+        // Editing mode: show cursor line highlight; readOnly: none
+        renderLineHighlight: onEdit ? "gutter" : "none",
+        overviewRulerLanes: 0,
+        hideCursorInOverviewRuler: true,
+        overviewRulerBorder: false,
+        scrollbar: {
+          verticalScrollbarSize: 8,
+          horizontalScrollbarSize: 8,
+          useShadows: false,
+        },
+        // Disable Monaco's own context menu — Radix CodeSelectionContextMenu handles it
+        contextmenu: false,
+        quickSuggestions: false,
+        suggestOnTriggerCharacters: false,
+        parameterHints: { enabled: false },
+        tabCompletion: "off",
+        wordBasedSuggestions: "off",
+        links: true,
+        occurrencesHighlight: "off",
+        selectionHighlight: false,
+        codeLens: false,
+        inlayHints: { enabled: "off" },
+        // Cursor line background in editing mode: --accent-weak
+        ...(onEdit
+          ? {
+              lineHighlightBackground: "#E8833A33",
+            }
+          : {}),
+      }}
+    />
+  );
+
   return (
     <div
       data-testid={`code-renderer-${artifactId}`}
       className="h-full w-full"
     >
-      <Editor
-        height="100%"
-        language={language}
-        value={content}
-        theme="helios-dark"
-        beforeMount={handleBeforeMount}
-        onMount={handleMount}
-        onChange={onEdit ? handleChange : undefined}
-        loading={<LoadingFallback />}
-        options={{
-          readOnly: !onEdit,
-          minimap: { enabled: false },
-          scrollBeyondLastLine: false,
-          wordWrap: "off",
-          automaticLayout: true,
-          folding: true,
-          fontSize: 13,
-          fontFamily:
-            "'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Consolas, monospace",
-          lineHeight: 1.6 * 13, // 1.6 ratio at 13px = ~20.8px
-          padding: { top: 16, bottom: 16 },
-          // Editing mode: show cursor line highlight; readOnly: none
-          renderLineHighlight: onEdit ? "gutter" : "none",
-          overviewRulerLanes: 0,
-          hideCursorInOverviewRuler: true,
-          overviewRulerBorder: false,
-          scrollbar: {
-            verticalScrollbarSize: 8,
-            horizontalScrollbarSize: 8,
-            useShadows: false,
-          },
-          // Enable context menu in editing mode (needed for Phase 8 Plan 06)
-          contextmenu: onEdit,
-          quickSuggestions: false,
-          suggestOnTriggerCharacters: false,
-          parameterHints: { enabled: false },
-          tabCompletion: "off",
-          wordBasedSuggestions: "off",
-          links: true,
-          occurrencesHighlight: "off",
-          selectionHighlight: false,
-          codeLens: false,
-          inlayHints: { enabled: "off" },
-          // Cursor line background in editing mode: --accent-weak
-          ...(onEdit
-            ? {
-                lineHighlightBackground: "#E8833A33",
-              }
-            : {}),
-        }}
-      />
+      {onEdit ? (
+        <CodeSelectionContextMenu
+          hasSelection={selectionActive}
+          onRewrite={handleRewrite}
+          onExplain={handleExplain}
+        >
+          {editorElement}
+        </CodeSelectionContextMenu>
+      ) : (
+        editorElement
+      )}
     </div>
   );
 }
