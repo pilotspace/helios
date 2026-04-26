@@ -293,6 +293,61 @@ describe("useSessionStore", () => {
     expect(state.activeSessionId).toBeNull();
   });
 
+  // ---------------------------------------------------------------------------
+  // Incognito state (MEM-S02)
+  // ---------------------------------------------------------------------------
+
+  it("toggleIncognito sets incognito ON for a session; isIncognito returns true", () => {
+    const session = makeSession({ id: "s1" });
+    useSessionStore.getState().addSession(session);
+    const result = useSessionStore.getState().toggleIncognito("s1");
+    expect(result).toBe(true);
+    expect(useSessionStore.getState().isIncognito("s1")).toBe(true);
+  });
+
+  it("toggleIncognito again sets incognito OFF; isIncognito returns false", () => {
+    const session = makeSession({ id: "s1" });
+    useSessionStore.getState().addSession(session);
+    useSessionStore.getState().toggleIncognito("s1"); // ON
+    const result = useSessionStore.getState().toggleIncognito("s1"); // OFF
+    expect(result).toBe(false);
+    expect(useSessionStore.getState().isIncognito("s1")).toBe(false);
+  });
+
+  it("isIncognito returns false for unknown session id (default)", () => {
+    expect(useSessionStore.getState().isIncognito("unknown-id")).toBe(false);
+  });
+
+  it("removeSession also clears incognito state for that session", () => {
+    const session = makeSession({ id: "s1" });
+    useSessionStore.getState().addSession(session);
+    useSessionStore.getState().toggleIncognito("s1");
+    expect(useSessionStore.getState().isIncognito("s1")).toBe(true);
+    useSessionStore.getState().removeSession("s1");
+    expect(useSessionStore.getState().isIncognito("s1")).toBe(false);
+  });
+
+  it("clearSessions also clears all incognito state", () => {
+    const s1 = makeSession({ id: "s1" });
+    const s2 = makeSession({ id: "s2" });
+    useSessionStore.getState().addSession(s1);
+    useSessionStore.getState().addSession(s2);
+    useSessionStore.getState().toggleIncognito("s1");
+    useSessionStore.getState().toggleIncognito("s2");
+    useSessionStore.getState().clearSessions();
+    expect(useSessionStore.getState().incognitoSessions.size).toBe(0);
+  });
+
+  it("incognito state does not affect other sessions", () => {
+    const s1 = makeSession({ id: "s1" });
+    const s2 = makeSession({ id: "s2" });
+    useSessionStore.getState().addSession(s1);
+    useSessionStore.getState().addSession(s2);
+    useSessionStore.getState().toggleIncognito("s1");
+    expect(useSessionStore.getState().isIncognito("s1")).toBe(true);
+    expect(useSessionStore.getState().isIncognito("s2")).toBe(false);
+  });
+
   it("getGroupedSessions returns grouped sessions from store state", () => {
     const pinned = makeSession({
       id: "p1",

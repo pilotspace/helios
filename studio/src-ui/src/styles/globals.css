@@ -180,3 +180,16 @@ html, body, #root {
     opacity: 1;
   }
 }
+
+/* === Phase 9 — Incognito Mode Animations (MEM-S02) === */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [style*="animation: fadeIn"] {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}
