@@ -16,6 +16,22 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 // ---------------------------------------------------------------------------
+// jsdom polyfills — cmdk uses ResizeObserver + scrollIntoView internally
+// ---------------------------------------------------------------------------
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+// cmdk calls scrollIntoView on selected items; jsdom doesn't implement it
+if (typeof Element.prototype.scrollIntoView === "undefined") {
+  Element.prototype.scrollIntoView = () => {};
+}
+
+// ---------------------------------------------------------------------------
 // Mocks — prevent IPC/Tauri runtime errors in jsdom
 // ---------------------------------------------------------------------------
 
@@ -50,9 +66,12 @@ vi.mock("@tauri-apps/plugin-shell", () => ({
   open: vi.fn().mockResolvedValue(undefined),
 }));
 
-// Mock session store for Recent Chats group
-vi.mock("../../stores/session-store", () => ({
-  useSessionStore: vi.fn(() => ({
+// Mock session store for Recent Chats group.
+// useSessionStore is called as a selector: useSessionStore((s) => s.sessions)
+// fakeSessionStore must be hoisted so it is available inside the vi.mock factory
+// (vi.mock calls are hoisted above module body by Vitest at compile time).
+const { fakeSessionStore } = vi.hoisted(() => ({
+  fakeSessionStore: {
     sessions: [
       {
         id: "s1",
@@ -63,9 +82,25 @@ vi.mock("../../stores/session-store", () => ({
         projectId: null,
         parentSessionId: null,
       },
-    ],
+    ] as Array<{
+      id: string;
+      title: string;
+      pinned: boolean;
+      createdAt: string;
+      updatedAt: string;
+      projectId: null;
+      parentSessionId: null;
+    }>,
     addSession: vi.fn(),
-  })),
+    getState: () => ({ addSession: vi.fn() }),
+  },
+}));
+
+vi.mock("../../stores/session-store", () => ({
+  useSessionStore: vi.fn(
+    <T,>(selector: (s: typeof fakeSessionStore) => T) =>
+      selector(fakeSessionStore),
+  ),
 }));
 
 // ---------------------------------------------------------------------------
