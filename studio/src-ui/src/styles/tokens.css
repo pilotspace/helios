@@ -68,10 +68,70 @@
   --radius-full: 9999px;
 }
 
-/* === Light Mode Override === */
+/* === Phase 12 SET-04: Flat theme tokens (hex) ===
+ *
+ * next-themes applies class="dark" or class="light" to <html>.
+ * These flat tokens are the canonical SET-04 values consumed by
+ * Phase 12 components. The existing --color-* OKLCH tokens above
+ * are retained for backward compatibility with Phase 2–11 code.
+ *
+ * Dark theme is the default (root-level declarations).
+ */
+:root {
+  /* 13 dark-theme tokens */
+  --bg-deep: #0F0E0D;
+  --bg-panel: #1A1816;
+  --bg-raised: #24211E;
+  --border-subtle: #2A2724;
+  --border-strong: #3A3633;
+  --fg-primary: #F5F1EB;
+  --fg-secondary: #A8A29A;
+  --fg-tertiary: #6E6963;
+  --accent: #E8833A;
+  --accent-weak: #E8833A33;
+  --success: #5FB580;
+  --warning: #E0B050;
+  --error: #D96565;
+}
+
+/* 6 light-theme overrides — applied when next-themes sets class="light" on <html>.
+ * Must be outside any prefers-color-scheme media query so user-chosen Light
+ * mode applies regardless of OS dark/light setting. */
+:root.light {
+  --bg-deep: #FAF8F4;
+  --bg-panel: #FFFFFF;
+  --accent: #C06020;
+  --fg-primary: #1A1816;
+  --fg-secondary: #6E6963;
+  --border-subtle: #E5E1DA;
+}
+
+/* === Legacy --color-* Light Mode Override ===
+ *
+ * Explicit class overrides come first (unconditional).
+ * Media-query-driven system default follows for :root without explicit class.
+ */
+
+/* Explicit class wins regardless of OS setting */
+:root.light {
+  --color-bg-deep: #FAF8F4;
+  --color-bg-panel: #FFFFFF;
+  --color-accent: #C06020;
+  --color-accent-weak: oklch(48% 0.14 45 / 20%);
+  --color-fg-primary: #1A1816;
+  --color-fg-secondary: #6E6963;
+  --color-fg-tertiary: #A8A29A;
+  --color-border-subtle: #E8E4DE;
+  --color-border-strong: #D0CCC6;
+  --color-bg-raised: #F0EDE8;
+  --color-incognito-tint: #EDEAE4;
+
+  color-scheme: light;
+}
+
+/* System default: follow OS when no explicit class is set */
 @media (prefers-color-scheme: light) {
-  :root.light,
-  :root:not(.dark) {
+  :root:not(.dark):not(.light) {
     --color-bg-deep: #FAF8F4;
     --color-bg-panel: #FFFFFF;
     --color-accent: #C06020;
@@ -83,6 +143,16 @@
     --color-border-strong: #D0CCC6;
     --color-bg-raised: #F0EDE8;
     --color-incognito-tint: #EDEAE4;
+
+    /* Also override flat tokens for system-default light */
+    --bg-deep: #FAF8F4;
+    --bg-panel: #FFFFFF;
+    --accent: #C06020;
+    --fg-primary: #1A1816;
+    --fg-secondary: #6E6963;
+    --border-subtle: #E5E1DA;
+
+    color-scheme: light;
   }
 }
 
@@ -92,6 +162,24 @@
   color-scheme: dark;
 }
 
-:root.light {
-  color-scheme: light;
+/* === Phase 12 SET-04: Theme transition ===
+ *
+ * Smooth 200ms easeOutQuint transition for theme switching.
+ * Collapsed to 0ms for users who prefer reduced motion.
+ */
+*,
+*::before,
+*::after {
+  transition:
+    background-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms;
+  }
 }
