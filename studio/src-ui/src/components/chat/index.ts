@@ -20,3 +20,7 @@ export { RateLimitBanner } from "./RateLimitBanner";
 export { CircuitBreakerPill } from "./CircuitBreakerPill";
 export { CitationChip } from "./CitationChip";
 export { CitationExpansionPanel } from "./CitationExpansionPanel";
+export { SubagentPill } from "./SubagentPill";
+export { SubagentOverlay } from "./SubagentOverlay";
+export { PhaseGroup } from "./PhaseGroup";
+export { ToolCallCard } from "./ToolCallCard";
