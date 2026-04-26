@@ -43,6 +43,7 @@ use uuid::Uuid;
 
 use crate::app_state::{ActiveSession, AppState, SessionMeta, StoredMessage};
 use crate::events::StudioEvent;
+use crate::services::export::{ExportFormat, ExportResult, SessionExporter};
 
 /// Session metadata response for frontend consumption.
 /// Excludes internal fields (messages, titled) that the frontend doesn't need.
@@ -609,6 +610,48 @@ pub async fn stop_session(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
+// Export IPC command (Plan 12-02, SET-07)
+// ---------------------------------------------------------------------------
+
+/// Core export logic: look up session in manager, run exporter.
+///
+/// Extracted for testability without Tauri runtime dependency.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if `session_id` is not found in `manager`.
+pub(crate) fn export_session_from_manager(
+    manager: &crate::app_state::SessionManager,
+    session_id: &str,
+    format: ExportFormat,
+) -> Result<ExportResult, String> {
+    let session = manager
+        .get(session_id)
+        .ok_or_else(|| format!("Session not found: {session_id}"))?;
+    let messages = session.messages.clone();
+    Ok(SessionExporter::export(session, &messages, format))
+}
+
+/// Export a session as Markdown or JSON, returning the formatted content string.
+///
+/// The frontend receives the [`ExportResult`] and uses `tauri-plugin-dialog` +
+/// `tauri-plugin-fs` to save to disk or write to clipboard (Plan 12-08).
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the session does not exist in the session manager.
+#[tauri::command]
+#[specta::specta]
+pub async fn session_export(
+    session_id: String,
+    format: ExportFormat,
+    state: State<'_, AppState>,
+) -> Result<ExportResult, String> {
+    let sessions = state.sessions.read().await;
+    export_session_from_manager(&sessions, &session_id, format)
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -808,6 +851,91 @@ mod tests {
         assert!(
             instruction.is_none(),
             "unknown mode should not inject any instruction"
+        );
+    }
+
+    // =================================================================
+    // session_export IPC tests (Plan 12-02, SET-07)
+    // Tests use export_session_from_manager() to avoid Tauri runtime dependency.
+    // The IPC command is a thin async wrapper over that pure function.
+    // =================================================================
+
+    fn make_export_session(id: &str, title: &str) -> crate::app_state::SessionMeta {
+        let now = chrono::Utc::now().timestamp_millis();
+        crate::app_state::SessionMeta {
+            id: id.to_string(),
+            title: title.to_string(),
+            pinned: false,
+            created_at: now,
+            updated_at: now,
+            project_id: None,
+            parent_session_id: None,
+            titled: false,
+            messages: vec![StoredMessage {
+                id: "msg-001".to_string(),
+                role: "user".to_string(),
+                content: "Hello export".to_string(),
+                model: None,
+                created_at: now,
+            }],
+        }
+    }
+
+    /// session_export with Markdown format returns content starting with "---" frontmatter.
+    #[test]
+    fn session_export_markdown_returns_export_result() {
+        let mut manager = crate::app_state::SessionManager::new();
+        manager.insert(make_export_session("export-sess-001", "Export Test"));
+        let result = export_session_from_manager(
+            &manager,
+            "export-sess-001",
+            ExportFormat::Markdown,
+        );
+        assert!(result.is_ok(), "should succeed: {:?}", result.err());
+        let export = result.unwrap();
+        assert!(
+            export.content.starts_with("---\n"),
+            "markdown export must start with YAML frontmatter: {:?}",
+            export.content
+        );
+        assert_eq!(export.mime_type, "text/markdown");
+    }
+
+    /// session_export with JSON format returns valid JSON content.
+    #[test]
+    fn session_export_json_result_is_valid_json() {
+        let mut manager = crate::app_state::SessionManager::new();
+        manager.insert(make_export_session("export-sess-002", "JSON Test"));
+        let result = export_session_from_manager(
+            &manager,
+            "export-sess-002",
+            ExportFormat::Json,
+        );
+        assert!(result.is_ok(), "should succeed: {:?}", result.err());
+        let export = result.unwrap();
+        let parsed: Result<serde_json::Value, _> = serde_json::from_str(&export.content);
+        assert!(
+            parsed.is_ok(),
+            "JSON export content must be valid JSON: {:?}",
+            export.content
+        );
+        assert_eq!(export.mime_type, "application/json");
+    }
+
+    /// session_export with unknown session_id returns Err containing "Session not found".
+    #[test]
+    fn session_export_unknown_session_returns_error() {
+        let manager = crate::app_state::SessionManager::new();
+        let result = export_session_from_manager(
+            &manager,
+            "nonexistent-session-xyz",
+            ExportFormat::Markdown,
+        );
+        assert!(result.is_err(), "unknown session must return error");
+        let err = result.unwrap_err();
+        assert!(
+            err.contains("Session not found"),
+            "error message must contain 'Session not found': {err}"
         );
     }
 }

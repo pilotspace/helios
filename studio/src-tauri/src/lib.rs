@@ -63,6 +63,7 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// - [`ipc::mcp::mcp_remove_server`] -- Remove external MCP server (Phase 11)
 /// - [`ipc::mcp::mcp_test_server`] -- Test MCP server connection (Phase 11)
 /// - [`ipc::mcp::mcp_get_tools`] -- List all tools with deny filtering (Phase 11)
+/// - [`ipc::session::session_export`] -- Export session as Markdown or JSON (Plan 12-02)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -77,6 +78,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::session::rename_session,
             ipc::session::delete_session,
             ipc::session::pin_session,
+            ipc::session::session_export,
             ipc::model::list_providers,
             ipc::model::add_provider,
             ipc::model::remove_provider,
