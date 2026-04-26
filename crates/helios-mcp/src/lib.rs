@@ -23,6 +23,7 @@ pub mod client;
 pub mod config;
 pub mod error;
 pub mod inprocess;
+pub mod oauth;
 pub mod registry;
 pub mod tool;
 pub mod transport;
@@ -34,5 +35,8 @@ pub use config::{
 };
 pub use error::{McpError, McpResult};
 pub use inprocess::InProcessTransportPair;
+pub use oauth::{
+    KeychainStore, KeychainTokenStore, OAuthError, OAuthFlow, OAuthFlowState, OAuthTokens,
+};
 pub use registry::McpRegistry;
 pub use tool::{McpTool, namespace_deny_match, namespace_tool, parse_mcp_name};
