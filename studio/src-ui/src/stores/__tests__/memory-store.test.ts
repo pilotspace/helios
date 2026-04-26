@@ -169,6 +169,24 @@ describe("useMemoryStore — entries", () => {
 // showMemoryWriteToast
 // ---------------------------------------------------------------------------
 
+/** Recursively extract all text content from a React element tree. */
+function extractText(node: unknown): string {
+  if (node === null || node === undefined) return "";
+  if (typeof node === "string") return node;
+  if (typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (
+    typeof node === "object" &&
+    node !== null &&
+    "props" in node
+  ) {
+    const props = (node as { props: Record<string, unknown> }).props;
+    const childText = extractText(props["children"]);
+    return childText;
+  }
+  return "";
+}
+
 describe("showMemoryWriteToast", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -194,9 +212,18 @@ describe("showMemoryWriteToast", () => {
     const options = callArgs?.[1] as { duration?: number } | undefined;
     expect(options?.duration).toBe(6000);
 
-    // Call the render function to get the JSX element
+    // Call the render function to get the JSX element and verify truncation
     const renderFn = callArgs?.[0] as ((id: string | number) => React.ReactElement) | undefined;
     expect(renderFn).toBeTypeOf("function");
+
+    const element = renderFn!("test-toast-id");
+    const textContent = extractText(element);
+
+    // Must contain the truncated version (48 chars + "...")
+    const expectedTruncated = "A".repeat(48) + "...";
+    expect(textContent).toContain(expectedTruncated);
+    // Must NOT contain the full 60-char string (proves truncation happened)
+    expect(textContent).not.toContain("A".repeat(49));
   });
 
   it("Test 10: toast renders 'Saved: [summary]', 'Undo', 'Manage' copy", async () => {
@@ -217,26 +244,6 @@ describe("showMemoryWriteToast", () => {
 
     // Call render fn to get JSX element
     const element = renderFn!("test-toast-id");
-
-    // Recursively extract all text content from a React element tree
-    function extractText(node: unknown): string {
-      if (node === null || node === undefined) return "";
-      if (typeof node === "string") return node;
-      if (typeof node === "number") return String(node);
-      if (Array.isArray(node)) return node.map(extractText).join("");
-      if (
-        typeof node === "object" &&
-        node !== null &&
-        "props" in node
-      ) {
-        const props = (node as { props: Record<string, unknown> }).props;
-        // Extract children text
-        const childText = extractText(props["children"]);
-        return childText;
-      }
-      return "";
-    }
-
     const textContent = extractText(element);
 
     // Must contain the exact UI-SPEC copywriting contract strings
