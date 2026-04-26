@@ -43,16 +43,35 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Mock @tauri-apps/api/core — already mocked above
+// Hoisted mocks — must be declared before vi.mock() factories run.
+// vi.mock() calls are hoisted to the top of the module by vitest, so any
+// variables they reference must also be hoisted via vi.hoisted().
 // ---------------------------------------------------------------------------
+const {
+  mockSendMessage,
+  mockStopSession,
+  mockMemoryDelete,
+  mockShowMemoryWriteToast,
+  mockToast,
+} = vi.hoisted(() => {
+  const toastFn = Object.assign(vi.fn(), {
+    error: vi.fn(),
+    dismiss: vi.fn(),
+    custom: vi.fn(),
+    success: vi.fn(),
+  });
+  return {
+    mockSendMessage: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    mockStopSession: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    mockMemoryDelete: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    mockShowMemoryWriteToast: vi.fn(),
+    mockToast: toastFn,
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Mock IPC bindings — sendMessage, stopSession, and memoryDelete are controllable
 // ---------------------------------------------------------------------------
-const mockSendMessage = vi.fn().mockResolvedValue({ status: "ok", data: null });
-const mockStopSession = vi.fn().mockResolvedValue({ status: "ok", data: null });
-const mockMemoryDelete = vi.fn().mockResolvedValue({ status: "ok", data: null });
-
 vi.mock("../../ipc/bindings", () => ({
   commands: {
     sendMessage: mockSendMessage,
@@ -64,7 +83,6 @@ vi.mock("../../ipc/bindings", () => ({
 // ---------------------------------------------------------------------------
 // Mock memory-toast — capture showMemoryWriteToast invocations
 // ---------------------------------------------------------------------------
-const mockShowMemoryWriteToast = vi.fn();
 vi.mock("../../lib/memory-toast", () => ({
   showMemoryWriteToast: mockShowMemoryWriteToast,
 }));
@@ -72,12 +90,6 @@ vi.mock("../../lib/memory-toast", () => ({
 // ---------------------------------------------------------------------------
 // Mock sonner toast — capture confirmation toasts (e.g. "Memory removed")
 // ---------------------------------------------------------------------------
-const mockToast = Object.assign(vi.fn(), {
-  error: vi.fn(),
-  dismiss: vi.fn(),
-  custom: vi.fn(),
-  success: vi.fn(),
-});
 vi.mock("sonner", () => ({
   toast: mockToast,
 }));

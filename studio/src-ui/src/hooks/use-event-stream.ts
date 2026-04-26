@@ -30,13 +30,24 @@
  *
  * T-03-09 (race / concurrent sessions): the backend enforces single-session
  * serialisation. The frontend also tracks the timer ref to avoid double-start.
+ *
+ * # Phase 09-08 additions
+ *
+ * Added `memory_recalled` and `memory_written` handlers (MEM-S03, MEM-S05):
+ * - `memory_recalled`: populates the memory-store citation map for the active
+ *   streaming message, enabling inline citation chips.
+ * - `memory_written`: fires a toast-with-undo so every memory write is visible.
+ *   The undo callback calls `commands.memoryDelete` and shows a confirmation.
  */
 import { useEffect, useRef, useCallback } from "react";
+import { toast } from "sonner";
 import { Channel } from "@tauri-apps/api/core";
 import type { StudioEvent } from "../ipc/bindings";
 import { useStreamStore } from "../stores/stream-store";
 import { useMessageStore } from "../stores/message-store";
 import { useArtifactStore } from "../stores/artifact-store";
+import { useMemoryStore } from "../stores/memory-store";
+import { showMemoryWriteToast } from "../lib/memory-toast";
 import { dispatchSessionTitled } from "./use-session-list";
 
 /** Token batching interval in milliseconds — ~40 fps (CHAT-06). */
@@ -139,9 +150,56 @@ export function handleEvent(
         break;
       }
 
+      case "memory_recalled": {
+        // MEM-S03: Populate citation store for the currently streaming message.
+        // CitationHitResponse fields are structurally identical to CitationHit —
+        // map explicitly to avoid coupling to the bindings type in the store.
+        const activeId = useStreamStore.getState().activeMessageId;
+        if (activeId) {
+          useMemoryStore.getState().setCitations(
+            activeId,
+            (event.hits ?? []).map((h) => ({
+              source_title: h.source_title,
+              snippet: h.snippet,
+              hlc_timestamp: h.hlc_timestamp,
+              relevance_score: h.relevance_score,
+            })),
+          );
+        }
+        break;
+      }
+
+      case "memory_written": {
+        // MEM-S05: Fire toast-with-undo on every memory write so no write
+        // is silent from the user's perspective.
+        showMemoryWriteToast(
+          event.summary,
+          // Undo callback: delete the entry via IPC, remove from local store,
+          // and show a confirmation toast.
+          async () => {
+            try {
+              const { commands } = await import("../ipc/bindings");
+              await commands.memoryDelete(event.entry_id);
+              useMemoryStore.getState().removeEntry(event.entry_id);
+              toast("Memory removed", { duration: 3000 });
+            } catch {
+              toast.error("Failed to undo memory write");
+            }
+          },
+          // Manage callback: navigate to the Settings > Memory panel.
+          () => {
+            window.dispatchEvent(
+              new CustomEvent("helios:open-settings", { detail: { tab: "memory" } }),
+            );
+          },
+        );
+        break;
+      }
+
       default: {
-        // Other events (tool_dispatch, tool_result, recalled, etc.) not
-        // consumed by the chat pipeline in Phase 3.
+        // Other events (tool_dispatch, tool_result, engine recalled, etc.) not
+        // consumed by the chat pipeline. Note: engine `recalled` (budget tracking)
+        // is distinct from the Studio-local `memory_recalled` handled above.
         break;
       }
     }
