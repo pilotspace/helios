@@ -9,6 +9,7 @@
 //! - McpService: Phase 11 (MCP Integration)
 //! - ModelService: Phase 5 (BYOK)
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::services::keychain::KeychainService;
+use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
 
 /// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
@@ -263,6 +265,10 @@ pub struct AppState {
     pub keychain: Arc<KeychainService>,
     /// Currently active session (if any). `None` when no chat is running.
     pub active_session: Arc<RwLock<Option<ActiveSession>>>,
+    /// Memory service for project-scoped memory CRUD + settings.
+    pub memory_service: Arc<RwLock<MemoryService>>,
+    /// Per-session incognito state tracking.
+    pub incognito_sessions: Arc<RwLock<HashSet<String>>>,
 }
 
 impl AppState {
@@ -277,6 +283,8 @@ impl AppState {
             models: Arc::new(RwLock::new(ProviderConfigStore::new())),
             keychain: Arc::new(KeychainService::new()),
             active_session: Arc::new(RwLock::new(None)),
+            memory_service: Arc::new(RwLock::new(MemoryService::new_in_memory())),
+            incognito_sessions: Arc::new(RwLock::new(HashSet::new())),
         }
     }
 }
@@ -303,6 +311,8 @@ mod tests {
         assert!(Arc::strong_count(&state.models) >= 1);
         assert!(Arc::strong_count(&state.keychain) >= 1);
         assert!(Arc::strong_count(&state.active_session) >= 1);
+        assert!(Arc::strong_count(&state.memory_service) >= 1);
+        assert!(Arc::strong_count(&state.incognito_sessions) >= 1);
     }
 
     #[test]

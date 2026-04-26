@@ -81,6 +81,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::artifact::artifact_versions,
             ipc::artifact::artifact_get_version,
             ipc::artifact::artifact_diff,
+            ipc::memory::memory_list,
+            ipc::memory::memory_search,
+            ipc::memory::memory_delete,
+            ipc::memory::memory_update,
+            ipc::memory::memory_toggle_incognito,
+            ipc::memory::memory_get_settings,
+            ipc::memory::memory_update_settings,
         ])
         .events(collect_events![])
 }

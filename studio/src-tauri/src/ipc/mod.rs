@@ -7,5 +7,6 @@
 
 pub mod artifact;
 pub mod health;
+pub mod memory;
 pub mod model;
 pub mod session;
