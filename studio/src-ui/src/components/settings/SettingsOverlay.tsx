@@ -1,9 +1,10 @@
 /**
  * SettingsOverlay -- settings dialog with tabbed navigation.
  *
- * Two tabs:
+ * Three tabs:
  * 1. "Models" -- BYOK provider management (Phase 5)
  * 2. "Memory" -- memory list, edit/delete, search, global toggle (Phase 9)
+ * 3. "Agent" -- spend cap configuration, graceful model downgrade (Phase 10, AGT-13)
  *
  * Phase 12 will replace this with the full settings panel layout (SET-03).
  *
@@ -20,6 +21,7 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ModelProviders } from "./ModelProviders";
 import { MemorySettingsPanel } from "./MemorySettingsPanel";
+import { SpendCapPanel } from "./SpendCapPanel";
 
 interface SettingsOverlayProps {
   /** Whether the dialog is open. */
@@ -49,12 +51,16 @@ export function SettingsOverlay({ open, onOpenChange }: SettingsOverlayProps) {
           >
             <TabsTrigger value="models">Models</TabsTrigger>
             <TabsTrigger value="memory">Memory</TabsTrigger>
+            <TabsTrigger value="agent">Agent</TabsTrigger>
           </TabsList>
           <TabsContent value="models">
             <ModelProviders />
           </TabsContent>
           <TabsContent value="memory">
             <MemorySettingsPanel />
+          </TabsContent>
+          <TabsContent value="agent">
+            <SpendCapPanel />
           </TabsContent>
         </Tabs>
       </DialogContent>
