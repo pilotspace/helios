@@ -10,22 +10,29 @@ import { useArtifactStore } from "../../stores/artifact-store";
 import { SettingsOverlay } from "../settings/SettingsOverlay";
 import { detachArtifact } from "../artifact/DetachWindow";
 import { ContextWindowMeter } from "../agent/ContextWindowMeter";
+import { TodoPanel } from "../agent/TodoPanel";
+import { useAgentStore } from "../../stores/agent-store";
 
 /**
  * Three-column shell layout.
  *
  * ```
- * +---------------------------------------------------+
- * |  Title Bar (40px, data-tauri-drag-region)          |
- * +----------+-----------------+--+-------------------+
- * | Sidebar  |   Chat Pane     |G | Artifact Pane     |
- * | 280px    |   flex-1        |u | store-driven width|
- * | (56px    |   max 760px     |t |  (hidden          |
- * |  rail)   |   centered      |  |   by default)     |
- * +----------+-----------------+--+-------------------+
+ * +------+-------------------+--------+--+-------------------+
+ * | TitleBar (40px, data-tauri-drag-region)                   |
+ * +------+-------------------+--------+--+-------------------+
+ * | Side | Chat Pane         | Todo   |G | Artifact Pane     |
+ * | bar  | flex-1            | Panel  |u | store-driven width|
+ * | 280px| max 760px         | 280px  |t |  (hidden          |
+ * | (56px| centered          | (32px  |  |   by default)     |
+ * |  rail|                   | icon-  |  |                   |
+ * |      |                   | rail)  |  |                   |
+ * +------+-------------------+--------+--+-------------------+
  * ```
  *
  * Phase 7: artifact pane state driven by useArtifactStore (not local useState).
+ * Phase 10-09: TodoPanel integrated between ChatPane and ArtifactPane.
+ *   - Shows when agent is running OR phase groups exist.
+ *   - Collapses to 32px icon-rail when artifact pane is open.
  * Debug toggle removed. Gutter drag resizes via setPaneWidth.
  */
 export function Shell() {
@@ -37,6 +44,13 @@ export function Shell() {
   // ---------------------------------------------------------------------------
   const paneVisible = useArtifactStore((s) => s.paneVisible);
   const paneWidth = useArtifactStore((s) => s.paneWidth);
+
+  // ---------------------------------------------------------------------------
+  // Agent state — determines TodoPanel visibility (Phase 10-09)
+  // ---------------------------------------------------------------------------
+  const agentRunning = useAgentStore((s) => s.agentRunning);
+  const hasPhaseGroups = useAgentStore((s) => s.phaseGroups.length > 0);
+  const showTodoPanel = agentRunning || hasPhaseGroups;
 
   // ---------------------------------------------------------------------------
   // Sidebar state -- lifted from Sidebar for keyboard shortcut control
@@ -156,7 +170,12 @@ export function Shell() {
             onOpenSettings={() => setSettingsOpen(true)}
           />
           <ChatPane />
-          {/* Phase 10-09: TodoPanel renders here when agent is running */}
+          {/*
+           * Phase 10-09: TodoPanel renders here when agent is running or phase groups exist.
+           * collapsed={paneVisible} switches from 280px panel to 32px icon-rail when
+           * artifact pane is open, so both panels can coexist without overflow.
+           */}
+          {showTodoPanel && <TodoPanel collapsed={paneVisible} />}
           {paneVisible && (
             <>
               <Gutter onDrag={handleGutterDrag} onDragEnd={handleGutterDragEnd} />
