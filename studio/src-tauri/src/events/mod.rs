@@ -53,7 +53,7 @@ pub struct CitationHitResponse {
 /// ```json
 /// {"type":"token_chunk","text":"hello","index":0}
 /// ```
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type, tauri_specta::Event)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StudioEvent {
     /// Streaming text token chunk from the model.
@@ -281,6 +281,16 @@ pub enum StudioEvent {
         /// Percentage of cap consumed (`current / cap * 100`), e.g. `80.0`, `100.0`.
         percentage: f64,
     },
+
+    /// An MCP server's connection state changed.
+    ///
+    /// Emitted by `McpManager` when a server transitions between
+    /// [`crate::services::mcp::ConnectionState`] values. Frontend renders
+    /// per-server status badges in the MCP settings panel (Phase 11).
+    McpServerStatusChanged {
+        /// Payload carrying server name, new state, and optional error context.
+        data: crate::services::mcp::types::McpServerStatusPayload,
+    },
 }
 
 #[cfg(test)]
@@ -395,9 +405,16 @@ mod tests {
                 cap_usd: 5.0,
                 percentage: 80.0,
             },
+            StudioEvent::McpServerStatusChanged {
+                data: crate::services::mcp::types::McpServerStatusPayload {
+                    server_name: "github".into(),
+                    state: crate::services::mcp::types::ConnectionState::Connected,
+                    error_message: None,
+                },
+            },
         ];
 
-        assert_eq!(variants.len(), 21, "must cover all 21 StudioEvent variants");
+        assert_eq!(variants.len(), 22, "must cover all 22 StudioEvent variants");
 
         for variant in &variants {
             let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
@@ -567,6 +584,31 @@ mod tests {
             "wrong tag: {json}"
         );
         let round_trip: StudioEvent = serde_json::from_str(&json).expect("deserialize CostUpdate");
+        let json2 = serde_json::to_string(&round_trip).expect("re-serialize");
+        assert_eq!(json, json2);
+    }
+
+    #[test]
+    fn test_mcp_server_status_changed_wire_format() {
+        let ev = StudioEvent::McpServerStatusChanged {
+            data: crate::services::mcp::types::McpServerStatusPayload {
+                server_name: "github".into(),
+                state: crate::services::mcp::types::ConnectionState::Connected,
+                error_message: None,
+            },
+        };
+        let json = serde_json::to_string(&ev).expect("serialize McpServerStatusChanged");
+        // Must use snake_case tag per StudioEvent convention (not PascalCase).
+        assert!(
+            json.contains("\"type\":\"mcp_server_status_changed\""),
+            "expected snake_case type tag: {json}"
+        );
+        assert!(json.contains("\"github\""), "missing server_name: {json}");
+        assert!(json.contains("\"connected\""), "missing state: {json}");
+
+        // Round-trip
+        let round_trip: StudioEvent =
+            serde_json::from_str(&json).expect("deserialize McpServerStatusChanged");
         let json2 = serde_json::to_string(&round_trip).expect("re-serialize");
         assert_eq!(json, json2);
     }

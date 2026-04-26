@@ -95,7 +95,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::memory::memory_get_settings,
             ipc::memory::memory_update_settings,
         ])
-        .events(collect_events![])
+        .events(collect_events![events::StudioEvent])
 }
 
 /// Run the Tauri application.

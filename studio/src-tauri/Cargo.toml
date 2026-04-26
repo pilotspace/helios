@@ -33,7 +33,7 @@ helios-provider = { path = "../../crates/helios-provider" }
 futures         = { workspace = true }
 uuid            = { workspace = true, features = ["v4"] }
 specta = { version = "2.0.0-rc.24", features = ["derive"] }
-tauri-specta = { version = "2.0.0-rc.24", features = ["typescript"] }
+tauri-specta = { version = "2.0.0-rc.24", features = ["typescript", "derive"] }
 tokio-util = { workspace = true, features = ["rt"] }
 specta-typescript = "0.0.11"
 chrono = { workspace = true }

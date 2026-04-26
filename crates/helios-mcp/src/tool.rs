@@ -67,6 +67,21 @@ pub fn parse_mcp_name(name: &str) -> Option<(&str, &str)> {
     Some((server, tool))
 }
 
+/// Returns `true` when `tool_name` matches a deny-rule `deny_prefix`.
+///
+/// The prefix must end at a `__` segment boundary:
+/// - `mcp__server` denies `mcp__server__anything`
+/// - `mcp__server__tool` denies `mcp__server__tool` exactly
+///
+/// Prevents substring collisions: `mcp__s1` must NOT deny `mcp__s10__x`
+/// (T-11-01-1 mitigation).
+///
+/// STUB: always returns `false` — tests should fail.
+#[must_use]
+pub fn namespace_deny_match(_tool_name: &str, _deny_prefix: &str) -> bool {
+    false
+}
+
 /// A tool advertised by a connected MCP server.
 pub struct McpTool {
     /// Server name (used in namespacing + handle lookup).
@@ -322,5 +337,41 @@ mod tests {
         let p = truncation_path(id);
         assert!(p.starts_with(std::env::temp_dir()));
         assert!(p.to_string_lossy().contains("mcp-results"));
+    }
+
+    // --- namespace_deny_match tests ---
+
+    #[test]
+    fn deny_match_prefix_denies_server_tools() {
+        assert!(namespace_deny_match("mcp__server1__tool_a", "mcp__server1"));
+    }
+
+    #[test]
+    fn deny_match_different_server_not_denied() {
+        assert!(!namespace_deny_match("mcp__server1__tool_a", "mcp__server2"));
+    }
+
+    #[test]
+    fn deny_match_exact_name_is_denied() {
+        // Exact match must also be denied.
+        assert!(namespace_deny_match("mcp__server1__tool_a", "mcp__server1__tool_a"));
+    }
+
+    #[test]
+    fn deny_match_no_substring_collision() {
+        // mcp__server1 must NOT deny mcp__server12__tool (segment boundary required).
+        assert!(!namespace_deny_match("mcp__server12__tool", "mcp__server1"));
+    }
+
+    #[test]
+    fn deny_match_prefix_without_trailing_separator_works() {
+        // Deny prefix without trailing __ still works via boundary normalisation.
+        assert!(namespace_deny_match("mcp__server1__x", "mcp__server1"));
+    }
+
+    #[test]
+    fn deny_match_empty_tool_name_not_denied_by_prefix() {
+        // An empty tool name should not be denied by a non-matching prefix.
+        assert!(!namespace_deny_match("", "mcp__server1"));
     }
 }
