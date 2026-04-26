@@ -22,6 +22,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ModelProviders } from "./ModelProviders";
 import { MemorySettingsPanel } from "./MemorySettingsPanel";
 import { SpendCapPanel } from "./SpendCapPanel";
+import { McpSettingsPanel } from "./McpSettingsPanel";
 
 interface SettingsOverlayProps {
   /** Whether the dialog is open. */
@@ -52,6 +53,7 @@ export function SettingsOverlay({ open, onOpenChange }: SettingsOverlayProps) {
             <TabsTrigger value="models">Models</TabsTrigger>
             <TabsTrigger value="memory">Memory</TabsTrigger>
             <TabsTrigger value="agent">Agent</TabsTrigger>
+            <TabsTrigger value="mcp">MCP Servers</TabsTrigger>
           </TabsList>
           <TabsContent value="models">
             <ModelProviders />
@@ -61,6 +63,9 @@ export function SettingsOverlay({ open, onOpenChange }: SettingsOverlayProps) {
           </TabsContent>
           <TabsContent value="agent">
             <SpendCapPanel />
+          </TabsContent>
+          <TabsContent value="mcp">
+            <McpSettingsPanel />
           </TabsContent>
         </Tabs>
       </DialogContent>

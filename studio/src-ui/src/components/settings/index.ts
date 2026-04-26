@@ -8,6 +8,7 @@
  */
 export { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 export { KeyValidationChip } from "./KeyValidationChip";
+export { McpSettingsPanel } from "./McpSettingsPanel";
 export { MemoryRow } from "./MemoryRow";
 export { MemorySettingsPanel } from "./MemorySettingsPanel";
 export { ModelProviders } from "./ModelProviders";
