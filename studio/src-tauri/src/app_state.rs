@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::services::agent::{CheckpointService, CostTracker, PermissionCascade, SpendCapEnforcer};
 use crate::services::keychain::KeychainService;
+use crate::services::mcp::McpManager;
 use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
 
@@ -218,17 +219,7 @@ impl ApprovalRouter {
     }
 }
 
-/// Stub MCP service. Placeholder for Phase 11.
-#[derive(Debug, Default)]
-pub struct McpService;
-
-impl McpService {
-    /// Create a new MCP service.
-    pub fn new() -> Self {
-        Self
-    }
-}
-
+// McpService stub replaced by McpManager in Phase 11 (Plan 11-03).
 // ModelService stub replaced by ProviderConfigStore in Phase 5 (Plan 05-02).
 
 /// Tracks the currently active session for a conversation.
@@ -309,8 +300,8 @@ pub struct AppState {
     pub skills: Arc<RwLock<SkillManager>>,
     /// Human-in-the-loop approval routing.
     pub approval: Arc<RwLock<ApprovalRouter>>,
-    /// MCP server management.
-    pub mcp: Arc<RwLock<McpService>>,
+    /// MCP server management (Phase 11).
+    pub mcp: Arc<RwLock<McpManager>>,
     /// Model provider management (BYOK). Replaced ModelService stub in Phase 5.
     pub models: Arc<RwLock<ProviderConfigStore>>,
     /// OS keychain service for secure API key storage.
@@ -326,14 +317,18 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Create a new [`AppState`] with all stub services initialised.
+    /// Create a new [`AppState`] with all services initialised.
     pub fn new() -> Self {
+        // status_rx will be wired to the real Tauri app handle event emitter
+        // in lib.rs during Plan 07. For now, the receiver is dropped — messages
+        // are silently discarded until Plan 07 wires the Tauri emitter.
+        let (status_tx, _status_rx) = tokio::sync::mpsc::channel(32);
         Self {
             sessions: Arc::new(RwLock::new(SessionManager::new())),
             artifacts: Arc::new(RwLock::new(ArtifactManager::new())),
             skills: Arc::new(RwLock::new(SkillManager::new())),
             approval: Arc::new(RwLock::new(ApprovalRouter::new())),
-            mcp: Arc::new(RwLock::new(McpService::new())),
+            mcp: Arc::new(RwLock::new(McpManager::new(status_tx))),
             models: Arc::new(RwLock::new(ProviderConfigStore::new())),
             keychain: Arc::new(KeychainService::new()),
             active_session: Arc::new(RwLock::new(None)),

@@ -103,6 +103,12 @@ pub struct McpManager {
     inner: Arc<RwLock<Inner>>,
 }
 
+impl std::fmt::Debug for McpManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpManager").finish_non_exhaustive()
+    }
+}
+
 impl McpManager {
     /// Construct with an empty server map.
     ///
