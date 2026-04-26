@@ -71,6 +71,7 @@
     "@types/react-dom": "^19",
     "@types/turndown": "^5.0.6",
     "@vitejs/plugin-react": "^4",
+    "axe-core": "^4.11.3",
     "jsdom": "^29.0.2",
     "typescript": "^5.7",
     "vite": "^6",

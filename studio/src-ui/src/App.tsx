@@ -1,5 +1,6 @@
 import { ThemeProvider } from "next-themes";
 import { Shell } from "./components/layout";
+import { Toaster } from "@/components/ui/sonner";
 
 /**
  * Root application component.
@@ -23,6 +24,7 @@ function App() {
       disableTransitionOnChange={false}
     >
       <Shell />
+      <Toaster position="bottom-right" />
     </ThemeProvider>
   );
 }

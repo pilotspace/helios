@@ -31,6 +31,7 @@ import { ModelProviders } from "./ModelProviders";
 import { SpendCapPanel } from "./SpendCapPanel";
 import { MemorySettingsPanel } from "./MemorySettingsPanel";
 import { GlobalMemoryToggle } from "./GlobalMemoryToggle";
+import { AboutSection } from "./AboutSection";
 
 /** Connected wrapper that manages GlobalMemoryToggle state internally. */
 function GlobalMemorySection() {
@@ -191,6 +192,7 @@ const NAV_CONFIG = [
         label: "Keyboard Shortcuts",
         component: <ShortcutsPlaceholder />,
       },
+      { id: "about", label: "About", component: <AboutSection /> },
     ],
   },
   {

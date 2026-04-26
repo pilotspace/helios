@@ -16,7 +16,6 @@ tauri-plugin-dialog       = "2"
 tauri-plugin-fs           = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-shell        = "2"
-# tauri-plugin-updater = "2"  # Phase 13 (auto-update)
 
 serde      = { workspace = true }
 serde_json = { workspace = true }
@@ -45,6 +44,7 @@ tauri-plugin-store         = "2"
 helios-tools-artifact      = { path = "../../crates/helios-tools-artifact" }
 helios-mcp                 = { path = "../../crates/helios-mcp" }
 open                       = "5"
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 tokio      = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }

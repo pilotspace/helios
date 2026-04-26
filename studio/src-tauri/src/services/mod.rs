@@ -15,3 +15,4 @@ pub mod memory;
 pub mod model_config;
 pub mod project;
 pub mod resilience;
+pub mod updater;

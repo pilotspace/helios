@@ -64,6 +64,8 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// - [`ipc::mcp::mcp_test_server`] -- Test MCP server connection (Phase 11)
 /// - [`ipc::mcp::mcp_get_tools`] -- List all tools with deny filtering (Phase 11)
 /// - [`ipc::session::session_export`] -- Export session as Markdown or JSON (Plan 12-02)
+/// - [`services::updater::check_for_updates`] -- Query update server for new version (Plan 13-02)
+/// - [`services::updater::install_update`] -- Download signed update and relaunch (Plan 13-02)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -109,6 +111,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::mcp::mcp_remove_server,
             ipc::mcp::mcp_test_server,
             ipc::mcp::mcp_get_tools,
+            services::updater::check_for_updates,
+            services::updater::install_update,
         ])
         .events(collect_events![events::StudioEvent])
 }
@@ -145,6 +149,7 @@ pub fn run() -> Result<(), tauri::Error> {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(builder.invoke_handler())
         .manage(AppState::new())
         .setup(move |app| {

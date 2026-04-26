@@ -17,6 +17,9 @@ import { ContextWindowMeter } from "../agent/ContextWindowMeter";
 import { TodoPanel } from "../agent/TodoPanel";
 import { useAgentStore } from "../../stores/agent-store";
 import { useSettingsStore } from "../../stores/settings-store";
+import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
+import { UpdaterToast } from "../updater/UpdaterToast";
 
 /**
  * Bridges the persisted Zustand settings store theme preference to next-themes.
@@ -56,9 +59,51 @@ function ThemeSynchronizer() {
  *   - Collapses to 32px icon-rail when artifact pane is open.
  * Debug toggle removed. Gutter drag resizes via setPaneWidth.
  */
+/** Result shape returned by the Tauri check_for_updates command. */
+type UpdateCheckResult =
+  | { kind: "UpdateAvailable"; version: string; body: string | null }
+  | { kind: "UpToDate" };
+
 export function Shell() {
   // Settings overlay -- temporary for Phase 5, replaced by Phase 12 (SET-03)
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // ---------------------------------------------------------------------------
+  // SHL-07: Silent launch-time update check (non-blocking, 2s delay)
+  // Per UI-SPEC §Auto-Updater UI Contract: check runs ≥ 2s after launch so the
+  // startup experience is not blocked. Errors are swallowed silently on launch.
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      invoke<UpdateCheckResult>("check_for_updates")
+        .then((result) => {
+          if (result.kind === "UpdateAvailable") {
+            let toastId: string | number;
+            toastId = toast.custom(
+              () => (
+                <UpdaterToast
+                  version={result.version}
+                  onInstall={() => {
+                    toast.dismiss(toastId);
+                    void invoke("install_update");
+                  }}
+                  onDismiss={() => toast.dismiss(toastId)}
+                />
+              ),
+              {
+                duration: Infinity, // user must choose; never auto-dismiss
+                position: "bottom-right",
+              },
+            );
+          }
+        })
+        .catch(() => {
+          // Silent on launch — T-13-05: unreachable server is accepted risk
+        });
+    }, 2000);
+
+    return () => clearTimeout(timer);
+  }, []);
 
   // Command palette (⌘K, SET-01) and keyboard shortcut overlay (?, SET-02)
   const [paletteOpen, setPaletteOpen] = useState(false);

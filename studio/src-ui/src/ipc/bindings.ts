@@ -138,6 +138,17 @@ export const commands = {
 	 */
 	pinSession: (sessionId: string) => typedError<null, string>(__TAURI_INVOKE("pin_session", { sessionId })),
 	/**
+	 *  Export a session as Markdown or JSON, returning the formatted content string.
+	 * 
+	 *  The frontend receives the [`ExportResult`] and uses `tauri-plugin-dialog` +
+	 *  `tauri-plugin-fs` to save to disk or write to clipboard (Plan 12-08).
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the session does not exist in the session manager.
+	 */
+	sessionExport: (sessionId: string, format: ExportFormat) => typedError<ExportResult, string>(__TAURI_INVOKE("session_export", { sessionId, format })),
+	/**
 	 *  List all registered providers with their status and has_key flags.
 	 * 
 	 *  Returns the full set of 8 default providers (5 cloud + 3 local)
@@ -656,6 +667,23 @@ export type DiffHunkResponse = {
 	new_count: number,
 	// The text content of this hunk.
 	content: string,
+};
+
+// Export format selector.
+export type ExportFormat = 
+// YAML frontmatter + H2-blocked messages in Markdown.
+"Markdown" | 
+// Structured JSON with session_id, created_at, messages, artifacts arrays.
+"Json";
+
+// Result of a session export operation.
+export type ExportResult = {
+	// The formatted export content (Markdown text or JSON string).
+	content: string,
+	// Suggested filename including extension, e.g. `"my-chat-2026-04-26.md"`.
+	filename_hint: string,
+	// MIME type for downstream handling: `"text/markdown"` or `"application/json"`.
+	mime_type: string,
 };
 
 /**
