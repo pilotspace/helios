@@ -1,12 +1,15 @@
 /**
- * SettingsOverlay -- temporary settings dialog for Phase 5.
+ * SettingsOverlay -- settings dialog with tabbed navigation.
  *
- * Renders ModelProviders inside a Dialog overlay triggered by a gear
- * icon in the sidebar header. Phase 12 will replace this with the
- * full settings panel layout (SET-03).
+ * Two tabs:
+ * 1. "Models" -- BYOK provider management (Phase 5)
+ * 2. "Memory" -- memory list, edit/delete, search, global toggle (Phase 9)
+ *
+ * Phase 12 will replace this with the full settings panel layout (SET-03).
  *
  * Uses the shadcn Dialog primitive for consistent modal behavior
- * (focus trap, escape dismiss, backdrop click).
+ * (focus trap, escape dismiss, backdrop click) and shadcn Tabs for
+ * section navigation.
  */
 import {
   Dialog,
@@ -14,7 +17,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ModelProviders } from "./ModelProviders";
+import { MemorySettingsPanel } from "./MemorySettingsPanel";
 
 interface SettingsOverlayProps {
   /** Whether the dialog is open. */
@@ -29,7 +34,7 @@ export function SettingsOverlay({ open, onOpenChange }: SettingsOverlayProps) {
       <DialogContent
         className="bg-[var(--color-bg-panel)] border-[var(--color-border-subtle)]"
         style={{
-          maxWidth: "520px",
+          maxWidth: "640px",
           maxHeight: "80vh",
           overflow: "auto",
         }}
@@ -37,7 +42,21 @@ export function SettingsOverlay({ open, onOpenChange }: SettingsOverlayProps) {
         <DialogHeader>
           <DialogTitle className="sr-only">Settings</DialogTitle>
         </DialogHeader>
-        <ModelProviders />
+        <Tabs defaultValue="models">
+          <TabsList
+            className="mb-[16px]"
+            style={{ backgroundColor: "var(--color-bg-raised)" }}
+          >
+            <TabsTrigger value="models">Models</TabsTrigger>
+            <TabsTrigger value="memory">Memory</TabsTrigger>
+          </TabsList>
+          <TabsContent value="models">
+            <ModelProviders />
+          </TabsContent>
+          <TabsContent value="memory">
+            <MemorySettingsPanel />
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );
