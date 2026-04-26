@@ -18,3 +18,5 @@ export { MessageActions } from "./MessageActions";
 export { AutoBadge } from "./AutoBadge";
 export { RateLimitBanner } from "./RateLimitBanner";
 export { CircuitBreakerPill } from "./CircuitBreakerPill";
+export { CitationChip } from "./CitationChip";
+export { CitationExpansionPanel } from "./CitationExpansionPanel";
