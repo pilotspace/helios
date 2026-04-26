@@ -32,6 +32,12 @@ import { SpendCapPanel } from "./SpendCapPanel";
 import { MemorySettingsPanel } from "./MemorySettingsPanel";
 import { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 
+/** Connected wrapper that manages GlobalMemoryToggle state internally. */
+function GlobalMemorySection() {
+  const [enabled, setEnabled] = useState(false);
+  return <GlobalMemoryToggle enabled={enabled} onToggle={setEnabled} />;
+}
+
 // ---------------------------------------------------------------------------
 // Nav item type (also exported for SettingsSidebar)
 // ---------------------------------------------------------------------------
@@ -210,7 +216,7 @@ const NAV_CONFIG = [
       {
         id: "global-memory",
         label: "Global Memory",
-        component: <GlobalMemoryToggle />,
+        component: <GlobalMemorySection />,
       },
     ],
   },
@@ -246,7 +252,7 @@ const NAV_CONFIG = [
       },
     ],
   },
-] as const satisfies Array<{ section: string; items: NavItem[] }>;
+] satisfies Array<{ section: string; items: NavItem[] }>;
 
 // ---------------------------------------------------------------------------
 // SettingsPanel props
@@ -303,7 +309,7 @@ export function SettingsPanel({ open, onOpenChange }: SettingsPanelProps) {
           onSearchChange={setSearchQuery}
           activeSection={activeSection}
           onSectionSelect={setActiveSection}
-          navConfig={NAV_CONFIG as unknown as Array<{ section: string; items: NavItem[] }>}
+          navConfig={NAV_CONFIG}
         />
 
         {/* Right content area */}

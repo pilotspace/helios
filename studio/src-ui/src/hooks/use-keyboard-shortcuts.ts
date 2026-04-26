@@ -1,5 +1,5 @@
 /**
- * useKeyboardShortcuts -- global keyboard shortcuts for Phase 4 + Phase 7 + Phase 10.
+ * useKeyboardShortcuts -- global keyboard shortcuts for Phase 4 + Phase 7 + Phase 10 + Phase 12.
  *
  * Phase 4 shortcuts:
  * - **Cmd+Shift+O** -- create a new chat session via IPC
@@ -15,6 +15,9 @@
  *
  * Phase 10 shortcuts (agent surface):
  * - **Cmd+Shift+Z** -- open rewind menu targeting latest checkpoint (AGT-08)
+ *
+ * Phase 12 shortcuts (settings):
+ * - **Cmd+,** -- open settings panel (SET-03)
  *
  * All shortcuts call `preventDefault()` to avoid browser/OS default action
  * conflicts (T-04-20 mitigation). Cmd+W specifically must preventDefault
@@ -55,6 +58,10 @@ interface ShortcutHandlers {
    * The handler receives the latest checkpoint ID for menu anchoring.
    */
   onRewind?: (latestCheckpointId: string) => void;
+  /**
+   * Open the settings panel (Cmd+,, Phase 12 SET-03).
+   */
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -69,6 +76,7 @@ export function useKeyboardShortcuts({
   onTogglePreviewCode,
   onDetachArtifact,
   onRewind,
+  onOpenSettings,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -129,6 +137,13 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      // Cmd+, -- open settings panel (Phase 12, SET-03)
+      if (e.metaKey && !e.shiftKey && e.key === ",") {
+        e.preventDefault();
+        onOpenSettings?.();
+        return;
+      }
+
       // Cmd+F -- focus sidebar search
       if (e.metaKey && !e.shiftKey && e.key === "f") {
         e.preventDefault();
@@ -185,5 +200,6 @@ export function useKeyboardShortcuts({
     onTogglePreviewCode,
     onDetachArtifact,
     onRewind,
+    onOpenSettings,
   ]);
 }

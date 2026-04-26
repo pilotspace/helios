@@ -8,7 +8,9 @@ import { ArtifactPane } from "../artifact/ArtifactPane";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useArtifactStore } from "../../stores/artifact-store";
-import { SettingsOverlay } from "../settings/SettingsOverlay";
+import { SettingsPanel } from "../settings/SettingsPanel";
+// SettingsOverlay (Phase 5 temporary) retained in settings/index.ts but no longer
+// rendered in Shell — replaced by SettingsPanel per Plan 12-05 (SET-03).
 import { detachArtifact } from "../artifact/DetachWindow";
 import { ContextWindowMeter } from "../agent/ContextWindowMeter";
 import { TodoPanel } from "../agent/TodoPanel";
@@ -156,7 +158,7 @@ export function Shell() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // Global keyboard shortcuts (Phase 4 + Phase 7)
+  // Global keyboard shortcuts (Phase 4 + Phase 7 + Phase 12)
   // ---------------------------------------------------------------------------
   useKeyboardShortcuts({
     onToggleSidebar: handleToggleSidebar,
@@ -166,6 +168,7 @@ export function Shell() {
     onJumpToTab: handleJumpToTab,
     onTogglePreviewCode: handleTogglePreviewCode,
     onDetachArtifact: handleDetachArtifact,
+    onOpenSettings: useCallback(() => setSettingsOpen(true), []),
   });
 
   return (
@@ -204,8 +207,8 @@ export function Shell() {
           )}
         </div>
 
-        {/* Settings overlay -- Phase 5 temporary, replaced by Phase 12 */}
-        <SettingsOverlay open={settingsOpen} onOpenChange={setSettingsOpen} />
+        {/* Settings panel -- Phase 12 (SET-03) replaces Phase 5 SettingsOverlay */}
+        <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
       </div>
     </TooltipProvider>
   );
