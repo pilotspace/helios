@@ -8,6 +8,7 @@
 //! - [`project`]: Project CRUD service with in-memory store (Phase 12).
 
 pub mod agent;
+pub mod export;
 pub mod keychain;
 pub mod mcp;
 pub mod memory;
