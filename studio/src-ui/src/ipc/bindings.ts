@@ -445,6 +445,76 @@ export const commands = {
 	 *  Returns `Err(String)` on policy violation or internal error.
 	 */
 	memoryUpdateSettings: (projectId: string, globalMemoryEnabled: boolean | null, storagePath: string | null, source: string | null) => typedError<null, string>(__TAURI_INVOKE("memory_update_settings", { projectId, globalMemoryEnabled, storagePath, source })),
+	/**
+	 *  List all registered MCP servers with their current connection state.
+	 * 
+	 *  Returns both external and built-in servers. Built-in servers
+	 *  (`helios-artifact`, `helios-session`, `helios-memory`) are always shown
+	 *  as `Connected` with `is_builtin = true`.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the state lock is poisoned (should not happen).
+	 */
+	mcpListServers: () => typedError<McpServerInfo[], string>(__TAURI_INVOKE("mcp_list_servers")),
+	/**
+	 *  Add and connect a new external MCP server.
+	 * 
+	 *  Validates the input, converts it to an [`McpServerConfig`], and calls
+	 *  [`crate::services::mcp::McpManager::add_server`]. Built-in server names
+	 *  are rejected by `McpManager` at the config level.
+	 * 
+	 *  # Security
+	 * 
+	 *  T-11-07-1: stdio `command_or_url` validated as absolute path with no
+	 *  shell metacharacters before passing to McpManager.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on validation failure, duplicate name, or if the
+	 *  initial connection attempt fails (stdio only; HTTP spawns reconnect task).
+	 */
+	mcpAddServer: (config: McpServerConfigInput) => typedError<null, string>(__TAURI_INVOKE("mcp_add_server", { config })),
+	/**
+	 *  Remove an external MCP server by name.
+	 * 
+	 *  Built-in servers (`helios-artifact`, `helios-session`, `helios-memory`)
+	 *  cannot be removed — `McpManager::remove_server` returns an error which is
+	 *  surfaced here (T-11-07-2).
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the server is not found or is a built-in.
+	 */
+	mcpRemoveServer: (name: string) => typedError<null, string>(__TAURI_INVOKE("mcp_remove_server", { name })),
+	/**
+	 *  Test the connection to an MCP server by calling `tools/list`.
+	 * 
+	 *  On success, returns `{ connected: true, tool_count: N, error: null }`.
+	 *  On failure (timeout, transport error, server error), returns
+	 *  `{ connected: false, tool_count: 0, error: "..." }`.
+	 * 
+	 *  The test always returns `Ok(McpTestResult)` — the result discriminates
+	 *  success/failure rather than using the `Result::Err` path.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` only on internal lock failure (should not happen).
+	 */
+	mcpTestServer: (name: string) => typedError<McpTestResult, string>(__TAURI_INVOKE("mcp_test_server", { name })),
+	/**
+	 *  Return all tools from all connected servers, namespaced and deny-filtered.
+	 * 
+	 *  # Pagination (T-11-07-4)
+	 * 
+	 *  Truncates to 500 tools if the result would exceed that bound.
+	 *  A realistic deployment (10 servers × 30 tools) is well under this limit.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` only on internal lock failure (should not happen).
+	 */
+	mcpGetTools: (denyPrefixes: string[]) => typedError<McpToolInfo[], string>(__TAURI_INVOKE("mcp_get_tools", { denyPrefixes })),
 };
 
 /** Events */
@@ -589,6 +659,45 @@ export type DiffHunkResponse = {
 };
 
 /**
+ *  Input payload for adding a new external MCP server.
+ * 
+ *  Validated in [`mcp_add_server`] before passing to [`crate::services::mcp::McpManager`].
+ */
+export type McpServerConfigInput = {
+	// Server name — alphanumeric + `-_` only (T-11-03-4).
+	name: string,
+	// Transport kind: `"stdio"` or `"http"`.
+	transport_type: string,
+	/**
+	 *  Absolute executable path (stdio) or URL (http).
+	 * 
+	 *  For stdio: validated as absolute path, no shell metacharacters (T-11-07-1).
+	 *  For http: must start with `http://` or `https://`.
+	 */
+	command_or_url: string,
+	// Subprocess args (stdio only; ignored for http).
+	args: string[],
+	// Extra environment variables (stdio only; ignored for http).
+	env: { [key in string]: string },
+};
+
+// Projection of a server entry for the MCP settings panel.
+export type McpServerInfo = {
+	// Human-readable server name.
+	name: string,
+	// Transport kind: `"stdio"` or `"http"`.
+	transport_type: string,
+	// Current connection state.
+	state: ConnectionState,
+	// Optional error detail (populated on `Failed` / `NeedsAuth`).
+	error_message: string | null,
+	// `true` for the 3 built-in in-process servers (cannot be removed).
+	is_builtin: boolean,
+	// Number of tools advertised (0 when not yet connected or server has none).
+	tool_count: number,
+};
+
+/**
  *  Payload carried by [`super::super::events::StudioEvent::McpServerStatusChanged`].
  * 
  *  Contains only server name + state + optional error string — no secrets,
@@ -604,6 +713,26 @@ export type McpServerStatusPayload = {
 	 *  `NeedsAuth` states). Never contains secrets.
 	 */
 	error_message: string | null,
+};
+
+// Result of a connection test.
+export type McpTestResult = {
+	// Whether the test connection succeeded.
+	connected: boolean,
+	// Number of tools reported by the server (0 on failure).
+	tool_count: number,
+	// Error detail when `connected` is false.
+	error: string | null,
+};
+
+// Tool advertisement with server context for the settings tool list.
+export type McpToolInfo = {
+	// Fully-qualified namespace `mcp__<server>__<tool>`.
+	name: string,
+	// Human description (empty string if none).
+	description: string | null,
+	// Server that owns this tool.
+	server_name: string,
 };
 
 // A memory entry response for frontend consumption.

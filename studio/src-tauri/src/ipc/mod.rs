@@ -8,6 +8,7 @@
 pub mod agent;
 pub mod artifact;
 pub mod health;
+pub mod mcp;
 pub mod memory;
 pub mod model;
 pub mod session;

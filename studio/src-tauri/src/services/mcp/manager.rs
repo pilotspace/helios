@@ -355,6 +355,18 @@ impl McpManager {
         }
     }
 
+    /// Replace the status sender with a live Tauri-event-forwarding sender.
+    ///
+    /// Called from `lib.rs` `setup()` after the Tauri app handle is available.
+    /// Until this is called, status payloads are silently discarded (the
+    /// initial channel created in [`AppState::new`] drops the receiver).
+    ///
+    /// This method acquires a write lock and swaps the sender in `Inner`.
+    pub async fn set_status_sender(&self, tx: mpsc::Sender<McpServerStatusPayload>) {
+        let mut guard = self.inner.write().await;
+        guard.status_tx = tx;
+    }
+
     /// Validate a server name: alphanumeric, `-`, and `_` only (T-11-03-4).
     fn validate_name(name: &str) -> McpResult<()> {
         if name.is_empty()
@@ -934,6 +946,81 @@ impl McpManager {
             .values()
             .map(|e| (e.config.clone(), e.state))
             .collect()
+    }
+
+    /// List all registered servers with extended metadata for the IPC layer.
+    ///
+    /// Returns `(config, state, is_builtin, error_message)` tuples.
+    /// Used by [`crate::ipc::mcp::mcp_list_servers`] (Plan 07).
+    pub async fn list_servers_with_meta(
+        &self,
+    ) -> Vec<(McpServerConfig, ConnectionState, bool, Option<String>)> {
+        let guard = self.inner.read().await;
+        guard
+            .servers
+            .values()
+            .map(|e| {
+                // Derive error_message from state for display purposes.
+                // The inner error string is not stored per-entry; consumers can
+                // call test_server() for a live error. For list purposes, we use
+                // None (error detail shown via McpServerStatusChanged events).
+                (e.config.clone(), e.state, e.is_builtin, None)
+            })
+            .collect()
+    }
+
+    /// Return all tools across all connected servers with server context.
+    ///
+    /// Like [`get_tools`] but includes the server name alongside each
+    /// advertisement, enabling the IPC layer to produce fully-qualified
+    /// `mcp__<server>__<tool>` names with server attribution.
+    ///
+    /// [`get_tools`]: McpManager::get_tools
+    pub async fn get_tools_with_server_name(
+        &self,
+        deny_prefixes: &[String],
+    ) -> Vec<(String, McpToolAdvertisement)> {
+        // Collect connected clients without holding the lock across .await.
+        let clients: Vec<(String, Arc<McpClient>)> = {
+            let guard = self.inner.read().await;
+            guard
+                .servers
+                .values()
+                .filter(|e| e.state == ConnectionState::Connected)
+                .filter_map(|e| {
+                    e.client
+                        .as_ref()
+                        .map(|c| (e.config.name.clone(), Arc::clone(c)))
+                })
+                .collect()
+        };
+
+        let mut tools: Vec<(String, McpToolAdvertisement)> = Vec::new();
+        for (server_name, client) in clients {
+            match client.list_tools().await {
+                Ok(advertisements) => {
+                    for adv in advertisements {
+                        let namespaced =
+                            helios_mcp::tool::namespace_tool(&server_name, &adv.name);
+                        if deny_prefixes
+                            .iter()
+                            .any(|prefix| namespace_deny_match(&namespaced, prefix))
+                        {
+                            continue;
+                        }
+                        tools.push((server_name.clone(), adv));
+                    }
+                },
+                Err(e) => {
+                    warn!(
+                        target: "helios-studio::mcp",
+                        server = %server_name,
+                        "list_tools failed (get_tools_with_server_name): {e}"
+                    );
+                },
+            }
+        }
+        tools
     }
 
     /// Return all tools across all connected servers, filtered by deny prefixes.

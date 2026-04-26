@@ -18,8 +18,9 @@ pub mod services;
 
 use app_state::AppState;
 use specta_typescript::Typescript;
-use tauri::Manager as _;
+use tauri::{Emitter as _, Manager as _};
 use tauri_specta::{Builder, collect_commands, collect_events};
+use crate::services::mcp::types::McpServerStatusPayload;
 
 /// Path to the generated TypeScript bindings file, relative to the
 /// `src-tauri/` directory.
@@ -56,6 +57,11 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// - [`ipc::artifact::artifact_versions`] -- Retrieve version history (Phase 8)
 /// - [`ipc::artifact::artifact_get_version`] -- Fetch specific version content (Phase 8)
 /// - [`ipc::artifact::artifact_diff`] -- Compute diff hunks between versions (Phase 8)
+/// - [`ipc::mcp::mcp_list_servers`] -- List MCP servers with state (Phase 11)
+/// - [`ipc::mcp::mcp_add_server`] -- Add external MCP server (Phase 11)
+/// - [`ipc::mcp::mcp_remove_server`] -- Remove external MCP server (Phase 11)
+/// - [`ipc::mcp::mcp_test_server`] -- Test MCP server connection (Phase 11)
+/// - [`ipc::mcp::mcp_get_tools`] -- List all tools with deny filtering (Phase 11)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -95,6 +101,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::memory::memory_toggle_incognito,
             ipc::memory::memory_get_settings,
             ipc::memory::memory_update_settings,
+            ipc::mcp::mcp_list_servers,
+            ipc::mcp::mcp_add_server,
+            ipc::mcp::mcp_remove_server,
+            ipc::mcp::mcp_test_server,
+            ipc::mcp::mcp_get_tools,
         ])
         .events(collect_events![events::StudioEvent])
 }
@@ -135,6 +146,22 @@ pub fn run() -> Result<(), tauri::Error> {
         .manage(AppState::new())
         .setup(move |app| {
             builder.mount_events(app);
+
+            // ── McpServerStatusChanged event forwarding (Plan 07) ──────────
+            // Create a live channel; pass the sender to McpManager so status
+            // payloads reach the frontend via Tauri's emit mechanism.
+            let (status_tx, mut status_rx) =
+                tokio::sync::mpsc::channel::<McpServerStatusPayload>(32);
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                while let Some(payload) = status_rx.recv().await {
+                    let _ = app_handle.emit(
+                        "studio-event",
+                        events::StudioEvent::McpServerStatusChanged { data: payload },
+                    );
+                }
+            });
+
             // Initialise in-process built-in MCP servers asynchronously after
             // the Tokio runtime is running. Errors are logged but do not abort
             // app startup — the UI can display a degraded state.
@@ -146,6 +173,8 @@ pub fn run() -> Result<(), tauri::Error> {
                 tokio::sync::RwLock<crate::app_state::ArtifactManager>,
             > = std::sync::Arc::clone(&state.artifacts);
             tauri::async_runtime::spawn(async move {
+                // Swap the placeholder sender with the live forwarding sender.
+                mcp.read().await.set_status_sender(status_tx).await;
                 let artifact_port = artifacts.read().await.arc_port();
                 if let Err(e) = mcp.read().await.register_builtin_servers(artifact_port).await {
                     tracing::error!(
