@@ -22,6 +22,7 @@
 pub mod client;
 pub mod config;
 pub mod error;
+pub mod inprocess;
 pub mod registry;
 pub mod tool;
 pub mod transport;
