@@ -8,14 +8,18 @@
  * @module
  */
 import { useCallback } from "react";
-import { Copy, Download, ExternalLink } from "lucide-react";
+import { Copy, Download, ExternalLink, Crosshair } from "lucide-react";
 import { useArtifactStore, type ArtifactTab } from "../../stores/artifact-store";
 import { detachArtifact } from "./DetachWindow";
 import { EditingStateBadge } from "./EditingStateBadge";
 import { AutosaveIndicator } from "./AutosaveIndicator";
+import type { PickerState } from "../../hooks/use-element-picker";
 
 /** Kinds that support Preview/Code toggle (ART-05). */
 const PREVIEW_KINDS = new Set(["html", "react", "jsx", "svg", "mermaid"]);
+
+/** Kinds that support element picker — HTML/React preview only (ART-07). */
+const PICKER_KINDS = new Set(["html", "react", "jsx"]);
 
 /** Check if a kind supports the Preview/Code toggle. */
 function supportsPreviewToggle(kind: string): boolean {
@@ -25,14 +29,22 @@ function supportsPreviewToggle(kind: string): boolean {
 interface TopChromeProps {
   /** The currently active artifact tab. */
   activeTab: ArtifactTab;
+  /** Element picker state (from useElementPicker). */
+  pickerState?: PickerState;
+  /** Callback to activate element picker. */
+  onPickerActivate?: () => void;
+  /** Callback to deactivate element picker. */
+  onPickerDeactivate?: () => void;
 }
 
 /**
  * Top chrome bar with Preview/Code toggle, version pill, and action cluster.
  */
-export function TopChrome({ activeTab }: TopChromeProps) {
+export function TopChrome({ activeTab, pickerState = "OFF", onPickerActivate, onPickerDeactivate }: TopChromeProps) {
   const setPreviewMode = useArtifactStore((s) => s.setPreviewMode);
   const showToggle = supportsPreviewToggle(activeTab.kind);
+  const showPicker = PICKER_KINDS.has(activeTab.kind.toLowerCase()) && activeTab.previewMode === "preview";
+  const isPickerActive = pickerState !== "OFF";
 
   const handleToggle = useCallback(
     (mode: "preview" | "code") => {
@@ -116,6 +128,31 @@ export function TopChrome({ activeTab }: TopChromeProps) {
         {/* Editing badge + autosave indicator (Phase 8 ART-06) */}
         <EditingStateBadge artifactId={activeTab.artifactId} />
         <AutosaveIndicator artifactId={activeTab.artifactId} />
+        {/* Element picker toggle — only for HTML/React in preview mode (ART-07) */}
+        {showPicker && (
+          <button
+            type="button"
+            aria-label="Element picker"
+            aria-pressed={isPickerActive}
+            onClick={() => {
+              if (isPickerActive) {
+                onPickerDeactivate?.();
+              } else {
+                onPickerActivate?.();
+              }
+            }}
+            title={isPickerActive ? "Deactivate element picker" : "Pick an element"}
+            className={[
+              "p-[var(--spacing-xs)] cursor-pointer rounded-[var(--radius-sm)] transition-colors",
+              isPickerActive
+                ? "text-[var(--color-accent)] bg-[var(--color-accent-weak)]"
+                : "text-[var(--color-fg-secondary)] hover:text-[var(--color-fg-primary)] hover:bg-[var(--color-bg-raised)]",
+            ].join(" ")}
+            style={{ transitionDuration: "var(--duration-fast)" }}
+          >
+            <Crosshair size={16} />
+          </button>
+        )}
       </div>
 
       {/* Center: Version pill (Phase 8 placeholder) */}

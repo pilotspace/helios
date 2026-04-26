@@ -8,6 +8,8 @@
  *
  * RED phase: all tests fail until use-element-picker.ts is implemented.
  * GREEN phase: all tests pass.
+ *
+ * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 

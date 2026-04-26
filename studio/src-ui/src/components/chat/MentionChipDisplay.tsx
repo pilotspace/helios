@@ -9,7 +9,7 @@
  * Chip fade-in: 120ms var(--ease-workhorse) per motion contract.
  */
 import { useCallback, type KeyboardEvent } from "react";
-import { X, File, Globe, MessageCircle, Box, Brain, Wrench } from "lucide-react";
+import { X, File, Globe, MessageCircle, Box, Brain, Wrench, Crosshair } from "lucide-react";
 import {
   Tooltip,
   TooltipTrigger,
@@ -33,6 +33,7 @@ const CATEGORY_ICONS: Record<MentionChip["category"], typeof File> = {
   artifacts: Box,
   memory: Brain,
   "mcp-tools": Wrench,
+  element: Crosshair,
 };
 
 export function MentionChipDisplay({ chips, onRemove }: MentionChipDisplayProps) {

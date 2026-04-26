@@ -43,7 +43,8 @@ export interface MentionChip {
     | "past-chats"
     | "artifacts"
     | "memory"
-    | "mcp-tools";
+    | "mcp-tools"
+    | "element";
   /** Display label shown inside the chip. */
   label: string;
   /** Opaque value sent to the backend (URL, path, artifact ID, etc.). */

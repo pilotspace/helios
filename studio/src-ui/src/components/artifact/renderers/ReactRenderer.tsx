@@ -17,6 +17,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorBanner } from "./ErrorBanner";
+import { HELIOS_PICKER_SCRIPT } from "../../../lib/picker-script";
+import { ElementPickerOverlay } from "../ElementPickerOverlay";
+import type { HighlightedElement } from "../../../hooks/use-element-picker";
 
 /** 500KB content size limit per UI-SPEC. */
 const SIZE_LIMIT = 500 * 1024;
@@ -67,9 +70,15 @@ interface ReactRendererProps {
   content: string;
   artifactId: string;
   previewMode: "preview" | "code";
+  /** Whether the element picker is active (injects picker script into iframe). */
+  pickerActive?: boolean;
+  /** Currently highlighted element from the picker. */
+  highlightedElement?: HighlightedElement | null;
+  /** Ref to forward to the iframe for the picker postMessage protocol. */
+  pickerIframeRef?: React.RefObject<HTMLIFrameElement | null>;
 }
 
-function ReactRenderer({ content, artifactId, previewMode }: ReactRendererProps) {
+function ReactRenderer({ content, artifactId, previewMode, pickerActive = false, highlightedElement = null, pickerIframeRef }: ReactRendererProps) {
   const [error, setError] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
   const [srcdoc, setSrcdoc] = useState<string | null>(null);
@@ -223,8 +232,9 @@ function ReactRenderer({ content, artifactId, previewMode }: ReactRendererProps)
 
       {srcdoc != null ? (
         <iframe
+          ref={pickerIframeRef}
           sandbox="allow-scripts allow-same-origin"
-          srcDoc={srcdoc}
+          srcDoc={pickerActive ? srcdoc + HELIOS_PICKER_SCRIPT : srcdoc}
           title={`React preview for artifact ${artifactId}`}
           style={{
             width: "100%",
@@ -246,6 +256,12 @@ function ReactRenderer({ content, artifactId, previewMode }: ReactRendererProps)
             Waiting for build...
           </div>
         )
+      )}
+      {pickerActive && pickerIframeRef && (
+        <ElementPickerOverlay
+          highlightedElement={highlightedElement ?? null}
+          iframeRef={pickerIframeRef}
+        />
       )}
     </div>
   );
