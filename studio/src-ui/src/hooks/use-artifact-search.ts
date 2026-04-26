@@ -84,10 +84,7 @@ export function useArtifactSearch(projectId: string | null) {
               id: a.artifact_id,
               title: a.title,
               kind: a.kind,
-              // V1: use version_count as a rough proxy for "last used" timestamp.
-              // The real updated_at field will be available once ArtifactSummaryResponse
-              // includes it (currently only has version_count + latest_version_id).
-              lastUsed: Date.now(),
+              lastUsed: a.updated_at,
             }));
             setResults(mapped);
           } else {

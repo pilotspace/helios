@@ -91,6 +91,8 @@ pub struct ArtifactSummaryResponse {
     pub version_count: u32,
     /// Most recent version identifier.
     pub latest_version_id: String,
+    /// Unix ms timestamp of the most recent version (for "Last used" display).
+    pub updated_at: u64,
 }
 
 /// Response from [`artifact_update`] after creating a new MVCC version.
@@ -240,6 +242,7 @@ async fn artifact_list_inner(
             kind: s.kind.renderer_name().to_string(),
             version_count: s.version_count,
             latest_version_id: s.latest_version_id.to_string(),
+            updated_at: s.updated_at.wall_ms,
         })
         .collect())
 }

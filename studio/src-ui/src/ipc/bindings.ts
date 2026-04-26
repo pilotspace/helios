@@ -392,6 +392,8 @@ export type ArtifactSummaryResponse = {
 	version_count: number,
 	// Most recent version identifier.
 	latest_version_id: string,
+	// Unix ms timestamp of the most recent version (for "Last used" display).
+	updated_at: number,
 };
 
 // Response from [`artifact_update`] after creating a new MVCC version.
