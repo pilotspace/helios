@@ -17,6 +17,9 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::services::agent::{
+    CheckpointService, CostTracker, PermissionCascade, SpendCapEnforcer,
+};
 use crate::services::keychain::KeychainService;
 use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
@@ -242,6 +245,57 @@ pub struct ActiveSession {
     pub cancel: CancellationToken,
 }
 
+/// Agent backend services bundle for Phase 10 agent control surface.
+///
+/// Holds checkpoint management, permission classification, cost tracking,
+/// spend cap enforcement, and the current permission mode.
+///
+/// All inner services use `std::sync::RwLock` (not tokio) so callers
+/// must read-and-clone rather than holding a guard across `.await`.
+pub struct AgentServices {
+    /// Per-turn checkpoint storage for conversation and artifact snapshots.
+    pub checkpoint: CheckpointService,
+    /// Tool permission classification with session-level overrides.
+    pub permissions: PermissionCascade,
+    /// Token usage accumulator with cost estimation.
+    pub cost_tracker: CostTracker,
+    /// Downgrade-only spend cap enforcement.
+    pub spend_cap: SpendCapEnforcer,
+    /// Active permission mode: `"normal"` | `"plan"` | `"accept-edits"`.
+    ///
+    /// Uses `std::sync::RwLock` to avoid `.await` while holding locks.
+    /// Readers clone the `String` immediately and drop the guard.
+    pub permission_mode: std::sync::RwLock<String>,
+}
+
+impl AgentServices {
+    /// Create a new [`AgentServices`] with default configuration.
+    ///
+    /// - Permission mode defaults to `"normal"`.
+    /// - Spend cap defaults to `0.0` (disabled).
+    pub fn new() -> Self {
+        Self {
+            checkpoint: CheckpointService::new(),
+            permissions: PermissionCascade::new(),
+            cost_tracker: CostTracker::new(),
+            spend_cap: SpendCapEnforcer::new(0.0),
+            permission_mode: std::sync::RwLock::new("normal".to_string()),
+        }
+    }
+}
+
+impl Default for AgentServices {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for AgentServices {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentServices").finish_non_exhaustive()
+    }
+}
+
 /// Top-level application state, held as Tauri managed state.
 ///
 /// Access in Tauri commands via `tauri::State<'_, AppState>`.
@@ -269,6 +323,8 @@ pub struct AppState {
     pub memory_service: Arc<RwLock<MemoryService>>,
     /// Per-session incognito state tracking.
     pub incognito_sessions: Arc<RwLock<HashSet<String>>>,
+    /// Agent backend services (Phase 10): checkpoints, permissions, cost, spend cap.
+    pub agent_services: Arc<AgentServices>,
 }
 
 impl AppState {
@@ -285,6 +341,7 @@ impl AppState {
             active_session: Arc::new(RwLock::new(None)),
             memory_service: Arc::new(RwLock::new(MemoryService::new_in_memory())),
             incognito_sessions: Arc::new(RwLock::new(HashSet::new())),
+            agent_services: Arc::new(AgentServices::new()),
         }
     }
 }
@@ -313,6 +370,7 @@ mod tests {
         assert!(Arc::strong_count(&state.active_session) >= 1);
         assert!(Arc::strong_count(&state.memory_service) >= 1);
         assert!(Arc::strong_count(&state.incognito_sessions) >= 1);
+        assert!(Arc::strong_count(&state.agent_services) >= 1);
     }
 
     #[test]
@@ -421,6 +479,16 @@ mod tests {
     fn test_session_manager_fork_nonexistent_returns_none() {
         let mut mgr = SessionManager::new();
         assert!(mgr.fork("nonexistent", 0).is_none());
+    }
+
+    #[test]
+    fn test_agent_services_default_permission_mode_is_normal() {
+        let services = AgentServices::new();
+        let mode = services
+            .permission_mode
+            .read()
+            .expect("lock not poisoned");
+        assert_eq!(*mode, "normal");
     }
 
     #[test]
