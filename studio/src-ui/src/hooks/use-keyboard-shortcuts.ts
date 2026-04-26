@@ -1,5 +1,5 @@
 /**
- * useKeyboardShortcuts -- global keyboard shortcuts for Phase 4 + Phase 7.
+ * useKeyboardShortcuts -- global keyboard shortcuts for Phase 4 + Phase 7 + Phase 10.
  *
  * Phase 4 shortcuts:
  * - **Cmd+Shift+O** -- create a new chat session via IPC
@@ -13,6 +13,9 @@
  * - **Cmd+Shift+P** -- toggle Preview/Code mode for active artifact
  * - **Cmd+Shift+D** -- detach active artifact to separate OS window
  *
+ * Phase 10 shortcuts (agent surface):
+ * - **Cmd+Shift+Z** -- open rewind menu targeting latest checkpoint (AGT-08)
+ *
  * All shortcuts call `preventDefault()` to avoid browser/OS default action
  * conflicts (T-04-20 mitigation). Cmd+W specifically must preventDefault
  * early to prevent Tauri window close. Cleanup on unmount prevents listener leaks.
@@ -20,11 +23,15 @@
  * Does NOT conflict with existing Cmd+Enter (send) or Cmd+Shift+. (stop)
  * shortcuts wired in Composer.tsx.
  *
+ * NOTE: Shift+Tab (permission mode cycling, AGT-01) is handled inline in
+ * Composer.tsx by Plan 10-06 — it is NOT present in this file.
+ *
  * @module
  */
 import { useEffect, useCallback } from "react";
 import { useSessionStore } from "../stores/session-store";
 import { useArtifactStore } from "../stores/artifact-store";
+import { useAgentStore } from "../stores/agent-store";
 import type { SessionMetadata } from "../types/session";
 
 interface ShortcutHandlers {
@@ -42,6 +49,12 @@ interface ShortcutHandlers {
   onTogglePreviewCode?: () => void;
   /** Detach active artifact to separate window (Cmd+Shift+D). */
   onDetachArtifact?: () => void;
+  /**
+   * Open rewind menu (Cmd+Shift+Z, Phase 10 AGT-08).
+   * Called only when at least one checkpoint exists in agent-store.
+   * The handler receives the latest checkpoint ID for menu anchoring.
+   */
+  onRewind?: (latestCheckpointId: string) => void;
 }
 
 /**
@@ -55,6 +68,7 @@ export function useKeyboardShortcuts({
   onJumpToTab,
   onTogglePreviewCode,
   onDetachArtifact,
+  onRewind,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -99,6 +113,19 @@ export function useKeyboardShortcuts({
       if (e.metaKey && e.shiftKey && e.key === "D") {
         e.preventDefault();
         onDetachArtifact?.();
+        return;
+      }
+
+      // Cmd+Shift+Z -- open rewind menu at latest checkpoint (Phase 10, AGT-08)
+      if (e.metaKey && e.shiftKey && e.key === "Z") {
+        e.preventDefault();
+        if (onRewind) {
+          const checkpoints = useAgentStore.getState().checkpoints;
+          if (checkpoints.length > 0) {
+            const latest = checkpoints[checkpoints.length - 1]!;
+            onRewind(latest.id);
+          }
+        }
         return;
       }
 
@@ -157,5 +184,6 @@ export function useKeyboardShortcuts({
     onJumpToTab,
     onTogglePreviewCode,
     onDetachArtifact,
+    onRewind,
   ]);
 }
