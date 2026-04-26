@@ -193,23 +193,44 @@ async fn artifact_get_inner(
     })
 }
 
-/// List artifact summaries for a session.
+/// List artifact summaries, either session-scoped or cross-session.
+///
+/// # Parameters
+///
+/// - `session_id`: If `Some`, filters to artifacts in that session (existing
+///   behavior).
+/// - `project_id`: If `Some` (and `session_id` is `None`), lists all artifacts
+///   across sessions. V1 does not filter by project --
+///   `InMemoryArtifactStore` has no project concept. The parameter is accepted
+///   for forward compatibility with Lunaris-backed storage.
+/// - `query`: If `Some`, filters by case-insensitive title substring (v1
+///   placeholder for MEM-S07; full RRF-hybrid recall from Lunaris is
+///   deferred).
 ///
 /// # Errors
 ///
 /// Returns `Err(String)` if the `session_id` string cannot be parsed.
 async fn artifact_list_inner(
     port: Arc<dyn ArtifactPort>,
-    session_id: String,
+    session_id: Option<String>,
+    _project_id: Option<String>,
+    query: Option<String>,
 ) -> Result<Vec<ArtifactSummaryResponse>, String> {
-    let parsed_sid = session_id
-        .parse::<helios_tools_artifact::types::SessionId>()
-        .map_err(|e| format!("Invalid session ID: {e}"))?;
+    let summaries = if let Some(sid) = session_id {
+        // Session-scoped listing (existing behavior).
+        let parsed_sid = sid
+            .parse::<helios_tools_artifact::types::SessionId>()
+            .map_err(|e| format!("Invalid session ID: {e}"))?;
 
-    let summaries = port
-        .list(parsed_sid, None)
-        .await
-        .map_err(|e| format!("Failed to list artifacts: {e}"))?;
+        port.list(parsed_sid, None)
+            .await
+            .map_err(|e| format!("Failed to list artifacts: {e}"))?
+    } else {
+        // Cross-session listing via list_all (v1: title-substring filter).
+        port.list_all(query.as_deref(), None)
+            .await
+            .map_err(|e| format!("Failed to list artifacts: {e}"))?
+    };
 
     Ok(summaries
         .into_iter()
@@ -457,7 +478,13 @@ pub async fn artifact_get(
     artifact_get_inner(port, artifact_id).await
 }
 
-/// List all artifact summaries for a session.
+/// List artifact summaries, optionally cross-session.
+///
+/// When `session_id` is provided, returns session-scoped artifacts (existing
+/// behavior). When `session_id` is `None` and `project_id` is provided,
+/// returns all artifacts across sessions (v1: no real project scoping in
+/// `InMemoryArtifactStore`). The `query` parameter filters by title substring
+/// (v1 placeholder for MEM-S07 RRF-hybrid recall).
 ///
 /// Returns summaries sorted by creation time (most recent first).
 ///
@@ -467,14 +494,16 @@ pub async fn artifact_get(
 #[tauri::command]
 #[specta::specta]
 pub async fn artifact_list(
-    session_id: String,
+    session_id: Option<String>,
+    project_id: Option<String>,
+    query: Option<String>,
     state: tauri::State<'_, crate::app_state::AppState>,
 ) -> Result<Vec<ArtifactSummaryResponse>, String> {
     let port = {
         let mgr = state.artifacts.read().await;
         mgr.arc_port()
     };
-    artifact_list_inner(port, session_id).await
+    artifact_list_inner(port, session_id, project_id, query).await
 }
 
 /// Save user edits as a new MVCC version of an artifact.
@@ -654,7 +683,7 @@ mod tests {
         .await
         .expect("create 2");
 
-        let summaries = artifact_list_inner(port, session_id.to_string())
+        let summaries = artifact_list_inner(port, Some(session_id.to_string()), None, None)
             .await
             .expect("artifact_list_inner should succeed");
 
@@ -669,7 +698,7 @@ mod tests {
         let port = test_port();
         let session_id = helios_tools_artifact::types::SessionId::new();
 
-        let summaries = artifact_list_inner(port, session_id.to_string())
+        let summaries = artifact_list_inner(port, Some(session_id.to_string()), None, None)
             .await
             .expect("artifact_list_inner should succeed for empty session");
 
@@ -736,7 +765,7 @@ mod tests {
     #[tokio::test]
     async fn test_artifact_list_malformed_session_id_returns_error() {
         let port = test_port();
-        let result = artifact_list_inner(port, "not-valid".to_string()).await;
+        let result = artifact_list_inner(port, Some("not-valid".to_string()), None, None).await;
         assert!(result.is_err(), "should fail for malformed session ID");
         assert!(
             result.unwrap_err().contains("Invalid session ID"),
@@ -1045,5 +1074,133 @@ mod tests {
         )
         .await;
         assert!(result.is_err(), "should fail for nonexistent version");
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 9 (Plan 09-09): cross-session artifact listing via list_all
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn test_artifact_list_cross_session_returns_all() {
+        let port = test_port();
+        let session_a = helios_tools_artifact::types::SessionId::new();
+        let session_b = helios_tools_artifact::types::SessionId::new();
+
+        port.create(
+            session_a,
+            ArtifactKind::Code,
+            "file_a.rs".into(),
+            "a".into(),
+        )
+        .await
+        .expect("create a");
+        port.create(
+            session_b,
+            ArtifactKind::Markdown,
+            "doc_b.md".into(),
+            "b".into(),
+        )
+        .await
+        .expect("create b");
+
+        // Cross-session: session_id=None, project_id=Some (v1: project_id ignored)
+        let summaries = artifact_list_inner(port, None, Some("proj-1".into()), None)
+            .await
+            .expect("cross-session list should succeed");
+
+        assert_eq!(
+            summaries.len(),
+            2,
+            "should list artifacts from both sessions"
+        );
+        let titles: Vec<&str> = summaries.iter().map(|s| s.title.as_str()).collect();
+        assert!(titles.contains(&"file_a.rs"));
+        assert!(titles.contains(&"doc_b.md"));
+    }
+
+    #[tokio::test]
+    async fn test_artifact_list_cross_session_with_query_filters() {
+        let port = test_port();
+        let session_a = helios_tools_artifact::types::SessionId::new();
+        let session_b = helios_tools_artifact::types::SessionId::new();
+
+        port.create(
+            session_a,
+            ArtifactKind::Code,
+            "dashboard.rs".into(),
+            "a".into(),
+        )
+        .await
+        .expect("create dashboard");
+        port.create(
+            session_b,
+            ArtifactKind::Markdown,
+            "readme.md".into(),
+            "b".into(),
+        )
+        .await
+        .expect("create readme");
+        port.create(
+            session_b,
+            ArtifactKind::Code,
+            "Dashboard Component".into(),
+            "c".into(),
+        )
+        .await
+        .expect("create dashboard component");
+
+        // Query "dashboard" should match 2 artifacts (case-insensitive)
+        let summaries =
+            artifact_list_inner(port, None, Some("proj-1".into()), Some("dashboard".into()))
+                .await
+                .expect("filtered list should succeed");
+
+        assert_eq!(summaries.len(), 2, "should match both dashboard artifacts");
+        for s in &summaries {
+            assert!(
+                s.title.to_lowercase().contains("dashboard"),
+                "title should contain 'dashboard': {}",
+                s.title
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_artifact_list_cross_session_empty_query_returns_all() {
+        let port = test_port();
+        let session = helios_tools_artifact::types::SessionId::new();
+
+        port.create(session, ArtifactKind::Code, "test.rs".into(), "x".into())
+            .await
+            .expect("create");
+
+        // Empty query string returns all artifacts
+        let summaries = artifact_list_inner(port, None, Some("proj-1".into()), Some(String::new()))
+            .await
+            .expect("empty query should succeed");
+
+        assert_eq!(summaries.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_artifact_list_session_scoped_still_works() {
+        // Backward compatibility: passing session_id still filters by session
+        let port = test_port();
+        let session_a = helios_tools_artifact::types::SessionId::new();
+        let session_b = helios_tools_artifact::types::SessionId::new();
+
+        port.create(session_a, ArtifactKind::Code, "in_a.rs".into(), "a".into())
+            .await
+            .expect("create in a");
+        port.create(session_b, ArtifactKind::Code, "in_b.rs".into(), "b".into())
+            .await
+            .expect("create in b");
+
+        let summaries = artifact_list_inner(port, Some(session_a.to_string()), None, None)
+            .await
+            .expect("session-scoped list should succeed");
+
+        assert_eq!(summaries.len(), 1, "should only list session_a artifacts");
+        assert_eq!(summaries[0].title, "in_a.rs");
     }
 }

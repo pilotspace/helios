@@ -165,7 +165,7 @@ export function MentionMenu({
           setArtifactLoading(false);
           return;
         }
-        const result = await commands.artifactList(sessionId);
+        const result = await commands.artifactList(sessionId, null, null);
         if (cancelled) return;
         if (result.status === "ok") {
           setArtifactItems(result.data.slice(0, MAX_ARTIFACT_RESULTS));
