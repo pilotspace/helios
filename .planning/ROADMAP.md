@@ -271,7 +271,16 @@ Plans:
   2. Settings panel with left-nav modal layout and search (Linear pattern); includes all model, memory, MCP, project, and display settings from prior phases
   3. Dark and light themes work: warm-dark default (#0F0E0D bg, #E8833A accent), light mode (#FAF8F4 bg, #C06020 accent), system-default detection; project creation/rename/archive/delete with shared instructions + knowledge; session export as Markdown or JSON
   4. Desktop system tray shows agent status (running/idle/error) with actionable menu
-**Plans**: TBD
+**Plans**: 8 plans
+Plans:
+- [ ] 12-01-PLAN.md -- ProjectService + 5 IPC CRUD commands for project management (TDD) (SET-06 backend)
+- [ ] 12-02-PLAN.md -- SessionExporter Markdown/JSON formatters + session_export IPC (TDD) (SET-07 backend)
+- [ ] 12-03-PLAN.md -- Theme system: CSS tokens, next-themes provider, settings-store, system detection (SET-04)
+- [ ] 12-04-PLAN.md -- System tray: TrayManager, HUD WebviewWindow, running/idle/error states (SHL-06)
+- [ ] 12-05-PLAN.md -- Settings panel: left-nav modal, search, Appearance section, ⌘, shortcut (SET-03, SET-04)
+- [ ] 12-06-PLAN.md -- Command palette ⌘K + keyboard shortcut overlay ? (SET-01, SET-02)
+- [ ] 12-07-PLAN.md -- Project management UI: list, create, rename inline, archive, delete confirm (SET-06 frontend)
+- [ ] 12-08-PLAN.md -- Session export dialog: format selector, download, clipboard, settings entry point (SET-07 frontend)
 **UI hint**: yes
 
 ### Phase 13: Accessibility & Onboarding
@@ -309,7 +318,7 @@ Plans:
 | 9. Memory Surface | 0/9 | Planning complete | - |
 | 10. Agent Surface | 0/12 | Planning complete | - |
 | 11. MCP Integration | 0/7 | Planning complete | - |
-| 12. Settings & System | 0/TBD | Not started | - |
+| 12. Settings & System | 0/8 | Planning complete | - |
 | 13. Accessibility & Onboarding | 0/TBD | Not started | - |
 
 ---
