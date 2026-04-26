@@ -19,7 +19,7 @@
  *
  * Threat T-12-13 (MCP disabled): pointer-events:none + aria-disabled="true".
  */
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +32,8 @@ import { SpendCapPanel } from "./SpendCapPanel";
 import { MemorySettingsPanel } from "./MemorySettingsPanel";
 import { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 import { AboutSection } from "./AboutSection";
+import { useContextualTip } from "@/hooks/use-contextual-tip";
+import { ContextualTip } from "@/components/onboarding/ContextualTip";
 
 /** Connected wrapper that manages GlobalMemoryToggle state internally. */
 function GlobalMemorySection() {
@@ -281,6 +283,21 @@ export function SettingsPanel({ open, onOpenChange }: SettingsPanelProps) {
   const [activeSection, setActiveSection] = useState<string>("appearance");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
+  // SESS-05: tip-byok-settings — show when api-keys section is first visited
+  const { canShowTip, showTip, activeTips, onDismiss: dismissTip } = useContextualTip();
+  const byokTipShownRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      activeSection === "api-keys" &&
+      !byokTipShownRef.current &&
+      canShowTip("tip-byok-settings")
+    ) {
+      byokTipShownRef.current = true;
+      showTip("tip-byok-settings");
+    }
+  }, [activeSection, canShowTip, showTip]);
+
   // Find the active section component
   const activeItem = NAV_CONFIG.flatMap((g) => g.items).find(
     (item) => item.id === activeSection,
@@ -317,13 +334,23 @@ export function SettingsPanel({ open, onOpenChange }: SettingsPanelProps) {
         {/* Right content area */}
         <div
           key={activeSection}
-          className="flex-1 overflow-y-auto"
+          className="flex-1 overflow-y-auto relative"
           style={{
             padding: "24px",
             animation: "settingsSectionSlideIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both",
           }}
         >
           {activeItem?.component}
+          {/* SESS-05: tip-byok-settings — shown on first visit to API Keys section */}
+          {activeTips.has("tip-byok-settings") && (
+            <div style={{ position: "absolute", top: "24px", right: "24px", zIndex: 20 }}>
+              <ContextualTip
+                id="tip-byok-settings"
+                body="Add your own API keys here. Keys are stored in your OS keychain, never sent to Helios servers."
+                onDismiss={() => dismissTip("tip-byok-settings")}
+              />
+            </div>
+          )}
         </div>
 
         {/* CSS animation keyframes */}

@@ -14,6 +14,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { UpdaterToast } from "@/components/updater/UpdaterToast";
+import { resetAllTips } from "@/lib/onboarding";
 
 /** App version constant injected by Vite at build time. */
 declare const __APP_VERSION__: string | undefined;
@@ -74,15 +75,7 @@ export function AboutSection() {
   }
 
   function handleResetOnboardingTips() {
-    // Placeholder for Plan 13-05: clear all helios_tooltip_dismissed_* keys.
-    const keysToRemove: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith("helios_tooltip_dismissed_")) {
-        keysToRemove.push(key);
-      }
-    }
-    keysToRemove.forEach((k) => localStorage.removeItem(k));
+    resetAllTips();
   }
 
   const isChecking = updateState.kind === "checking";
