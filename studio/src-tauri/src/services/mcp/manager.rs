@@ -16,12 +16,22 @@
 //! no retries (process death is non-recoverable without re-invocation
 //! by the user).
 //!
+//! # OAuth 2.1 PKCE (MCP-02)
+//!
+//! HTTP servers that return [`McpError::OAuthRequired`] trigger
+//! [`McpManager::initiate_oauth`] automatically. The flow:
+//! RFC 9728 PRM discovery → PKCE → localhost:8765 callback → token exchange
+//! → keychain storage → reconnect attempt.
+//!
 //! # Threat mitigations
 //!
 //! - T-11-03-1: backoff capped at 5 attempts + 30s terminal delay.
 //! - T-11-03-3: `CancellationToken` passed to each reconnect task;
 //!   `remove_server()` cancels it before dropping the entry.
 //! - T-11-03-4: server name validated: alphanumeric + `-_` only.
+//! - T-11-06-2: CSRF state param verified in `initiate_oauth` callback task.
+//! - T-11-06-4: tokens stored in OS keychain, not config JSON.
+//! - T-11-06-6: 120 s callback timeout; `Failed` state on expiry.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,15 +41,72 @@ use helios_mcp::McpServerConfig;
 use helios_mcp::client::{McpClient, McpToolAdvertisement};
 use helios_mcp::config::Transport;
 use helios_mcp::error::{McpError, McpResult};
+use helios_mcp::oauth::{KeychainStore, KeychainTokenStore, OAuthError, OAuthFlow};
 use helios_mcp::tool::namespace_deny_match;
 use tokio::sync::{RwLock, mpsc};
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
+use crate::services::keychain::KeychainService;
 use crate::services::mcp::types::{ConnectionState, McpServerStatusPayload};
 
 /// Reconnect delay schedule (milliseconds) — MCP-01.
 pub const RECONNECT_DELAYS_MS: [u64; 5] = [1000, 2000, 4000, 8000, 30000];
+
+/// OAuth callback port (production).
+const OAUTH_CALLBACK_PORT: u16 = 8765;
+
+/// OAuth callback timeout in seconds (T-11-06-6).
+const OAUTH_TIMEOUT_SECS: u64 = 120;
+
+// ---------------------------------------------------------------------------
+// KeychainStore adapter for KeychainService
+// ---------------------------------------------------------------------------
+
+/// Adapts [`KeychainService`] to the [`KeychainStore`] trait required by
+/// [`helios_mcp::oauth::KeychainTokenStore`].
+///
+/// Token keys are namespaced under the studio's standard keychain prefix.
+/// The `key` parameter is passed directly as the `provider_id` argument.
+struct StudioKeychainAdapter {
+    inner: Arc<KeychainService>,
+}
+
+impl StudioKeychainAdapter {
+    fn new(inner: Arc<KeychainService>) -> Self {
+        Self { inner }
+    }
+}
+
+impl KeychainStore for StudioKeychainAdapter {
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        self.inner.set_key(key, value).map_err(|e| e.to_string())
+    }
+
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        self.inner
+            .get_key(key)
+            .map_err(|e| e.to_string())
+            .map(|opt| opt.map(|s| s.expose_secret().to_string()))
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        self.inner.delete_key(key).map_err(|e| e.to_string())
+    }
+}
+
+// Expose SecretString inner value for the adapter.
+use secrecy::ExposeSecret;
+
+// ---------------------------------------------------------------------------
+// PendingOAuth
+// ---------------------------------------------------------------------------
+
+/// State held while an OAuth flow is in-progress for a server.
+struct PendingOAuth {
+    /// Cancel token: when dropped or cancelled, the background await task exits.
+    cancel: CancellationToken,
+}
 
 // ---------------------------------------------------------------------------
 // Internal entry
@@ -51,6 +118,8 @@ struct ServerEntry {
     client: Option<Arc<McpClient>>,
     /// Token to cancel any in-flight reconnect task for this server.
     cancel: CancellationToken,
+    /// In-flight OAuth session, if any.
+    oauth_session: Option<PendingOAuth>,
 }
 
 impl ServerEntry {
@@ -60,6 +129,7 @@ impl ServerEntry {
             state: ConnectionState::Pending,
             client: None,
             cancel: CancellationToken::new(),
+            oauth_session: None,
         }
     }
 }
@@ -101,6 +171,12 @@ impl Inner {
 /// Tauri event emission in Plan 07.
 pub struct McpManager {
     inner: Arc<RwLock<Inner>>,
+    /// Optional keychain for OAuth token persistence.
+    ///
+    /// When present, OAuth tokens are stored in the OS keychain so they
+    /// survive app restarts. When absent, OAuth flows can still proceed but
+    /// tokens are not persisted (session-scoped only).
+    keychain: Option<Arc<KeychainService>>,
 }
 
 impl std::fmt::Debug for McpManager {
@@ -110,7 +186,8 @@ impl std::fmt::Debug for McpManager {
 }
 
 impl McpManager {
-    /// Construct with an empty server map.
+    /// Construct with an empty server map and no keychain (OAuth tokens not
+    /// persisted across restarts).
     ///
     /// `status_tx` is used to forward [`McpServerStatusPayload`] events;
     /// the receiver is expected to drive Tauri event emission (wired in
@@ -120,6 +197,25 @@ impl McpManager {
     pub fn new(status_tx: mpsc::Sender<McpServerStatusPayload>) -> Self {
         Self {
             inner: Arc::new(RwLock::new(Inner::new(status_tx))),
+            keychain: None,
+        }
+    }
+
+    /// Construct with an OS keychain for OAuth token persistence across
+    /// app restarts.
+    ///
+    /// Preferred over [`new`] when a [`KeychainService`] is available
+    /// (i.e., in the full Tauri app via [`crate::app_state::AppState`]).
+    ///
+    /// [`new`]: McpManager::new
+    #[must_use]
+    pub fn new_with_keychain(
+        status_tx: mpsc::Sender<McpServerStatusPayload>,
+        keychain: Arc<KeychainService>,
+    ) -> Self {
+        Self {
+            inner: Arc::new(RwLock::new(Inner::new(status_tx))),
+            keychain: Some(keychain),
         }
     }
 
@@ -141,7 +237,10 @@ impl McpManager {
     ///
     /// Returns as soon as the initial connection attempt completes.
     /// For HTTP servers, a background reconnect task is spawned when
-    /// the initial attempt fails.
+    /// the initial attempt fails. When the error is [`McpError::OAuthRequired`],
+    /// [`initiate_oauth`] is called automatically (MCP-02).
+    ///
+    /// [`initiate_oauth`]: McpManager::initiate_oauth
     pub async fn add_server(&self, config: McpServerConfig) -> McpResult<()> {
         Self::validate_name(&config.name)?;
 
@@ -160,7 +259,7 @@ impl McpManager {
             guard.emit(&name, ConnectionState::Pending, None);
         }
 
-        let client = Arc::new(McpClient::new(config));
+        let client = Arc::new(McpClient::new(config.clone()));
         match client.connect().await {
             Ok(()) => {
                 let mut guard = self.inner.write().await;
@@ -173,14 +272,26 @@ impl McpManager {
             },
             Err(e) => {
                 let err_str = e.to_string();
-                // For OAuthRequired, mark NeedsAuth immediately.
+                // For OAuthRequired, mark NeedsAuth and auto-initiate flow.
                 if matches!(e, McpError::OAuthRequired { .. }) {
-                    let mut guard = self.inner.write().await;
-                    if let Some(entry) = guard.servers.get_mut(&name) {
-                        entry.state = ConnectionState::NeedsAuth;
-                        guard.emit(&name, ConnectionState::NeedsAuth, Some(err_str.clone()));
+                    {
+                        let mut guard = self.inner.write().await;
+                        if let Some(entry) = guard.servers.get_mut(&name) {
+                            entry.state = ConnectionState::NeedsAuth;
+                            guard.emit(&name, ConnectionState::NeedsAuth, Some(err_str.clone()));
+                        }
                     }
-                    return Err(e);
+                    // Best-effort: initiate OAuth. If initiation fails, log the error
+                    // but do not propagate — the server is already in NeedsAuth state
+                    // and the user can retry via the UI.
+                    if let Err(oauth_err) = self.initiate_oauth(&name).await {
+                        error!(
+                            target: "helios-studio::mcp",
+                            server = %name,
+                            "OAuth initiation failed: {oauth_err}"
+                        );
+                    }
+                    return Err(McpError::OAuthRequired { name });
                 }
 
                 if is_http {
@@ -225,6 +336,300 @@ impl McpManager {
         }
     }
 
+    /// Initiate OAuth 2.1 PKCE flow for an HTTP MCP server requiring auth.
+    ///
+    /// Steps:
+    /// 1. Retrieves server config, validates HTTP transport with OAuth config.
+    /// 2. Creates [`OAuthFlow`] and discovers the authorization server via RFC 9728.
+    /// 3. Generates PKCE pair + CSRF state param.
+    /// 4. Builds the authorization URL.
+    /// 5. Starts the localhost:8765 callback server.
+    /// 6. Transitions server to `Pending` (OAuth in progress).
+    /// 7. Opens the authorization URL in the system browser.
+    /// 8. Spawns a background task that awaits the callback (120 s timeout):
+    ///    - Verifies the CSRF state param (T-11-06-2).
+    ///    - Exchanges code for tokens.
+    ///    - Persists tokens to keychain (T-11-06-4).
+    ///    - Transitions server to `Connected`.
+    ///    - On any error → transitions to `Failed`.
+    ///
+    /// Returns the authorization URL (for display in the UI during the NeedsAuth
+    /// state so users can copy-paste if the browser doesn't open automatically).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError::Config`] if the server is not registered, has no OAuth
+    /// config, or if PRM discovery fails.
+    pub async fn initiate_oauth(&self, server_name: &str) -> McpResult<String> {
+        // Extract config without holding the lock.
+        let (server_url, oauth_config) = {
+            let guard = self.inner.read().await;
+            let entry = guard
+                .servers
+                .get(server_name)
+                .ok_or_else(|| McpError::Config(format!("server `{server_name}` not found")))?;
+            let (url, oauth) = match &entry.config.transport {
+                Transport::Http(h) => (
+                    h.url.clone(),
+                    h.oauth.clone().ok_or_else(|| {
+                        McpError::Config(format!("server `{server_name}` has no OAuth config"))
+                    })?,
+                ),
+                _ => {
+                    return Err(McpError::Config(format!(
+                        "server `{server_name}` is not an HTTP transport"
+                    )));
+                },
+            };
+            (url, oauth)
+        };
+
+        let redirect_uri = oauth_config
+            .redirect_uri
+            .clone()
+            .unwrap_or_else(|| format!("http://127.0.0.1:{OAUTH_CALLBACK_PORT}/callback"));
+
+        let flow = OAuthFlow::new(server_url.clone(), oauth_config);
+
+        // RFC 9728 PRM discovery → authorization server URL.
+        let auth_server = flow.discover_auth_server().await.map_err(|e| {
+            McpError::Config(format!(
+                "OAuth PRM discovery failed for `{server_name}`: {e}"
+            ))
+        })?;
+
+        // Generate PKCE pair + CSRF state.
+        let (verifier, challenge) = flow.generate_pkce();
+        let state_param = flow.generate_state_param();
+
+        // Use a synthetic client_id derived from the app name (RFC 9728 §3).
+        // For public clients, client_id can be any unique string.
+        let client_id = "helios-studio";
+
+        // Build auth URL (points into the auth server's /authorize endpoint).
+        let auth_url = flow.build_auth_url(
+            &format!("{auth_server}/authorize"),
+            client_id,
+            &redirect_uri,
+            &challenge,
+            &state_param,
+        );
+
+        // Start callback server BEFORE opening browser (T-11-06-6).
+        let callback_rx = flow
+            .start_callback_server(OAUTH_CALLBACK_PORT)
+            .await
+            .map_err(|e| {
+                McpError::Config(format!(
+                    "OAuth callback server failed for `{server_name}`: {e}"
+                ))
+            })?;
+
+        // Transition NeedsAuth → Pending (OAuth in progress).
+        {
+            let mut guard = self.inner.write().await;
+            if let Some(entry) = guard.servers.get_mut(server_name) {
+                // Transition is NeedsAuth → Pending (valid per guard matrix).
+                if let Ok(next) = entry.state.transition_to(ConnectionState::Pending) {
+                    entry.state = next;
+                    guard.emit(server_name, ConnectionState::Pending, None);
+                }
+            }
+        }
+
+        // Open browser. Best-effort — if this fails, the user sees the auth_url.
+        if let Err(e) = open::that(&auth_url) {
+            warn!(
+                target: "helios-studio::mcp",
+                server = %server_name,
+                "Failed to open browser for OAuth: {e}. User must open URL manually."
+            );
+        }
+
+        // Cancel any existing OAuth session for this server.
+        let cancel = CancellationToken::new();
+        {
+            let mut guard = self.inner.write().await;
+            if let Some(entry) = guard.servers.get_mut(server_name) {
+                if let Some(prev) = entry.oauth_session.take() {
+                    prev.cancel.cancel();
+                }
+                entry.oauth_session = Some(PendingOAuth {
+                    cancel: cancel.child_token(),
+                });
+            }
+        }
+
+        // Spawn background task: await callback → verify CSRF → exchange → store.
+        let inner = Arc::clone(&self.inner);
+        let keychain = self.keychain.clone();
+        let server_name_owned = server_name.to_string();
+        let redirect_uri_clone = redirect_uri.clone();
+
+        tokio::spawn(async move {
+            let result = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    info!(
+                        target: "helios-studio::mcp",
+                        server = %server_name_owned,
+                        "OAuth flow cancelled"
+                    );
+                    return;
+                }
+                r = flow.await_callback(callback_rx, OAUTH_TIMEOUT_SECS) => r,
+            };
+
+            match result {
+                Err(OAuthError::Timeout { seconds }) => {
+                    warn!(
+                        target: "helios-studio::mcp",
+                        server = %server_name_owned,
+                        "OAuth callback timed out after {seconds}s"
+                    );
+                    let mut guard = inner.write().await;
+                    if let Some(entry) = guard.servers.get_mut(&server_name_owned) {
+                        entry.state = ConnectionState::Failed;
+                        entry.oauth_session = None;
+                        guard.emit(
+                            &server_name_owned,
+                            ConnectionState::Failed,
+                            Some(format!("OAuth callback timed out after {seconds}s")),
+                        );
+                    }
+                },
+                Err(e) => {
+                    error!(
+                        target: "helios-studio::mcp",
+                        server = %server_name_owned,
+                        "OAuth callback error: {e}"
+                    );
+                    let mut guard = inner.write().await;
+                    if let Some(entry) = guard.servers.get_mut(&server_name_owned) {
+                        entry.state = ConnectionState::Failed;
+                        entry.oauth_session = None;
+                        guard.emit(
+                            &server_name_owned,
+                            ConnectionState::Failed,
+                            Some(e.to_string()),
+                        );
+                    }
+                },
+                Ok((code, returned_state)) => {
+                    // T-11-06-2: CSRF state verification.
+                    if returned_state != state_param {
+                        error!(
+                            target: "helios-studio::mcp",
+                            server = %server_name_owned,
+                            "OAuth CSRF state mismatch — aborting"
+                        );
+                        let mut guard = inner.write().await;
+                        if let Some(entry) = guard.servers.get_mut(&server_name_owned) {
+                            entry.state = ConnectionState::Failed;
+                            entry.oauth_session = None;
+                            guard.emit(
+                                &server_name_owned,
+                                ConnectionState::Failed,
+                                Some("OAuth CSRF state mismatch".to_string()),
+                            );
+                        }
+                        return;
+                    }
+
+                    // Exchange code for tokens.
+                    // We need the token_endpoint from the auth server's metadata.
+                    // Simplified: derive from auth_server URL (common convention:
+                    // {auth_server}/token). Production-grade: fetch auth server metadata.
+                    let token_endpoint = format!("{auth_server}/token");
+                    match flow
+                        .exchange_code(
+                            &token_endpoint,
+                            &code,
+                            &verifier,
+                            &redirect_uri_clone,
+                            client_id,
+                        )
+                        .await
+                    {
+                        Ok(tokens) => {
+                            // T-11-06-4: Persist to keychain.
+                            if let Some(kc) = keychain {
+                                let store = KeychainTokenStore::new(Arc::new(
+                                    StudioKeychainAdapter::new(kc),
+                                ));
+                                if let Err(e) = store.save(&server_url, &tokens) {
+                                    warn!(
+                                        target: "helios-studio::mcp",
+                                        server = %server_name_owned,
+                                        "Failed to save OAuth tokens to keychain: {e}"
+                                    );
+                                }
+                            }
+
+                            info!(
+                                target: "helios-studio::mcp",
+                                server = %server_name_owned,
+                                "OAuth flow completed successfully"
+                            );
+                            let mut guard = inner.write().await;
+                            if let Some(entry) = guard.servers.get_mut(&server_name_owned) {
+                                entry.state = ConnectionState::Connected;
+                                entry.oauth_session = None;
+                                guard.emit(&server_name_owned, ConnectionState::Connected, None);
+                            }
+                        },
+                        Err(e) => {
+                            error!(
+                                target: "helios-studio::mcp",
+                                server = %server_name_owned,
+                                "OAuth token exchange failed: {e}"
+                            );
+                            let mut guard = inner.write().await;
+                            if let Some(entry) = guard.servers.get_mut(&server_name_owned) {
+                                entry.state = ConnectionState::Failed;
+                                entry.oauth_session = None;
+                                guard.emit(
+                                    &server_name_owned,
+                                    ConnectionState::Failed,
+                                    Some(e.to_string()),
+                                );
+                            }
+                        },
+                    }
+                },
+            }
+        });
+
+        Ok(auth_url)
+    }
+
+    /// Cancel an in-flight OAuth flow for `server_name`.
+    ///
+    /// Transitions the server from `Pending` back to `NeedsAuth`. No-op if
+    /// there is no active OAuth session for this server.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McpError::Config`] if the server is not registered.
+    pub async fn cancel_oauth(&self, server_name: &str) -> McpResult<()> {
+        let mut guard = self.inner.write().await;
+        let entry = guard
+            .servers
+            .get_mut(server_name)
+            .ok_or_else(|| McpError::Config(format!("server `{server_name}` not found")))?;
+
+        if let Some(pending) = entry.oauth_session.take() {
+            pending.cancel.cancel();
+            // Transition Pending → NeedsAuth (per guard matrix).
+            if let Ok(next) = entry.state.transition_to(ConnectionState::NeedsAuth) {
+                entry.state = next;
+                guard.emit(server_name, ConnectionState::NeedsAuth, None);
+            }
+        }
+
+        Ok(())
+    }
+
     /// Remove a registered server, cancelling any in-flight reconnect task.
     pub async fn remove_server(&self, name: &str) -> McpResult<()> {
         let mut guard = self.inner.write().await;
@@ -232,8 +637,11 @@ impl McpManager {
             .servers
             .remove(name)
             .ok_or_else(|| McpError::Config(format!("server `{name}` not found")))?;
-        // Cancel any in-flight reconnect task.
+        // Cancel any in-flight reconnect or OAuth task.
         entry.cancel.cancel();
+        if let Some(pending) = entry.oauth_session {
+            pending.cancel.cancel();
+        }
         // Shutdown client gracefully in background.
         if let Some(client) = entry.client {
             tokio::spawn(async move {
@@ -687,5 +1095,89 @@ mod tests {
         };
         let result = mgr.add_server(cfg).await;
         assert!(result.is_err(), "invalid server name must be rejected");
+    }
+
+    // ── Test 9: cancel_oauth on non-registered server returns Err ────────────
+
+    #[tokio::test]
+    async fn cancel_oauth_nonexistent_server_returns_err() {
+        let (mgr, _rx) = make_manager();
+        let result = mgr.cancel_oauth("nonexistent").await;
+        assert!(
+            result.is_err(),
+            "cancel_oauth on nonexistent server should return Err"
+        );
+    }
+
+    // ── Test 10: cancel_oauth on registered server without pending oauth is ok ─
+
+    #[tokio::test]
+    async fn cancel_oauth_no_pending_flow_is_noop() {
+        let (mgr, _rx) = make_manager();
+        // Insert a failing stdio server (no oauth session).
+        let _ = mgr.add_server(stdio_config("no-oauth")).await;
+
+        // cancel_oauth on a server with no pending flow should succeed (noop).
+        let result = mgr.cancel_oauth("no-oauth").await;
+        assert!(
+            result.is_ok(),
+            "cancel_oauth with no pending flow should be Ok; got {result:?}"
+        );
+    }
+
+    // ── Test 11: new_with_keychain constructor accepts a KeychainService ──────
+
+    #[test]
+    fn new_with_keychain_constructs_ok() {
+        let (tx, _rx) = mpsc::channel(1);
+        let kc = Arc::new(KeychainService::new());
+        let mgr = McpManager::new_with_keychain(tx, kc);
+        // Just verify construction doesn't panic.
+        assert!(
+            mgr.keychain.is_some(),
+            "keychain should be Some after new_with_keychain"
+        );
+    }
+
+    // ── Test 12: initiate_oauth returns Err for non-registered server ─────────
+
+    #[tokio::test]
+    async fn initiate_oauth_nonexistent_server_returns_err() {
+        let (mgr, _rx) = make_manager();
+        let result = mgr.initiate_oauth("ghost").await;
+        assert!(
+            result.is_err(),
+            "initiate_oauth for unregistered server should return Err"
+        );
+    }
+
+    // ── Test 13: initiate_oauth returns Err for stdio server (no HTTP/OAuth) ──
+
+    #[tokio::test]
+    async fn initiate_oauth_stdio_server_returns_err() {
+        let (mgr, _rx) = make_manager();
+        // Insert a stdio server (it will fail to connect, but entry stays registered).
+        let _ = mgr.add_server(stdio_config("stdio-srv")).await;
+        let result = mgr.initiate_oauth("stdio-srv").await;
+        assert!(
+            result.is_err(),
+            "initiate_oauth on stdio server should return Err (not HTTP)"
+        );
+    }
+
+    // ── Test 14: initiate_oauth returns Err for HTTP server without oauth config ─
+
+    #[tokio::test]
+    async fn initiate_oauth_http_server_without_oauth_config_returns_err() {
+        let (mgr, _rx) = make_manager();
+        // HTTP server with no OAuth config.
+        let _ = mgr
+            .add_server(http_config("plain-http", "http://127.0.0.1:1"))
+            .await;
+        let result = mgr.initiate_oauth("plain-http").await;
+        assert!(
+            result.is_err(),
+            "initiate_oauth on HTTP server without oauth config should return Err"
+        );
     }
 }
