@@ -33,5 +33,6 @@ pub use config::{
     StdioTransport, Transport,
 };
 pub use error::{McpError, McpResult};
+pub use inprocess::InProcessTransportPair;
 pub use registry::McpRegistry;
 pub use tool::{McpTool, namespace_tool, parse_mcp_name};
