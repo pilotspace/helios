@@ -33,4 +33,4 @@ pub use config::{
 };
 pub use error::{McpError, McpResult};
 pub use registry::McpRegistry;
-pub use tool::{McpTool, namespace_tool, parse_mcp_name};
+pub use tool::{McpTool, namespace_deny_match, namespace_tool, parse_mcp_name};

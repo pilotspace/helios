@@ -76,10 +76,25 @@ pub fn parse_mcp_name(name: &str) -> Option<(&str, &str)> {
 /// Prevents substring collisions: `mcp__s1` must NOT deny `mcp__s10__x`
 /// (T-11-01-1 mitigation).
 ///
-/// STUB: always returns `false` — tests should fail.
+/// # Examples
+///
+/// ```
+/// use helios_mcp::tool::namespace_deny_match;
+/// assert!(namespace_deny_match("mcp__server1__tool_a", "mcp__server1"));
+/// assert!(!namespace_deny_match("mcp__server12__tool", "mcp__server1"));
+/// ```
 #[must_use]
-pub fn namespace_deny_match(_tool_name: &str, _deny_prefix: &str) -> bool {
-    false
+pub fn namespace_deny_match(tool_name: &str, deny_prefix: &str) -> bool {
+    if tool_name == deny_prefix {
+        return true;
+    }
+    // Normalise the prefix: strip any trailing underscores so that both
+    // "mcp__server1" and "mcp__server1__" behave identically, then check
+    // that tool_name starts with `<normalised>__`.
+    // This ensures `mcp__server1` does NOT match `mcp__server12__tool`
+    // because the boundary character `__` is required after the server name.
+    let boundary = deny_prefix.trim_end_matches('_');
+    tool_name.starts_with(&format!("{boundary}__"))
 }
 
 /// A tool advertised by a connected MCP server.
@@ -348,13 +363,19 @@ mod tests {
 
     #[test]
     fn deny_match_different_server_not_denied() {
-        assert!(!namespace_deny_match("mcp__server1__tool_a", "mcp__server2"));
+        assert!(!namespace_deny_match(
+            "mcp__server1__tool_a",
+            "mcp__server2"
+        ));
     }
 
     #[test]
     fn deny_match_exact_name_is_denied() {
         // Exact match must also be denied.
-        assert!(namespace_deny_match("mcp__server1__tool_a", "mcp__server1__tool_a"));
+        assert!(namespace_deny_match(
+            "mcp__server1__tool_a",
+            "mcp__server1__tool_a"
+        ));
     }
 
     #[test]
