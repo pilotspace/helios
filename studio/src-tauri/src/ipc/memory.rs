@@ -27,9 +27,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio::sync::RwLock;
 
-use crate::services::memory::{
-    MemoryEntry, MemoryError, MemoryPort, MemoryService, MemorySettings, SettingsSource,
-};
+use crate::services::memory::{MemoryEntry, MemoryPort, MemoryService, SettingsSource};
 
 // ---------------------------------------------------------------------------
 // Response types (Specta-compatible)
@@ -96,11 +94,14 @@ pub struct MemorySettingsResponse {
 ///
 /// Returns `Err(String)` on storage error.
 async fn memory_list_inner(
-    _port: Arc<dyn MemoryPort>,
-    _project_id: String,
+    port: Arc<dyn MemoryPort>,
+    project_id: String,
 ) -> Result<Vec<MemoryEntryResponse>, String> {
-    // TODO: implement
-    Err("not implemented".to_string())
+    let entries = port
+        .list(&project_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(entries.into_iter().map(MemoryEntryResponse::from).collect())
 }
 
 /// Search memory entries by content substring within a project.
@@ -109,12 +110,15 @@ async fn memory_list_inner(
 ///
 /// Returns `Err(String)` on storage error.
 async fn memory_search_inner(
-    _port: Arc<dyn MemoryPort>,
-    _project_id: String,
-    _query: String,
+    port: Arc<dyn MemoryPort>,
+    project_id: String,
+    query: String,
 ) -> Result<Vec<MemoryEntryResponse>, String> {
-    // TODO: implement
-    Err("not implemented".to_string())
+    let entries = port
+        .search(&project_id, &query)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(entries.into_iter().map(MemoryEntryResponse::from).collect())
 }
 
 /// Delete a memory entry by ID.
@@ -123,11 +127,12 @@ async fn memory_search_inner(
 ///
 /// Returns `Err(String)` if the entry does not exist.
 async fn memory_delete_inner(
-    _port: Arc<dyn MemoryPort>,
-    _entry_id: String,
+    port: Arc<dyn MemoryPort>,
+    entry_id: String,
 ) -> Result<(), String> {
-    // TODO: implement
-    Err("not implemented".to_string())
+    port.delete(&entry_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Update a memory entry's content.
@@ -136,12 +141,13 @@ async fn memory_delete_inner(
 ///
 /// Returns `Err(String)` if the entry does not exist.
 async fn memory_update_inner(
-    _port: Arc<dyn MemoryPort>,
-    _entry_id: String,
-    _content: String,
+    port: Arc<dyn MemoryPort>,
+    entry_id: String,
+    content: String,
 ) -> Result<(), String> {
-    // TODO: implement
-    Err("not implemented".to_string())
+    port.update(&entry_id, &content)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Toggle incognito mode for a session.
@@ -152,11 +158,17 @@ async fn memory_update_inner(
 ///
 /// Returns `Err(String)` on internal state error.
 async fn memory_toggle_incognito_inner(
-    _incognito_sessions: Arc<RwLock<HashSet<String>>>,
-    _session_id: String,
+    incognito_sessions: Arc<RwLock<HashSet<String>>>,
+    session_id: String,
 ) -> Result<bool, String> {
-    // TODO: implement
-    Err("not implemented".to_string())
+    let mut sessions = incognito_sessions.write().await;
+    if sessions.contains(&session_id) {
+        sessions.remove(&session_id);
+        Ok(false)
+    } else {
+        sessions.insert(session_id);
+        Ok(true)
+    }
 }
 
 /// Get memory settings for a project.
@@ -165,11 +177,31 @@ async fn memory_toggle_incognito_inner(
 ///
 /// Returns `Err(String)` on internal state error.
 async fn memory_get_settings_inner(
-    _service: &MemoryService,
-    _project_id: String,
+    service: &MemoryService,
+    project_id: String,
 ) -> Result<MemorySettingsResponse, String> {
-    // TODO: implement
-    Err("not implemented".to_string())
+    let settings = service.settings().await;
+    let is_paused = service.is_paused(&project_id).await;
+    Ok(MemorySettingsResponse {
+        storage_path: settings.storage_path,
+        is_paused,
+        global_memory_enabled: settings.global_memory_enabled,
+        override_attempted: settings.override_attempted,
+    })
+}
+
+/// Parse a source string into a [`SettingsSource`] enum.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the source string is not recognized.
+fn parse_settings_source(source: &str) -> Result<SettingsSource, String> {
+    match source.to_lowercase().as_str() {
+        "user" => Ok(SettingsSource::User),
+        "enterprise" => Ok(SettingsSource::Enterprise),
+        "project" => Ok(SettingsSource::Project),
+        other => Err(format!("Unknown settings source: {other}")),
+    }
 }
 
 /// Update memory settings, enforcing security policy on storage path changes.
@@ -183,14 +215,30 @@ async fn memory_get_settings_inner(
 ///
 /// Returns `Err(String)` on policy violation or internal error.
 async fn memory_update_settings_inner(
-    _service: &MemoryService,
+    service: &MemoryService,
     _project_id: String,
-    _global_memory_enabled: Option<bool>,
-    _storage_path: Option<String>,
-    _source: Option<String>,
+    global_memory_enabled: Option<bool>,
+    storage_path: Option<String>,
+    source: Option<String>,
 ) -> Result<(), String> {
-    // TODO: implement
-    Err("not implemented".to_string())
+    // Apply global_memory_enabled if provided
+    if let Some(enabled) = global_memory_enabled {
+        service.set_global_memory_enabled(enabled).await;
+    }
+
+    // Apply storage_path if provided, with source validation
+    if let Some(path) = storage_path {
+        let src = match source {
+            Some(ref s) => parse_settings_source(s)?,
+            None => SettingsSource::User, // default to User if not specified
+        };
+        service
+            .set_storage_path(path, src)
+            .await
+            .map_err(|e| format!("Security: {e}"))?;
+    }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

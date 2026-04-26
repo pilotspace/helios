@@ -295,6 +295,64 @@ export const commands = {
 	 *  Returns `Err(String)` on invalid IDs, missing versions, or diff timeout.
 	 */
 	artifactDiff: (artifactId: string, versionIdA: string, versionIdB: string) => typedError<DiffHunkResponse[], string>(__TAURI_INVOKE("artifact_diff", { artifactId, versionIdA, versionIdB })),
+	/**
+	 *  List all memory entries for a project.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on storage error.
+	 */
+	memoryList: (projectId: string) => typedError<MemoryEntryResponse[], string>(__TAURI_INVOKE("memory_list", { projectId })),
+	/**
+	 *  Search memory entries by content substring within a project.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on storage error.
+	 */
+	memorySearch: (projectId: string, query: string) => typedError<MemoryEntryResponse[], string>(__TAURI_INVOKE("memory_search", { projectId, query })),
+	/**
+	 *  Delete a memory entry by ID.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the entry does not exist.
+	 */
+	memoryDelete: (entryId: string) => typedError<null, string>(__TAURI_INVOKE("memory_delete", { entryId })),
+	/**
+	 *  Update a memory entry's content.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the entry does not exist.
+	 */
+	memoryUpdate: (entryId: string, content: string) => typedError<null, string>(__TAURI_INVOKE("memory_update", { entryId, content })),
+	/**
+	 *  Toggle incognito mode for a session.
+	 * 
+	 *  Returns the new incognito state (`true` = incognito ON).
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error.
+	 */
+	memoryToggleIncognito: (sessionId: string) => typedError<boolean, string>(__TAURI_INVOKE("memory_toggle_incognito", { sessionId })),
+	/**
+	 *  Get memory settings for a project.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error.
+	 */
+	memoryGetSettings: (projectId: string) => typedError<MemorySettingsResponse, string>(__TAURI_INVOKE("memory_get_settings", { projectId })),
+	/**
+	 *  Update memory settings, enforcing security policy on storage path changes.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on policy violation or internal error.
+	 */
+	memoryUpdateSettings: (projectId: string, globalMemoryEnabled: boolean | null, storagePath: string | null, source: string | null) => typedError<null, string>(__TAURI_INVOKE("memory_update_settings", { projectId, globalMemoryEnabled, storagePath, source })),
 };
 
 /* Types */
@@ -343,6 +401,23 @@ export type ArtifactUpdateResponse = {
 };
 
 /**
+ *  A single memory citation hit for the frontend.
+ * 
+ *  Carried inside [`StudioEvent::MemoryRecalled`] to provide rich
+ *  citation data for inline citation chips (MEM-S03).
+ */
+export type CitationHitResponse = {
+	// Human-readable title of the memory source.
+	source_title: string,
+	// Preview snippet of the memory content (max ~200 chars).
+	snippet: string,
+	// HLC timestamp of the memory entry (unix ms).
+	hlc_timestamp: number,
+	// Relevance score from recall (0.0 to 1.0).
+	relevance_score: number,
+};
+
+/**
  *  Cost tier for display in the model picker UI.
  * 
  *  Maps to visual indicators (badges, colors) on the frontend.
@@ -371,83 +446,41 @@ export type DiffHunkResponse = {
 	content: string,
 };
 
-// Model metadata for the picker UI.
-export type ModelInfo = {
-	// Unique model identifier (e.g., `"claude-opus-4"`).
+// A memory entry response for frontend consumption.
+export type MemoryEntryResponse = {
+	// Unique entry identifier.
 	id: string,
-	// Human-readable display name (e.g., `"Claude Opus 4"`).
-	name: string,
-	// Short descriptor (e.g., `"Powerful"`, `"Fast"`, `"Balanced"`).
-	descriptor: string,
-	// Cost tier for visual badge display.
-	cost_tier: CostTier,
-	// Context window size in tokens.
-	context_window: number,
-	// Whether the model supports vision/image input.
-	supports_vision: boolean,
-	// Whether the model supports tool use.
-	supports_tools: boolean,
+	// Memory content (full text).
+	content: string,
+	// Short summary of the memory.
+	summary: string,
+	// Project this entry belongs to.
+	project_id: string,
+	// Source URI.
+	source: string,
+	// When the remembered event actually happened (ms since epoch).
+	valid_time: number,
+	// When this entry was recorded in the store (ms since epoch).
+	transaction_time: number,
+	// When this entry was superseded (ms since epoch), or `None` if active.
+	superseded_at: number | null,
 };
 
-/**
- *  A registered provider with its models and status.
- * 
- *  The `has_key` field is a boolean flag -- the actual key material
- *  lives exclusively in [`super::keychain::KeychainService`] and never
- *  crosses IPC to the frontend (threat T-05-04).
- */
-export type ProviderEntry = {
-	// Unique identifier (e.g., `"anthropic"`, `"ollama"`).
-	id: string,
-	// Human-readable display name (e.g., `"Anthropic"`, `"Ollama"`).
-	name: string,
-	// Underlying provider identity.
-	provider: "anthropic" | "openai" | "gemini" | "azure_openai" | "bedrock" | "ollama" | "vllm" | "lmstudio" | "mock" | "custom",
-	// Cloud vs. local classification.
-	kind: ProviderKind,
-	// Current operational status.
-	status: ProviderStatus,
-	// Optional endpoint URL (required for local providers, optional override for cloud).
-	endpoint: string | null,
-	// Known models available from this provider.
-	models: ModelInfo[],
+// Memory settings response for frontend consumption.
+export type MemorySettingsResponse = {
+	// Custom storage path for memory data (user/enterprise only).
+	storage_path: string | null,
+	// Whether memory collection is paused for this project.
+	is_paused: boolean,
+	// Whether global (cross-project) memory is enabled.
+	global_memory_enabled: boolean,
 	/**
-	 *  Whether the OS keychain has a key stored for this provider.
-	 *  Never the actual key itself (threat T-05-04).
+	 *  True when a project config has attempted to override the storage path.
+	 *  Used by the frontend to render the MEM-S09 security banner proactively
+	 *  on settings load (Option A -- check at read time, not only on write error).
 	 */
-	has_key: boolean,
+	override_attempted: boolean,
 };
-
-// Provider kind: cloud (API key required) or local (endpoint URL only).
-export type ProviderKind = 
-// Cloud provider requiring an API key.
-"cloud" | 
-// Local inference server requiring only an endpoint URL.
-"local";
-
-// Provider status in the BYOK registry.
-export type ProviderStatus = 
-// Provider is configured and operational.
-"active" | 
-// Provider encountered an error (e.g., invalid key, unreachable endpoint).
-"error" | 
-// Provider is intentionally disabled by the user.
-"disabled" | 
-// Provider has not been configured yet (default state).
-"unconfigured";
-
-/**
- *  Cost tier for display in the model picker UI.
- * 
- *  Maps to visual indicators (badges, colors) on the frontend.
- */
-export type CostTier = 
-// Lightweight / cheap models (e.g., Haiku, GPT-4.1-mini).
-"light" | 
-// Mid-range models (e.g., Sonnet, GPT-4.1).
-"medium" | 
-// Expensive / frontier models (e.g., Opus, o3).
-"heavy";
 
 // Model metadata for the picker UI.
 export type ModelInfo = {
@@ -644,6 +677,22 @@ success: boolean } |
 hits: number; 
 // Token budget consumed by the recalled episodes.
 budget_used: number } | 
+/**
+ *  Rich memory recall with citation data for inline citation chips (MEM-S03).
+ * 
+ *  Emitted by `MemoryService` during `build_context()`, NOT by the engine
+ *  `Recalled` event. This is a Studio-local event — the engine's `Recalled`
+ *  variant remains for budget tracking.
+ */
+{ type: "memory_recalled"; 
+// Citation hits with source titles, snippets, timestamps, scores.
+hits: CitationHitResponse[] } | 
+// A memory entry was written (MEM-S05). Frontend fires toast-with-undo.
+{ type: "memory_written"; 
+// Model-generated summary of the memory entry (max 48 chars).
+summary: string; 
+// Entry ID for undo (delete) operations.
+entry_id: string } | 
 /**
  *  A tool requires user approval before execution.
  * 

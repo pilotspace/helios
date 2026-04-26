@@ -68,6 +68,9 @@ pub struct MemorySettings {
     pub paused_projects: HashSet<String>,
     /// Whether global (cross-project) memory is enabled.
     pub global_memory_enabled: bool,
+    /// True when a project config has attempted to override the storage path.
+    /// Used by the frontend to render the MEM-S09 security banner proactively.
+    pub override_attempted: bool,
 }
 
 /// Source of a settings change — determines what is allowed.
@@ -304,6 +307,10 @@ impl MemoryService {
         source: SettingsSource,
     ) -> Result<(), MemoryError> {
         if source == SettingsSource::Project {
+            // Record the attempt even though we reject it -- the frontend
+            // uses this flag to render the MEM-S09 security banner proactively.
+            let mut settings = self.settings.write().await;
+            settings.override_attempted = true;
             return Err(MemoryError::SecurityViolation(
                 "Memory storage path cannot be overridden by project settings.".to_string(),
             ));
@@ -336,6 +343,12 @@ impl MemoryService {
     /// Reset all memory for a project (deletes all entries where project_id matches).
     pub async fn reset_project(&self, project_id: &str) -> Result<usize, MemoryError> {
         self.port.delete_by_project(project_id).await
+    }
+
+    /// Set the global memory enabled flag.
+    pub async fn set_global_memory_enabled(&self, enabled: bool) {
+        let mut settings = self.settings.write().await;
+        settings.global_memory_enabled = enabled;
     }
 
     /// Get current settings (cloned snapshot).
