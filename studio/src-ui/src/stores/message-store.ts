@@ -100,6 +100,15 @@ interface MessageState {
    * @returns Branch info with 1-based current index, total count, and siblingIds.
    */
   getBranchInfo(messageId: string): { current: number; total: number; siblingIds: string[] };
+
+  /**
+   * Retain only messages whose IDs are in keepMessageIds.
+   * Used by the rewind system (AGT-08) to truncate the conversation to
+   * a checkpoint snapshot. Passing an empty array clears all messages.
+   *
+   * @param keepMessageIds  Array of message IDs to keep; all others are removed.
+   */
+  truncateAfter(keepMessageIds: string[]): void;
 }
 
 /** Helper: safely read siblingIds from any Message, falling back to [message.id] for SystemMessage or Phase 3 messages. */
@@ -326,5 +335,12 @@ export const useMessageStore = create<MessageState>()((set, get) => ({
     const total = siblingIds.length;
 
     return { current, total, siblingIds };
+  },
+
+  truncateAfter(keepMessageIds) {
+    const keepSet = new Set(keepMessageIds);
+    set((state) => ({
+      messages: state.messages.filter((m) => keepSet.has(m.id)),
+    }));
   },
 }));
