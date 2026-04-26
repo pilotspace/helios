@@ -112,11 +112,26 @@ interface SessionState {
    * Reset store to empty state.
    */
   clearSessions(): void;
+
+  /** Set of session IDs currently in incognito mode. */
+  incognitoSessions: Set<string>;
+
+  /**
+   * Toggle incognito mode for a session.
+   * @returns New incognito state (true = incognito ON).
+   */
+  toggleIncognito(sessionId: string): boolean;
+
+  /**
+   * Check if a session is in incognito mode.
+   */
+  isIncognito(sessionId: string): boolean;
 }
 
 export const useSessionStore = create<SessionState>()((set, get) => ({
   sessions: [],
   activeSessionId: null,
+  incognitoSessions: new Set<string>(),
 
   addSession(meta) {
     set((state) => ({
@@ -134,7 +149,9 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
       const sessions = state.sessions.filter((s) => s.id !== id);
       const activeSessionId =
         state.activeSessionId === id ? null : state.activeSessionId;
-      return { sessions, activeSessionId };
+      const nextIncognito = new Set(state.incognitoSessions);
+      nextIncognito.delete(id);
+      return { sessions, activeSessionId, incognitoSessions: nextIncognito };
     });
   },
 
@@ -248,6 +265,22 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   },
 
   clearSessions() {
-    set({ sessions: [], activeSessionId: null });
+    set({ sessions: [], activeSessionId: null, incognitoSessions: new Set() });
+  },
+
+  toggleIncognito(sessionId) {
+    const current = get().incognitoSessions;
+    const next = new Set(current);
+    if (next.has(sessionId)) {
+      next.delete(sessionId);
+    } else {
+      next.add(sessionId);
+    }
+    set({ incognitoSessions: next });
+    return next.has(sessionId);
+  },
+
+  isIncognito(sessionId) {
+    return get().incognitoSessions.has(sessionId);
   },
 }));
