@@ -15,6 +15,7 @@ pub mod error;
 pub mod events;
 pub mod ipc;
 pub mod services;
+pub mod tray;
 
 use app_state::AppState;
 use specta_typescript::Typescript;
@@ -146,6 +147,16 @@ pub fn run() -> Result<(), tauri::Error> {
         .manage(AppState::new())
         .setup(move |app| {
             builder.mount_events(app);
+
+            // ── System tray icon (Plan 12-04) ───────────────────────────────
+            // Initialise tray icon with Idle status. Status updates are pushed
+            // by the Phase 10 agent event stream via TrayManager::update_status.
+            if let Err(e) = tray::TrayManager::setup_tray(&app.handle().clone()) {
+                tracing::warn!(
+                    target: "helios-studio::tray",
+                    "failed to initialise system tray: {e}"
+                );
+            }
 
             // ── McpServerStatusChanged event forwarding (Plan 07) ──────────
             // Create a live channel; pass the sender to McpManager so status
