@@ -16,8 +16,8 @@
 | Stop generation mid-stream | Yes | Yes | Real (CancellationToken) | DONE |
 | Conversation history in API calls | Yes | Yes | **FIXED** (was empty vec) | DONE |
 | Message display (user + assistant) | Yes | Yes | **FIXED** (was crashing — infinite re-render) | DONE |
-| Session persistence to disk | JSONL files, 30-day retention | Yes | **IN-MEMORY ONLY** | **GAP** |
-| Resume past sessions | /resume command + picker | Yes | UI exists, backend RAM-only | **GAP** |
+| Session persistence to disk | JSONL files, 30-day retention | Yes | Real (JSON files, atomic writes) | DONE |
+| Resume past sessions | /resume command + picker | Yes | Real (resume_session IPC + UI) | DONE |
 | Multi-model support (BYOK) | Anthropic + Bedrock + Vertex | OpenAI | 8 providers wired | DONE |
 | Model picker | Meta+P | Fixed | UI exists (Auto toggle) | PARTIAL |
 
@@ -62,7 +62,7 @@
 | Auto-memory extraction | Yes (memdir) | N/A | UI + IPC exists, storage RAM-only | PARTIAL |
 | Memory citations | N/A | N/A | Real (citation chips, expand) | DONE |
 | Incognito mode | N/A | N/A | Real | DONE |
-| Context compaction | Yes (auto-compact) | N/A | Backend exists (helios-engine) | PARTIAL |
+| Context compaction | Yes (auto-compact) | N/A | Real (auto-compact at 80% context) | DONE |
 
 ### MCP
 
@@ -101,15 +101,17 @@
 
 ### P0 — Ship-blocking
 
-1. **Session persistence** — Everything is RAM-only. App restart = all data lost. Claude Code persists as JSONL files with 30-day retention. This is the single biggest UX gap.
+1. ~~**Session persistence**~~ — **CLOSED.** JSON files with atomic writes, startup hydration, resume/fork IPC.
 
 2. **Tool dispatch** — Helios has a `helios-tools` crate with tool definitions but they're not wired through the `send_message` pipeline. Without tools, the AI can't read/write files, run code, or search. Claude Code ships 20+ tools. Codex ships file + terminal tools.
 
 ### P1 — Competitive parity
 
-3. **Context window management** — No auto-compact in the studio pipeline. Claude Code auto-compacts when approaching context limit. Without this, long conversations will fail.
+3. ~~**Context window management**~~ — **CLOSED.** Auto-compact triggers at 80% context window usage.
 
 4. **Hook system** — Claude Code has 25+ hook events for extensibility. Helios has the engine-level hook infrastructure but it's not wired to studio.
+
+5. **Frontend schedule migration** — Backend scheduler service is wired (IPC + disk persistence), but frontend still uses localStorage. Need to migrate schedule-store.ts to call backend IPC.
 
 ### P2 — Nice-to-have
 
@@ -138,6 +140,11 @@
 | PDF renderer | `1bef593` | pdfjs-dist v5, page navigation |
 | Session resume in executor | `1bef593` | Thread context preservation |
 | Memory suggestions | `6a33d5b` | Memory-based prompt chips on empty state |
+| Session persistence | `fa6532f` | JSON files, atomic writes, startup hydration |
+| Context auto-compact | `ebff6aa` | Auto-compact at 80% context window |
+| Multi-turn tool loop | `fefbb7a` | Tool execution loop with re-invocation |
+| /btw ephemeral question | `54ced53` | Send without persisting in session history |
+| B2 backend scheduler | (latest) | Rust scheduler service + 4 IPC commands + disk persistence |
 
 ---
 
