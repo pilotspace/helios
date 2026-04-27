@@ -114,7 +114,39 @@ export interface NavItem {
 // Placeholder components for future plans
 // ---------------------------------------------------------------------------
 
-function ShortcutsPlaceholder() {
+const SHORTCUTS = [
+  { section: "Chat", items: [
+    { keys: "⌘ Enter", action: "Send message" },
+    { keys: "⌘ ⇧ .", action: "Stop generation" },
+    { keys: "⌘ F", action: "Search in conversation" },
+    { keys: "⌘ P", action: "Model picker" },
+    { keys: "↑ / ↓", action: "Prompt history" },
+    { keys: "⌃ S", action: "Stash / restore draft" },
+    { keys: "⌥ T", action: "Toggle extended thinking" },
+  ]},
+  { section: "Sessions", items: [
+    { keys: "⌘ ⇧ O", action: "New session" },
+    { keys: "⌘ [", action: "Previous session" },
+    { keys: "⌘ ]", action: "Next session" },
+    { keys: "⌘ ;", action: "Side chat" },
+    { keys: "⌃ O", action: "Focus view" },
+  ]},
+  { section: "Layout", items: [
+    { keys: "⌘ \\", action: "Toggle sidebar" },
+    { keys: "⌘ .", action: "Toggle artifact pane" },
+    { keys: "⌘ W", action: "Close artifact tab" },
+    { keys: "⌘ 1-6", action: "Jump to artifact tab" },
+    { keys: "⌘ ⇧ P", action: "Toggle preview / code" },
+  ]},
+  { section: "General", items: [
+    { keys: "⌘ ,", action: "Settings" },
+    { keys: "⌘ K", action: "Command palette" },
+    { keys: "?", action: "Shortcut overlay" },
+    { keys: "⌘ ⇧ Z", action: "Rewind to checkpoint" },
+  ]},
+] as const;
+
+function ShortcutsSection() {
   return (
     <div className="flex flex-col gap-[24px]">
       <h2
@@ -123,15 +155,44 @@ function ShortcutsPlaceholder() {
       >
         Keyboard Shortcuts
       </h2>
-      <div
-        className="rounded-[12px] border border-[var(--border-subtle,#2A2724)] p-[16px] text-[14px]"
-        style={{
-          backgroundColor: "var(--bg-raised,#24211E)",
-          color: "var(--fg-secondary,#A8A29A)",
-        }}
-      >
-        Keyboard shortcut configuration will be available in a future update.
-      </div>
+      {SHORTCUTS.map((group) => (
+        <div key={group.section} className="flex flex-col gap-[8px]">
+          <span
+            className="text-[12px] font-[450] uppercase tracking-[0.05em]"
+            style={{ color: "var(--fg-secondary,#A8A29A)" }}
+          >
+            {group.section}
+          </span>
+          <div
+            className="rounded-[8px] overflow-hidden border border-[var(--border-subtle,#2A2724)]"
+            style={{ backgroundColor: "var(--bg-raised,#24211E)" }}
+          >
+            {group.items.map((item, i) => (
+              <div
+                key={item.action}
+                className="flex items-center justify-between px-[12px] py-[8px]"
+                style={{
+                  borderTop: i > 0 ? "1px solid var(--border-subtle,#2A2724)" : undefined,
+                }}
+              >
+                <span className="text-[13px]" style={{ color: "var(--fg-primary,#F5F1EB)" }}>
+                  {item.action}
+                </span>
+                <kbd
+                  className="text-[11px] font-mono px-[6px] py-[2px] rounded-[4px]"
+                  style={{
+                    backgroundColor: "var(--bg-deep,#0D0C0B)",
+                    color: "var(--fg-tertiary,#6E6963)",
+                    border: "1px solid var(--border-subtle,#2A2724)",
+                  }}
+                >
+                  {item.keys}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -350,7 +411,7 @@ const NAV_CONFIG = [
       {
         id: "shortcuts",
         label: "Keyboard Shortcuts",
-        component: <ShortcutsPlaceholder />,
+        component: <ShortcutsSection />,
       },
       { id: "about", label: "About", component: <AboutSection /> },
     ],
