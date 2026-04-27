@@ -52,10 +52,31 @@ html, body, #root {
   outline-offset: 2px;
 }
 
-/* Global :focus-visible — accent ring on all interactive elements (SET-08) */
-:focus-visible {
+/* Global :focus-visible — accent ring on interactive elements (SET-08) */
+/* Buttons, links, and roles get accent ring */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="menuitem"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="radio"]:focus-visible {
   outline: 2px solid var(--color-accent, #E8833A);
   outline-offset: 2px;
+}
+
+/* Text inputs get a subtler border instead of thick accent outline */
+input:focus-visible,
+textarea:focus-visible,
+[contenteditable]:focus-visible {
+  outline: 1px solid var(--color-accent, #E8833A);
+  outline-offset: 0;
+}
+
+/* Containers and dialogs: no focus ring (avoid wrapping outlines) */
+div:focus-visible,
+[role="list"]:focus-visible,
+[role="dialog"]:focus-visible {
+  outline: none;
 }
 
 /* Remove focus ring for mouse users */

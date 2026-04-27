@@ -100,10 +100,17 @@
 :root.light {
   --bg-deep: #FAF8F4;
   --bg-panel: #FFFFFF;
-  --accent: #C06020;
+  --bg-raised: #F0EDE8;
+  --border-subtle: #E5E1DA;
+  --border-strong: #D0CCC6;
   --fg-primary: #1A1816;
   --fg-secondary: #6E6963;
-  --border-subtle: #E5E1DA;
+  --fg-tertiary: #A8A29A;
+  --accent: #C06020;
+  --accent-weak: #C0602033;
+  --success: #3D8B5A;
+  --warning: #B88A30;
+  --error: #C04040;
 }
 
 /* === Legacy --color-* Light Mode Override ===
