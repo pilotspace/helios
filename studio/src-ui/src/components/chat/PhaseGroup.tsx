@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import type { PhaseGroup as PhaseGroupType } from "../../types/agent";
 import { ToolCallCard } from "./ToolCallCard";
+import { useSettingsStore } from "../../stores/settings-store";
 
 // ---------------------------------------------------------------------------
 // Phase icon map — static mapping from PHASE_DISPLAY_MAP icon names
@@ -59,8 +60,12 @@ export interface PhaseGroupProps {
 }
 
 export function PhaseGroup({ group }: PhaseGroupProps) {
-  const [expanded, setExpanded] = useState(false);
+  const verbosity = useSettingsStore((s) => s.verbosityMode);
+  const [manualExpanded, setManualExpanded] = useState(false);
   const [allExpanded, setAllExpanded] = useState(false);
+
+  const expanded = verbosity === "verbose" || manualExpanded;
+  const canExpand = verbosity !== "summary";
 
   const isError = group.state === "error";
   const toolCount = group.toolCalls.length;
@@ -83,7 +88,7 @@ export function PhaseGroup({ group }: PhaseGroupProps) {
     >
       {/* Collapsed header row — 32px height per UI-SPEC §Spacing */}
       <div
-        className="group/phase flex items-center gap-[8px] px-[8px] cursor-pointer select-none"
+        className={`group/phase flex items-center gap-[8px] px-[8px] select-none ${canExpand ? "cursor-pointer" : "cursor-default"}`}
         style={{
           height: "32px",
           background: "var(--color-bg-raised)",
@@ -91,15 +96,15 @@ export function PhaseGroup({ group }: PhaseGroupProps) {
           border: "1px solid var(--color-border-subtle)",
           borderLeft: `2px solid ${borderColor}`,
         }}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => canExpand && setManualExpanded((v) => !v)}
         role="button"
         tabIndex={0}
         aria-expanded={expanded}
-        aria-label={`${group.displayName}: ${toolCount} ${noun}. Click to ${expanded ? "collapse" : "expand"}.`}
+        aria-label={`${group.displayName}: ${toolCount} ${noun}. ${canExpand ? `Click to ${expanded ? "collapse" : "expand"}.` : "Summary mode."}`}
         onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
+          if (canExpand && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
-            setExpanded((v) => !v);
+            setManualExpanded((v) => !v);
           }
         }}
       >
@@ -163,15 +168,17 @@ export function PhaseGroup({ group }: PhaseGroupProps) {
           </button>
         )}
 
-        {/* Expand chevron — Lucide ChevronDown 14px, rotates on expand */}
-        <ChevronDown
-          size={14}
-          className="shrink-0 transition-transform duration-200"
-          style={{
-            color: "var(--color-fg-tertiary)",
-            transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
-          }}
-        />
+        {/* Expand chevron — hidden in summary mode */}
+        {canExpand && (
+          <ChevronDown
+            size={14}
+            className="shrink-0 transition-transform duration-200"
+            style={{
+              color: "var(--color-fg-tertiary)",
+              transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
+            }}
+          />
+        )}
       </div>
 
       {/* Expanded tool cards */}

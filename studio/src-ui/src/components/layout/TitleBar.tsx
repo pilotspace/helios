@@ -9,6 +9,40 @@
  */
 import { KillSwitch } from "../agent/KillSwitch";
 import { CostTicker } from "../agent/CostTicker";
+import { useSettingsStore, type VerbosityMode } from "../../stores/settings-store";
+
+const MODE_CYCLE: VerbosityMode[] = ["normal", "verbose", "summary"];
+const MODE_LABEL: Record<VerbosityMode, string> = {
+  verbose: "Verbose",
+  normal: "Normal",
+  summary: "Summary",
+};
+
+function VerbosityPill() {
+  const mode = useSettingsStore((s) => s.verbosityMode);
+  const setMode = useSettingsStore((s) => s.setVerbosityMode);
+
+  const next = () => {
+    const idx = MODE_CYCLE.indexOf(mode);
+    setMode(MODE_CYCLE[(idx + 1) % MODE_CYCLE.length]!);
+  };
+
+  return (
+    <button
+      onClick={next}
+      className="font-mono text-[10px] px-[6px] py-[2px] rounded-[4px] border transition-colors"
+      style={{
+        color: "var(--color-fg-secondary)",
+        borderColor: "var(--color-border-subtle)",
+        background: "var(--color-bg-deep)",
+      }}
+      title={`View mode: ${MODE_LABEL[mode]}. Click to cycle.`}
+      aria-label={`View mode: ${MODE_LABEL[mode]}`}
+    >
+      {MODE_LABEL[mode]}
+    </button>
+  );
+}
 
 export function TitleBar() {
   return (
@@ -36,6 +70,7 @@ export function TitleBar() {
        * 8px right padding, 8px gap between items.
        */}
       <div className="flex items-center gap-2 pr-2 shrink-0">
+        <VerbosityPill />
         <CostTicker />
         <KillSwitch />
       </div>
