@@ -428,7 +428,7 @@ pub async fn send_message(
     // --- Plan mode instruction injection (AGT-02) -----------------------
     // Read permission_mode from AgentServices (std::sync::RwLock: read, clone, drop).
     // Must not hold guard across any .await point.
-    let system_instruction = {
+    let mut system_instruction = {
         let mode = state
             .agent_services
             .permission_mode
@@ -437,6 +437,34 @@ pub async fn send_message(
             .clone();
         build_mode_system_instruction(&mode).unwrap_or_default()
     };
+
+    // --- Memory auto-recall (GAP-B2: thesis-critical) --------------------
+    // Query MemoryPort for entries relevant to the user's message and inject
+    // recalled context into the system instruction. Emits MemoryRecalled so
+    // the frontend renders CitationChips with bi-temporal tooltips.
+    {
+        let is_incognito = {
+            let sessions = state.incognito_sessions.read().await;
+            sessions.contains(&session_id)
+        };
+        let project_id = {
+            let sessions = state.sessions.read().await;
+            sessions.get(&session_id).and_then(|s| s.project_id.clone())
+        };
+        let memory_port = {
+            let svc = state.memory_service.read().await;
+            svc.arc_port()
+        };
+        let recall =
+            recall_memories_for_context(memory_port, &content, project_id.as_deref(), is_incognito)
+                .await;
+        if !recall.system_context.is_empty() {
+            system_instruction.push_str(&recall.system_context);
+            let _ = channel.send(StudioEvent::MemoryRecalled {
+                hits: recall.citation_hits,
+            });
+        }
+    }
 
     // --- Build conversation history from stored messages ------------------
     let mut messages = {
@@ -1082,6 +1110,99 @@ pub(crate) fn compact_messages_if_needed(messages: &mut Vec<helios_core::model::
     );
 }
 
+/// Result of memory auto-recall for injection into the model context.
+///
+/// Returned by [`recall_memories_for_context`]. The `system_context` string
+/// is appended to `ModelRequest.system`; the `citation_hits` are emitted
+/// as `StudioEvent::MemoryRecalled` for frontend CitationChip rendering.
+#[derive(Debug, Clone)]
+pub(crate) struct RecallResult {
+    /// Formatted context string to append to the system instruction.
+    /// Empty string if no memories matched.
+    pub system_context: String,
+    /// Citation hits for the frontend (empty vec if no matches).
+    pub citation_hits: Vec<crate::events::CitationHitResponse>,
+}
+
+/// Query the memory store for entries relevant to the user's message and
+/// format them as system context + citation hits.
+///
+/// # Behaviour
+///
+/// - If `is_incognito` is `true`, returns empty (no recall in incognito mode).
+/// - Uses `project_id` for scoped recall, falling back to `"_global"` when
+///   the session has no project.
+/// - Limits to 5 recalled entries to avoid bloating the context window.
+/// - Computes a heuristic relevance score via rank-decay: `1.0 - (i / n)`.
+///
+/// This is a pure async function extracted for testability (no Tauri `State`).
+pub(crate) async fn recall_memories_for_context(
+    port: std::sync::Arc<dyn crate::services::memory::MemoryPort>,
+    user_content: &str,
+    project_id: Option<&str>,
+    is_incognito: bool,
+) -> RecallResult {
+    const MAX_RECALL: usize = 5;
+
+    if is_incognito || user_content.trim().is_empty() {
+        return RecallResult {
+            system_context: String::new(),
+            citation_hits: Vec::new(),
+        };
+    }
+
+    let scope = project_id.unwrap_or("_global");
+
+    let entries = match port.recall(scope, Some(user_content), MAX_RECALL).await {
+        Ok(entries) => entries,
+        Err(e) => {
+            tracing::warn!(
+                target: "helios-studio::memory",
+                "memory recall failed: {e}"
+            );
+            return RecallResult {
+                system_context: String::new(),
+                citation_hits: Vec::new(),
+            };
+        },
+    };
+
+    if entries.is_empty() {
+        return RecallResult {
+            system_context: String::new(),
+            citation_hits: Vec::new(),
+        };
+    }
+
+    let n = entries.len() as f64;
+    let mut context_parts: Vec<String> = Vec::with_capacity(entries.len());
+    let mut hits: Vec<crate::events::CitationHitResponse> = Vec::with_capacity(entries.len());
+
+    for (i, entry) in entries.iter().enumerate() {
+        let score = 1.0 - (i as f64 / n);
+        let snippet: String = entry.content.chars().take(200).collect();
+
+        context_parts.push(format!("- {}", entry.summary));
+        hits.push(crate::events::CitationHitResponse {
+            source_title: entry.summary.clone(),
+            snippet,
+            hlc_timestamp: entry.valid_time,
+            relevance_score: score,
+        });
+    }
+
+    let system_context = format!(
+        "\n\n[Recalled from memory ({} entries)]\n{}",
+        entries.len(),
+        context_parts.join("\n")
+    );
+
+    RecallResult {
+        system_context,
+        citation_hits: hits,
+    }
+}
+
 /// Generate a mock title from assistant response content (Phase 4 demo).
 ///
 /// Real model-based titling wires in Phase 5 (BYOK).
@@ -1499,6 +1620,176 @@ mod tests {
             assert!(
                 text.contains("Previous conversation summary"),
                 "summary text check: {text}"
+            );
+        }
+    }
+
+    // =================================================================
+    // recall_memories_for_context tests (GAP-B2: memory auto-recall)
+    // =================================================================
+
+    /// Helper: create a test MemoryPort with pre-loaded entries.
+    async fn make_memory_port(
+        entries: Vec<crate::services::memory::MemoryEntry>,
+    ) -> std::sync::Arc<dyn crate::services::memory::MemoryPort> {
+        let store = crate::services::memory::InMemoryMemoryStore::new();
+        let port: std::sync::Arc<dyn crate::services::memory::MemoryPort> =
+            std::sync::Arc::new(store);
+        for entry in entries {
+            port.store(entry).await.expect("store test entry");
+        }
+        port
+    }
+
+    fn make_memory_entry(
+        id: &str,
+        project_id: &str,
+        content: &str,
+    ) -> crate::services::memory::MemoryEntry {
+        let now = chrono::Utc::now().timestamp_millis();
+        crate::services::memory::MemoryEntry {
+            id: id.to_string(),
+            content: content.to_string(),
+            summary: format!("Summary: {content}"),
+            project_id: project_id.to_string(),
+            source: format!("helios:transcript/{project_id}/session-test"),
+            valid_time: now,
+            transaction_time: now,
+            superseded_at: None,
+        }
+    }
+
+    /// Recall with matching entries returns system_context and citation_hits.
+    #[tokio::test]
+    async fn test_recall_memories_returns_context_and_hits() {
+        let port = make_memory_port(vec![
+            make_memory_entry("e1", "proj-a", "Rust async patterns are powerful"),
+            make_memory_entry("e2", "proj-a", "Tokio runtime setup guide"),
+        ])
+        .await;
+
+        // Query must substring-match entry content (v1 uses contains, not keyword search).
+        let result =
+            super::recall_memories_for_context(port, "async patterns", Some("proj-a"), false).await;
+
+        assert!(
+            !result.system_context.is_empty(),
+            "should produce system context when memories match"
+        );
+        assert!(
+            result.system_context.contains("Recalled from memory"),
+            "system context should contain header: {}",
+            result.system_context
+        );
+        assert!(
+            !result.citation_hits.is_empty(),
+            "should produce citation hits"
+        );
+        assert!(
+            result.citation_hits[0].relevance_score > 0.0,
+            "first hit should have positive relevance score"
+        );
+    }
+
+    /// Recall in incognito mode returns empty — no memory leak.
+    #[tokio::test]
+    async fn test_recall_memories_incognito_returns_empty() {
+        let port =
+            make_memory_port(vec![make_memory_entry("e1", "proj-a", "sensitive data")]).await;
+
+        let result = super::recall_memories_for_context(
+            port,
+            "tell me about sensitive data",
+            Some("proj-a"),
+            true, // incognito
+        )
+        .await;
+
+        assert!(
+            result.system_context.is_empty(),
+            "incognito must produce empty system_context"
+        );
+        assert!(
+            result.citation_hits.is_empty(),
+            "incognito must produce no citation hits"
+        );
+    }
+
+    /// Recall with empty user content returns empty (no point recalling for blank input).
+    #[tokio::test]
+    async fn test_recall_memories_empty_content_returns_empty() {
+        let port = make_memory_port(vec![make_memory_entry("e1", "proj-a", "some data")]).await;
+
+        let result = super::recall_memories_for_context(port, "   ", Some("proj-a"), false).await;
+
+        assert!(result.system_context.is_empty());
+        assert!(result.citation_hits.is_empty());
+    }
+
+    /// Recall with no project_id falls back to "_global" scope.
+    #[tokio::test]
+    async fn test_recall_memories_no_project_uses_global() {
+        let port = make_memory_port(vec![make_memory_entry(
+            "e1",
+            "_global",
+            "global knowledge about Rust",
+        )])
+        .await;
+
+        let result = super::recall_memories_for_context(
+            port, "Rust", None, // no project_id
+            false,
+        )
+        .await;
+
+        assert!(
+            !result.citation_hits.is_empty(),
+            "should recall from _global scope when project_id is None"
+        );
+    }
+
+    /// Recall with no matching entries returns empty.
+    #[tokio::test]
+    async fn test_recall_memories_no_matches_returns_empty() {
+        let port =
+            make_memory_port(vec![make_memory_entry("e1", "proj-a", "Python decorators")]).await;
+
+        let result =
+            super::recall_memories_for_context(port, "Rust async", Some("proj-a"), false).await;
+
+        assert!(
+            result.system_context.is_empty(),
+            "no matching entries should yield empty context"
+        );
+        assert!(result.citation_hits.is_empty());
+    }
+
+    /// Citation hits have rank-decaying relevance scores.
+    #[tokio::test]
+    async fn test_recall_memories_relevance_scores_decay() {
+        let port = make_memory_port(vec![
+            make_memory_entry("e1", "proj-a", "Rust error handling patterns"),
+            make_memory_entry("e2", "proj-a", "Rust type system overview"),
+            make_memory_entry("e3", "proj-a", "Rust async runtime internals"),
+        ])
+        .await;
+
+        let result = super::recall_memories_for_context(port, "Rust", Some("proj-a"), false).await;
+
+        assert!(
+            result.citation_hits.len() >= 2,
+            "need multiple hits to test decay"
+        );
+        let scores: Vec<f64> = result
+            .citation_hits
+            .iter()
+            .map(|h| h.relevance_score)
+            .collect();
+        for window in scores.windows(2) {
+            assert!(
+                window[0] >= window[1],
+                "scores should be non-increasing: {:?}",
+                scores
             );
         }
     }
