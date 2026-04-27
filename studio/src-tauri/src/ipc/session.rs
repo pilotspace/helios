@@ -460,10 +460,14 @@ pub async fn send_message(
             .unwrap_or_default()
     };
 
+    // --- Register tool schemas so the model can use tools ------------------
+    let tool_registry = helios_tools::ToolRegistry::with_defaults(true);
+    let tool_schemas: Vec<helios_core::tool::ToolSchema> = tool_registry.all_schemas();
+
     let req = ModelRequest {
         system: system_instruction,
         messages,
-        tools: vec![],
+        tools: tool_schemas,
         model_spec: model.spec().clone(),
         phase: Phase::Act,
         max_tokens: None,
@@ -547,11 +551,18 @@ pub async fn send_message(
                                     return Err(e.to_string());
                                 }
                             }
+                            StreamEvent::ToolUseStart { tool_use_id, name, .. } => {
+                                let _ = channel.send(StudioEvent::ToolDispatch {
+                                    call_id: tool_use_id.to_string(),
+                                    tool_name: name,
+                                    input_preview: String::new(),
+                                });
+                            }
                             StreamEvent::MessageStop => {
                                 break;
                             }
                             _ => {
-                                // MessageStart, ContentBlockStart, etc.
+                                // MessageStart, ContentBlockStart, InputJsonDelta, etc.
                             }
                         }
                     }
