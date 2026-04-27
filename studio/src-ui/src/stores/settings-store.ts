@@ -27,6 +27,9 @@ interface SettingsState {
   /** Tool call verbosity level. Controls PhaseGroup/ToolCallCard detail. */
   verbosityMode: VerbosityMode;
 
+  /** Focus View hides tool calls, showing only user prompts + final assistant replies (Ctrl+O). */
+  focusView: boolean;
+
   // -- Actions --
 
   /** Set the theme preference. Applied immediately via ThemeSynchronizer. */
@@ -34,6 +37,9 @@ interface SettingsState {
 
   /** Set the verbosity mode for tool call display. */
   setVerbosityMode: (mode: VerbosityMode) => void;
+
+  /** Toggle Focus View on/off. */
+  toggleFocusView: () => void;
 }
 
 export type SettingsStore = SettingsState;
@@ -43,8 +49,10 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       theme: "dark",
       verbosityMode: "normal",
+      focusView: false,
       setTheme: (theme) => set({ theme }),
       setVerbosityMode: (verbosityMode) => set({ verbosityMode }),
+      toggleFocusView: () => set((s) => ({ focusView: !s.focusView })),
     }),
     { name: "helios-settings" },
   ),

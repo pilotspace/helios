@@ -77,6 +77,10 @@ interface ShortcutHandlers {
    * Toggle side chat panel (Cmd+;, GAP-A1).
    */
   onToggleSideChat?: () => void;
+  /**
+   * Toggle Focus View — show only prompts + final responses (Ctrl+O, GAP-A6).
+   */
+  onToggleFocusView?: () => void;
 }
 
 /**
@@ -95,6 +99,7 @@ export function useKeyboardShortcuts({
   onOpenPalette,
   onOpenShortcuts,
   onToggleSideChat,
+  onToggleFocusView,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -159,6 +164,13 @@ export function useKeyboardShortcuts({
       if (e.metaKey && !e.shiftKey && e.key === ";") {
         e.preventDefault();
         onToggleSideChat?.();
+        return;
+      }
+
+      // Ctrl+O -- toggle Focus View (GAP-A6, matches Claude Code Ctrl+O)
+      if (e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === "o") {
+        e.preventDefault();
+        onToggleFocusView?.();
         return;
       }
 

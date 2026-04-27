@@ -18,6 +18,7 @@
 import { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { useMessageStore } from "../../stores/message-store";
 import { useStreamStore } from "../../stores/stream-store";
+import { useSettingsStore } from "../../stores/settings-store";
 import { MessageBubble } from "./MessageBubble";
 import { JumpToBottom } from "./JumpToBottom";
 import type { Message } from "../../types/chat";
@@ -26,11 +27,15 @@ export function MessageList() {
   const messages = useMessageStore((s) => s.messages);
   const activeBranches = useMessageStore((s) => s.activeBranches);
   const streamState = useStreamStore((s) => s.state);
+  const focusView = useSettingsStore((s) => s.focusView);
 
-  const visibleMessages = useMemo(
-    () => filterByActiveBranches(messages, activeBranches),
-    [messages, activeBranches],
-  );
+  const visibleMessages = useMemo(() => {
+    const branched = filterByActiveBranches(messages, activeBranches);
+    if (!focusView) return branched;
+    return branched.filter(
+      (m) => m.role === "user" || m.role === "assistant",
+    );
+  }, [messages, activeBranches, focusView]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);

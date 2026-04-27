@@ -18,6 +18,29 @@ const MODE_LABEL: Record<VerbosityMode, string> = {
   summary: "Summary",
 };
 
+function FocusPill() {
+  const focusView = useSettingsStore((s) => s.focusView);
+  const toggle = useSettingsStore((s) => s.toggleFocusView);
+
+  if (!focusView) return null;
+
+  return (
+    <button
+      onClick={toggle}
+      className="font-mono text-[10px] px-[6px] py-[2px] rounded-[4px] border transition-colors"
+      style={{
+        color: "#5FB580",
+        borderColor: "#5FB58040",
+        background: "#5FB58010",
+      }}
+      title="Focus View active (Ctrl+O to toggle)"
+      aria-label="Focus View active"
+    >
+      Focus
+    </button>
+  );
+}
+
 function VerbosityPill() {
   const mode = useSettingsStore((s) => s.verbosityMode);
   const setMode = useSettingsStore((s) => s.setVerbosityMode);
@@ -70,6 +93,7 @@ export function TitleBar() {
        * 8px right padding, 8px gap between items.
        */}
       <div className="flex items-center gap-2 pr-2 shrink-0">
+        <FocusPill />
         <VerbosityPill />
         <CostTicker />
         <KillSwitch />

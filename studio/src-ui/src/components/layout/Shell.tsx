@@ -238,6 +238,7 @@ export function Shell() {
     onOpenPalette: useCallback(() => setPaletteOpen(true), []),
     onOpenShortcuts: useCallback(() => setShortcutsOpen(true), []),
     onToggleSideChat: useCallback(() => useSessionStore.getState().toggleSideChat(), []),
+    onToggleFocusView: useCallback(() => useSettingsStore.getState().toggleFocusView(), []),
   });
 
   return (
