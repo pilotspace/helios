@@ -439,7 +439,7 @@ pub async fn send_message(
     };
 
     // --- Build conversation history from stored messages ------------------
-    let messages = {
+    let mut messages = {
         use helios_core::model::{ContentBlock, Message, Role};
         let sessions = state.sessions.read().await;
         sessions
@@ -461,6 +461,11 @@ pub async fn send_message(
             })
             .unwrap_or_default()
     };
+
+    // --- Context window compaction (best-effort, no LLM call) --------------
+    // Compacts older messages into a summary when the conversation history
+    // exceeds ~80 000 tokens (320 000 chars).  No-op for short conversations.
+    compact_messages_if_needed(&mut messages);
 
     // --- Register tool schemas so the model can use tools ------------------
     let tool_registry = std::sync::Arc::new(helios_tools::ToolRegistry::with_defaults(true));
@@ -498,8 +503,10 @@ pub async fn send_message(
         // Per-turn accumulators — keyed by content-block index.
         // `tool_use_starts` captures (tool_use_id, name) per block index.
         // `tool_input_json` accumulates InputJsonDelta fragments per block index.
-        let mut tool_use_starts: std::collections::HashMap<u32, (helios_core::id::ToolCallId, String)> =
-            std::collections::HashMap::new();
+        let mut tool_use_starts: std::collections::HashMap<
+            u32,
+            (helios_core::id::ToolCallId, String),
+        > = std::collections::HashMap::new();
         let mut tool_input_json: std::collections::HashMap<u32, String> =
             std::collections::HashMap::new();
         let mut stop_reason: Option<helios_core::model::StopReason> = None;
@@ -620,9 +627,7 @@ pub async fn send_message(
         if !turn_text.is_empty() {
             assistant_blocks.insert(
                 0,
-                helios_core::model::ContentBlock::Text {
-                    text: turn_text,
-                },
+                helios_core::model::ContentBlock::Text { text: turn_text },
             );
         }
 
@@ -689,7 +694,10 @@ pub async fn send_message(
             // Dispatch via ToolDispatcher (returns BoxStream<ToolEvent>)
             let mut tool_ctx_for_call = tool_ctx.clone();
             tool_ctx_for_call.cwd = cwd.clone();
-            let tool_result: helios_core::tool::ToolResult = match tool_dispatcher.dispatch(call.clone(), tool_ctx_for_call).await {
+            let tool_result: helios_core::tool::ToolResult = match tool_dispatcher
+                .dispatch(call.clone(), tool_ctx_for_call)
+                .await
+            {
                 Ok(tool_stream) => {
                     tokio::pin!(tool_stream);
                     let mut result: Option<helios_core::tool::ToolResult> = None;
@@ -697,10 +705,10 @@ pub async fn send_message(
                         match tool_event {
                             helios_core::tool::ToolEvent::Finished { result: r, .. } => {
                                 result = Some(r);
-                            }
+                            },
                             _ => {
                                 // Started, Progress, Output — could forward to frontend
-                            }
+                            },
                         }
                     }
                     result.unwrap_or_else(|| helios_core::tool::ToolResult {
@@ -708,7 +716,7 @@ pub async fn send_message(
                         is_error: true,
                         output: serde_json::json!({ "error": "tool stream ended without result" }),
                     })
-                }
+                },
                 Err(e) => {
                     let err_msg: String = e.to_string();
                     helios_core::tool::ToolResult {
@@ -916,7 +924,12 @@ pub async fn session_export(
 ///
 /// This function must be called **after** releasing the `sessions` write
 /// guard, satisfying the repo-wide `await_holding_lock = "deny"` rule.
-fn spawn_save(persistence_cell: std::sync::Arc<tokio::sync::OnceCell<std::sync::Arc<crate::services::persistence::SessionPersistence>>>, session: crate::app_state::SessionMeta) {
+fn spawn_save(
+    persistence_cell: std::sync::Arc<
+        tokio::sync::OnceCell<std::sync::Arc<crate::services::persistence::SessionPersistence>>,
+    >,
+    session: crate::app_state::SessionMeta,
+) {
     if let Some(p) = persistence_cell.get().cloned() {
         tokio::spawn(async move {
             if let Err(e) = p.save_session(&session).await {
@@ -933,7 +946,12 @@ fn spawn_save(persistence_cell: std::sync::Arc<tokio::sync::OnceCell<std::sync::
 /// Spawn a background task that deletes a session file from disk.
 ///
 /// Same no-op behaviour as [`spawn_save`] when persistence is uninitialised.
-fn spawn_delete(persistence_cell: std::sync::Arc<tokio::sync::OnceCell<std::sync::Arc<crate::services::persistence::SessionPersistence>>>, session_id: String) {
+fn spawn_delete(
+    persistence_cell: std::sync::Arc<
+        tokio::sync::OnceCell<std::sync::Arc<crate::services::persistence::SessionPersistence>>,
+    >,
+    session_id: String,
+) {
     if let Some(p) = persistence_cell.get().cloned() {
         tokio::spawn(async move {
             if let Err(e) = p.delete_session(&session_id).await {
@@ -974,6 +992,94 @@ pub(crate) fn build_mode_system_instruction(mode: &str) -> Option<String> {
         ),
         _ => None, // "normal" or any unknown mode: no injection
     }
+}
+
+/// Compact conversation history if the approximate token count exceeds 80 000 tokens.
+///
+/// # Algorithm
+///
+/// 1. Count approximate tokens: sum of all char lengths across every `ContentBlock` / 4.
+/// 2. If total ≤ 80 000 tokens (≤ 320 000 chars) or `messages.len() ≤ 20` → no-op.
+/// 3. Otherwise replace `messages[..len-20]` with a single synthetic `Role::User`
+///    summary message, keeping the last 20 messages intact.
+/// 4. After compaction, if the first kept message (now at index 1) is `Role::User`,
+///    drop it to maintain Anthropic's required role-alternation invariant (User → Assistant
+///    → User …). This avoids a consecutive-User rejection from the API.
+///
+/// This is a best-effort safeguard for long sessions — no LLM call, no async.
+///
+/// # Logging
+///
+/// Logs at `info!` level (target: `"helios-studio::compact"`) when compaction fires so
+/// the operator can see threshold crossings in structured logs.
+pub(crate) fn compact_messages_if_needed(messages: &mut Vec<helios_core::model::Message>) {
+    use helios_core::model::{ContentBlock, Message, Role};
+
+    const CHAR_THRESHOLD: usize = 320_000; // 80 000 tokens × 4 chars/token
+    const KEEP_LAST: usize = 20;
+
+    // Count approximate chars across all content blocks.
+    let total_chars: usize = messages
+        .iter()
+        .flat_map(|m| &m.content)
+        .map(|block| {
+            match block {
+                ContentBlock::Text { text } => text.len(),
+                ContentBlock::ToolUse { input, .. } => input.to_string().len(),
+                ContentBlock::ToolResult { content, .. } => content.len(),
+                // Any future variants: 0 (conservative, won't over-compact).
+                _ => 0,
+            }
+        })
+        .sum();
+
+    if total_chars <= CHAR_THRESHOLD || messages.len() <= KEEP_LAST {
+        return;
+    }
+
+    let original_len = messages.len();
+    let compact_count = original_len - KEEP_LAST;
+
+    // Build a human-readable summary from the compacted messages.
+    // Each message contributes up to 80 chars of its first text block.
+    let mut summary_parts: Vec<String> = Vec::with_capacity(compact_count);
+    for msg in messages.iter().take(compact_count) {
+        for block in &msg.content {
+            if let ContentBlock::Text { text } = block {
+                let snippet: String = text.chars().take(80).collect();
+                summary_parts.push(snippet);
+                break;
+            }
+        }
+    }
+    let summary_body = summary_parts.join(" | ");
+    let summary_text = format!(
+        "Previous conversation summary ({compact_count} messages compacted): {summary_body}"
+    );
+
+    // Replace [0..compact_count] with a single User summary message.
+    messages.splice(
+        ..compact_count,
+        std::iter::once(Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text { text: summary_text }],
+        }),
+    );
+
+    // Role-alternation guard: after splice, messages[0] = User (summary),
+    // messages[1] is the first kept message.  If it is also User we get a
+    // consecutive-User pair which Anthropic rejects.  Drop messages[1] to fix.
+    if messages.len() > 1 && matches!(messages[1].role, Role::User) {
+        messages.remove(1);
+    }
+
+    let kept_len = messages.len();
+    tracing::info!(
+        target: "helios-studio::compact",
+        original_len,
+        kept_len,
+        "context compaction fired: {compact_count} messages replaced with summary"
+    );
 }
 
 /// Generate a mock title from assistant response content (Phase 4 demo).
@@ -1182,11 +1288,8 @@ mod tests {
     fn session_export_markdown_returns_export_result() {
         let mut manager = crate::app_state::SessionManager::new();
         manager.insert(make_export_session("export-sess-001", "Export Test"));
-        let result = export_session_from_manager(
-            &manager,
-            "export-sess-001",
-            ExportFormat::Markdown,
-        );
+        let result =
+            export_session_from_manager(&manager, "export-sess-001", ExportFormat::Markdown);
         assert!(result.is_ok(), "should succeed: {:?}", result.err());
         let export = result.unwrap();
         assert!(
@@ -1202,11 +1305,7 @@ mod tests {
     fn session_export_json_result_is_valid_json() {
         let mut manager = crate::app_state::SessionManager::new();
         manager.insert(make_export_session("export-sess-002", "JSON Test"));
-        let result = export_session_from_manager(
-            &manager,
-            "export-sess-002",
-            ExportFormat::Json,
-        );
+        let result = export_session_from_manager(&manager, "export-sess-002", ExportFormat::Json);
         assert!(result.is_ok(), "should succeed: {:?}", result.err());
         let export = result.unwrap();
         let parsed: Result<serde_json::Value, _> = serde_json::from_str(&export.content);
@@ -1233,5 +1332,174 @@ mod tests {
             err.contains("Session not found"),
             "error message must contain 'Session not found': {err}"
         );
+    }
+
+    // =================================================================
+    // compact_messages_if_needed tests (P1-GAP context window compaction)
+    // =================================================================
+
+    fn make_text_message(
+        role: helios_core::model::Role,
+        text: &str,
+    ) -> helios_core::model::Message {
+        use helios_core::model::ContentBlock;
+        helios_core::model::Message {
+            role,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+        }
+    }
+
+    /// Under the 320 000-char threshold: messages are not modified.
+    #[test]
+    fn compact_messages_noop_under_threshold() {
+        use helios_core::model::Role;
+        let original: Vec<helios_core::model::Message> = (0..30)
+            .map(|i| {
+                let role = if i % 2 == 0 {
+                    Role::User
+                } else {
+                    Role::Assistant
+                };
+                make_text_message(role, "short")
+            })
+            .collect();
+        let mut messages = original.clone();
+        compact_messages_if_needed(&mut messages);
+        assert_eq!(
+            messages.len(),
+            original.len(),
+            "should be a no-op under the threshold"
+        );
+    }
+
+    /// When len <= 20, even if chars exceed threshold, messages are not modified.
+    #[test]
+    fn compact_messages_noop_when_few_messages() {
+        use helios_core::model::Role;
+        // 10 messages each with 40 000 chars — total 400 000 chars > threshold,
+        // but len = 10 <= 20, so must remain a no-op.
+        let big_text = "x".repeat(40_000);
+        let mut messages: Vec<helios_core::model::Message> = (0..10)
+            .map(|i| {
+                let role = if i % 2 == 0 {
+                    Role::User
+                } else {
+                    Role::Assistant
+                };
+                make_text_message(role, &big_text)
+            })
+            .collect();
+        let before_len = messages.len();
+        compact_messages_if_needed(&mut messages);
+        assert_eq!(
+            messages.len(),
+            before_len,
+            "should be a no-op when len <= 20, even over char threshold"
+        );
+    }
+
+    /// Over threshold with 25 messages: compacts to 21, summary is at [0],
+    /// last 20 originals follow in order.
+    #[test]
+    fn compact_messages_over_threshold_keeps_last_20() {
+        use helios_core::model::{ContentBlock, Role};
+
+        // 25 messages alternating User/Assistant; each with ~15 000 chars.
+        // Total: 25 × 15 000 = 375 000 chars > 320 000 threshold.
+        let big_text = "a".repeat(15_000);
+        let original: Vec<helios_core::model::Message> = (0..25)
+            .map(|i| {
+                let role = if i % 2 == 0 {
+                    Role::User
+                } else {
+                    Role::Assistant
+                };
+                make_text_message(role, &big_text)
+            })
+            .collect();
+        let mut messages = original.clone();
+        compact_messages_if_needed(&mut messages);
+
+        // After compaction: [summary] + last 20 originals = 21 messages.
+        assert_eq!(
+            messages.len(),
+            21,
+            "should have 1 summary + 20 kept messages = 21 total"
+        );
+
+        // messages[0] must be a User role summary.
+        assert!(
+            matches!(messages[0].role, Role::User),
+            "summary message must have User role"
+        );
+        if let ContentBlock::Text { text } = &messages[0].content[0] {
+            assert!(
+                text.contains("Previous conversation summary"),
+                "summary text must contain 'Previous conversation summary': {text}"
+            );
+            assert!(
+                text.contains("5 messages compacted"),
+                "summary text must report how many were compacted: {text}"
+            );
+        } else {
+            panic!("summary message must have a Text content block");
+        }
+
+        // The last 20 original messages must be preserved in order.
+        let kept_originals = &original[5..]; // messages[5..25] are the kept 20
+        for (i, (kept, orig)) in messages[1..].iter().zip(kept_originals).enumerate() {
+            assert!(
+                matches!(
+                    (&kept.role, &orig.role),
+                    (Role::User, Role::User)
+                        | (Role::Assistant, Role::Assistant)
+                        | (Role::Tool, Role::Tool)
+                ),
+                "kept message[{i}] role mismatch"
+            );
+        }
+    }
+
+    /// Role-alternation guard: if the first kept message after compaction is User,
+    /// it is dropped so we don't emit two consecutive User messages.
+    #[test]
+    fn compact_messages_drops_consecutive_user_after_summary() {
+        use helios_core::model::{ContentBlock, Role};
+
+        // Construct 22 messages where message[2] (the first of the kept 20) is User.
+        // Pattern: U A U A U A U A U A U A U A U A U A U A U A
+        //          0 1 2 3 4 5 6 7 8 9 ...
+        // compact_count = 2, kept = [2..22], messages[1] = original[2] = User.
+        let big_text = "b".repeat(15_000);
+        let mut messages: Vec<helios_core::model::Message> = (0..22)
+            .map(|i| {
+                let role = if i % 2 == 0 {
+                    Role::User
+                } else {
+                    Role::Assistant
+                };
+                make_text_message(role, &big_text)
+            })
+            .collect();
+        compact_messages_if_needed(&mut messages);
+
+        // messages[0] = summary (User); messages[1] must NOT also be User.
+        assert!(
+            matches!(messages[0].role, Role::User),
+            "messages[0] must be the User summary"
+        );
+        assert!(
+            !matches!(messages[1].role, Role::User),
+            "messages[1] must not be User (role-alternation guard failed)"
+        );
+        // Verify the content block of the summary.
+        if let ContentBlock::Text { text } = &messages[0].content[0] {
+            assert!(
+                text.contains("Previous conversation summary"),
+                "summary text check: {text}"
+            );
+        }
     }
 }
