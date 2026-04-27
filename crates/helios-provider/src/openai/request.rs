@@ -104,6 +104,18 @@ fn translate_content_block(b: &ContentBlock) -> Value {
         ContentBlock::Thinking { text } | ContentBlock::Reasoning { text } => {
             json!({ "type": "text", "text": text })
         },
+        // OpenAI tool results are sent as separate messages with role "tool"
+        // and a `tool_call_id` field. When encountered as a content block
+        // inside a message, coerce to text so the payload still validates.
+        // Phase 5 ENG-02 will hoist these into proper OpenAI tool messages.
+        ContentBlock::ToolResult {
+            tool_use_id,
+            content,
+            is_error,
+        } => {
+            let prefix = if *is_error { "[error] " } else { "" };
+            json!({ "type": "text", "text": format!("{prefix}{content} (tool_use_id: {tool_use_id})") })
+        },
     }
 }
 

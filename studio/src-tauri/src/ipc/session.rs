@@ -41,6 +41,8 @@ use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use helios_core::traits::Dispatcher as _;
+
 use crate::app_state::{ActiveSession, AppState, SessionMeta, StoredMessage};
 use crate::events::StudioEvent;
 use crate::services::export::{ExportFormat, ExportResult, SessionExporter};
@@ -461,10 +463,11 @@ pub async fn send_message(
     };
 
     // --- Register tool schemas so the model can use tools ------------------
-    let tool_registry = helios_tools::ToolRegistry::with_defaults(true);
+    let tool_registry = std::sync::Arc::new(helios_tools::ToolRegistry::with_defaults(true));
     let tool_schemas: Vec<helios_core::tool::ToolSchema> = tool_registry.all_schemas();
+    let tool_dispatcher = helios_tools::ToolDispatcher::new(tool_registry);
 
-    let req = ModelRequest {
+    let mut req = ModelRequest {
         system: system_instruction,
         messages,
         tools: tool_schemas,
@@ -473,102 +476,275 @@ pub async fn send_message(
         max_tokens: None,
     };
 
-    let stream = match model.stream(req, cancel.clone()).await {
-        Ok(s) => s,
-        Err(e) => {
-            clear_session();
-            return Err(e.to_string());
-        },
-    };
-
-    tokio::pin!(stream);
-
-    // --- Stream events through the IPC channel --------------------------
+    // --- Multi-turn agent loop with tool dispatch -----------------------
+    // The outer loop handles tool-use continuations: stream → collect tool
+    // calls → dispatch → build continuation request → stream again.
+    // Max MAX_TOOL_TURNS iterations to prevent infinite loops.
+    const MAX_TOOL_TURNS: u32 = 10;
     let mut accumulated_content = String::new();
     let mut was_cancelled = false;
 
-    loop {
-        tokio::select! {
-            _ = cancel.cancelled() => {
-                was_cancelled = true;
-                break;
-            }
-            // Forward resilience events (rate limit, circuit breaker) to frontend
-            Ok(()) = events_rx.changed() => {
-                if let Some(ev) = events_rx.borrow_and_update().clone() {
-                    let studio_ev = match ev {
-                        ResilienceEvent::RateLimited { retry_after_ms } => {
-                            StudioEvent::RateLimited { retry_after_ms }
-                        },
-                        ResilienceEvent::CircuitOpened { probe_in } => {
-                            StudioEvent::CircuitState {
-                                provider: model_name.clone(),
-                                state: "open".to_string(),
-                                fallback: None,
-                                probe_in_ms: Some(probe_in.as_millis() as u64),
-                            }
-                        },
-                        ResilienceEvent::CircuitRecovered => {
-                            StudioEvent::CircuitState {
-                                provider: model_name.clone(),
-                                state: "recovered".to_string(),
-                                fallback: None,
-                                probe_in_ms: None,
-                            }
-                        },
-                        ResilienceEvent::FallingBack { from, to } => {
-                            StudioEvent::CircuitState {
-                                provider: from,
-                                state: "open".to_string(),
-                                fallback: Some(to),
-                                probe_in_ms: None,
-                            }
-                        },
-                        ResilienceEvent::RetryAttempt { .. } => {
-                            // Retry attempts are internal; not surfaced to frontend
-                            continue;
-                        },
-                    };
-                    let _ = channel.send(studio_ev);
+    for _turn in 0..MAX_TOOL_TURNS {
+        let stream = match model.stream(req.clone(), cancel.clone()).await {
+            Ok(s) => s,
+            Err(e) => {
+                clear_session();
+                return Err(e.to_string());
+            },
+        };
+
+        tokio::pin!(stream);
+
+        // Per-turn accumulators — keyed by content-block index.
+        // `tool_use_starts` captures (tool_use_id, name) per block index.
+        // `tool_input_json` accumulates InputJsonDelta fragments per block index.
+        let mut tool_use_starts: std::collections::HashMap<u32, (helios_core::id::ToolCallId, String)> =
+            std::collections::HashMap::new();
+        let mut tool_input_json: std::collections::HashMap<u32, String> =
+            std::collections::HashMap::new();
+        let mut stop_reason: Option<helios_core::model::StopReason> = None;
+        // Content blocks accumulated for the assistant message in the conversation
+        // history (text + tool_use blocks).
+        let mut assistant_blocks: Vec<helios_core::model::ContentBlock> = Vec::new();
+        let mut turn_text = String::new();
+
+        // --- Inner stream loop for one model turn ----------------------
+        loop {
+            tokio::select! {
+                _ = cancel.cancelled() => {
+                    was_cancelled = true;
+                    break;
                 }
-            }
-            event = stream.next() => {
-                match event {
-                    None => break,
-                    Some(stream_event) => {
-                        use helios_core::event::StreamEvent;
-                        match stream_event {
-                            StreamEvent::TextDelta { text, index } => {
-                                accumulated_content.push_str(&text);
-                                tokio::time::sleep(
-                                    std::time::Duration::from_millis(15)
-                                ).await;
-                                if let Err(e) = channel.send(StudioEvent::TokenChunk {
-                                    text,
-                                    index,
-                                }) {
-                                    clear_session();
-                                    return Err(e.to_string());
+                // Forward resilience events (rate limit, circuit breaker) to frontend
+                Ok(()) = events_rx.changed() => {
+                    if let Some(ev) = events_rx.borrow_and_update().clone() {
+                        let studio_ev = match ev {
+                            ResilienceEvent::RateLimited { retry_after_ms } => {
+                                StudioEvent::RateLimited { retry_after_ms }
+                            },
+                            ResilienceEvent::CircuitOpened { probe_in } => {
+                                StudioEvent::CircuitState {
+                                    provider: model_name.clone(),
+                                    state: "open".to_string(),
+                                    fallback: None,
+                                    probe_in_ms: Some(probe_in.as_millis() as u64),
                                 }
-                            }
-                            StreamEvent::ToolUseStart { tool_use_id, name, .. } => {
-                                let _ = channel.send(StudioEvent::ToolDispatch {
-                                    call_id: tool_use_id.to_string(),
-                                    tool_name: name,
-                                    input_preview: String::new(),
-                                });
-                            }
-                            StreamEvent::MessageStop => {
-                                break;
-                            }
-                            _ => {
-                                // MessageStart, ContentBlockStart, InputJsonDelta, etc.
+                            },
+                            ResilienceEvent::CircuitRecovered => {
+                                StudioEvent::CircuitState {
+                                    provider: model_name.clone(),
+                                    state: "recovered".to_string(),
+                                    fallback: None,
+                                    probe_in_ms: None,
+                                }
+                            },
+                            ResilienceEvent::FallingBack { from, to } => {
+                                StudioEvent::CircuitState {
+                                    provider: from,
+                                    state: "open".to_string(),
+                                    fallback: Some(to),
+                                    probe_in_ms: None,
+                                }
+                            },
+                            ResilienceEvent::RetryAttempt { .. } => {
+                                // Retry attempts are internal; not surfaced to frontend
+                                continue;
+                            },
+                        };
+                        let _ = channel.send(studio_ev);
+                    }
+                }
+                event = stream.next() => {
+                    match event {
+                        None => break,
+                        Some(stream_event) => {
+                            use helios_core::event::StreamEvent;
+                            match stream_event {
+                                StreamEvent::TextDelta { text, index } => {
+                                    accumulated_content.push_str(&text);
+                                    turn_text.push_str(&text);
+                                    tokio::time::sleep(
+                                        std::time::Duration::from_millis(15)
+                                    ).await;
+                                    if let Err(e) = channel.send(StudioEvent::TokenChunk {
+                                        text,
+                                        index,
+                                    }) {
+                                        clear_session();
+                                        return Err(e.to_string());
+                                    }
+                                }
+                                StreamEvent::ToolUseStart { index, tool_use_id, name } => {
+                                    // ToolDispatch is emitted later in the dispatch loop
+                                    // with parsed input_preview — not here (avoids duplicate
+                                    // events per call_id).
+                                    tool_use_starts.insert(index, (tool_use_id, name));
+                                    tool_input_json.entry(index).or_default();
+                                }
+                                StreamEvent::InputJsonDelta { index, json } => {
+                                    tool_input_json.entry(index).or_default().push_str(&json);
+                                }
+                                StreamEvent::ContentBlockStop { index } => {
+                                    // Finalise a tool-use content block when the block closes.
+                                    if let Some((tool_use_id, name)) = tool_use_starts.get(&index) {
+                                        let raw_json = tool_input_json.remove(&index).unwrap_or_default();
+                                        let input: serde_json::Value = serde_json::from_str(&raw_json)
+                                            .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+                                        assistant_blocks.push(helios_core::model::ContentBlock::ToolUse {
+                                            id: *tool_use_id,
+                                            name: name.clone(),
+                                            input,
+                                        });
+                                    }
+                                }
+                                StreamEvent::MessageDelta { stop_reason: sr, .. } => {
+                                    if sr.is_some() {
+                                        stop_reason = sr;
+                                    }
+                                }
+                                StreamEvent::MessageStop => {
+                                    break;
+                                }
+                                _ => {
+                                    // MessageStart, ContentBlockStart, ThinkingDelta,
+                                    // ReasoningDelta, Ping, Error — not acted on here.
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        // Prepend accumulated text as a Text content block if non-empty.
+        if !turn_text.is_empty() {
+            assistant_blocks.insert(
+                0,
+                helios_core::model::ContentBlock::Text {
+                    text: turn_text,
+                },
+            );
+        }
+
+        // If cancelled or not a tool-use stop reason, break the outer loop.
+        if was_cancelled || stop_reason != Some(helios_core::model::StopReason::ToolUse) {
+            break;
+        }
+
+        // --- Dispatch tool calls and build continuation request ---------
+        // Early-out if cancellation arrived between inner stream end and here.
+        if cancel.is_cancelled() {
+            was_cancelled = true;
+            break;
+        }
+
+        // Collect pending tool calls from the assistant's tool_use blocks.
+        let pending_tool_calls: Vec<helios_core::tool::ToolCall> = assistant_blocks
+            .iter()
+            .filter_map(|block| {
+                if let helios_core::model::ContentBlock::ToolUse { id, name, input } = block {
+                    Some(helios_core::tool::ToolCall {
+                        id: *id,
+                        name: name.clone(),
+                        input: input.clone(),
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        if pending_tool_calls.is_empty() {
+            break;
+        }
+
+        // Build a minimal ToolCtx for dispatching tools in the studio context.
+        // TODO: build real ToolCtx with scratchpad + sandbox once Studio wires
+        // Phase 5 AgentContext. Currently only Read (filesystem fallback) and
+        // Bash (when sandbox is None it runs locally with a WARN) will work;
+        // Write/Edit/Grep will fail with is_error=true which flows back to the
+        // model correctly.
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/tmp"));
+        let tool_ctx = helios_core::tool::ToolCtx::for_test(
+            helios_core::tool::SessionSnapshot {
+                id: helios_core::id::SessionId::new(),
+                cwd: cwd.clone(),
+                permission_mode: helios_core::permission::PermissionMode::BypassPermissions,
+                depth: 0,
+            },
+            cancel.clone(),
+        );
+
+        // Dispatch each tool call and collect results.
+        let mut tool_result_blocks: Vec<helios_core::model::ContentBlock> = Vec::new();
+        for call in &pending_tool_calls {
+            // Forward ToolDispatch with input preview to frontend
+            let input_preview: String = call.input.to_string().chars().take(200).collect();
+            let _ = channel.send(StudioEvent::ToolDispatch {
+                call_id: call.id.to_string(),
+                tool_name: call.name.clone(),
+                input_preview,
+            });
+
+            // Dispatch via ToolDispatcher (returns BoxStream<ToolEvent>)
+            let mut tool_ctx_for_call = tool_ctx.clone();
+            tool_ctx_for_call.cwd = cwd.clone();
+            let tool_result: helios_core::tool::ToolResult = match tool_dispatcher.dispatch(call.clone(), tool_ctx_for_call).await {
+                Ok(tool_stream) => {
+                    tokio::pin!(tool_stream);
+                    let mut result: Option<helios_core::tool::ToolResult> = None;
+                    while let Some(tool_event) = StreamExt::next(&mut tool_stream).await {
+                        match tool_event {
+                            helios_core::tool::ToolEvent::Finished { result: r, .. } => {
+                                result = Some(r);
+                            }
+                            _ => {
+                                // Started, Progress, Output — could forward to frontend
+                            }
+                        }
+                    }
+                    result.unwrap_or_else(|| helios_core::tool::ToolResult {
+                        call_id: call.id,
+                        is_error: true,
+                        output: serde_json::json!({ "error": "tool stream ended without result" }),
+                    })
+                }
+                Err(e) => {
+                    let err_msg: String = e.to_string();
+                    helios_core::tool::ToolResult {
+                        call_id: call.id,
+                        is_error: true,
+                        output: serde_json::json!({ "error": err_msg }),
+                    }
+                },
+            };
+
+            // Forward ToolResult to frontend
+            let summary: String = tool_result.output.to_string().chars().take(500).collect();
+            let _ = channel.send(StudioEvent::ToolResult {
+                call_id: tool_result.call_id.to_string(),
+                success: !tool_result.is_error,
+                summary,
+            });
+
+            tool_result_blocks.push(helios_core::model::ContentBlock::ToolResult {
+                tool_use_id: tool_result.call_id,
+                content: tool_result.output.to_string(),
+                is_error: tool_result.is_error,
+            });
+        }
+
+        // Build continuation: append assistant message (with tool_use blocks)
+        // and a user message with tool_result blocks to the conversation.
+        use helios_core::model::{Message, Role};
+        req.messages.push(Message {
+            role: Role::Assistant,
+            content: assistant_blocks,
+        });
+        req.messages.push(Message {
+            role: Role::User,
+            content: tool_result_blocks,
+        });
     }
 
     // --- Post-loop: emit terminal events --------------------------------

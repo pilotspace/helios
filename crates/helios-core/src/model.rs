@@ -429,6 +429,19 @@ pub enum ContentBlock {
         /// Reasoning text.
         text: String,
     },
+    /// Tool-result block — carries the output of a tool execution back to
+    /// the model. Anthropic wire format requires a `tool_result` content block
+    /// inside a `user`-role message matching a prior `tool_use` block's `id`.
+    ToolResult {
+        /// Tool-use identifier — must match the `id` of the originating
+        /// `ContentBlock::ToolUse` / `ToolCall.id`.
+        tool_use_id: crate::id::ToolCallId,
+        /// Stringified tool output. Anthropic accepts a `content` string or
+        /// array; we normalise to a single text string for simplicity.
+        content: String,
+        /// Whether the tool reported an error.
+        is_error: bool,
+    },
 }
 
 #[cfg(test)]

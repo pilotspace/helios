@@ -147,6 +147,16 @@ fn translate_content_block(b: &ContentBlock) -> Value {
         // payload validates. Phase 5 engine keeps reasoning blocks out of
         // Anthropic requests, so this branch should rarely fire.
         ContentBlock::Reasoning { text } => json!({ "type": "text", "text": text }),
+        ContentBlock::ToolResult {
+            tool_use_id,
+            content,
+            is_error,
+        } => json!({
+            "type": "tool_result",
+            "tool_use_id": tool_use_id.to_string(),
+            "content": content,
+            "is_error": is_error,
+        }),
     }
 }
 
