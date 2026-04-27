@@ -195,6 +195,14 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     icon: "git-fork",
   },
   {
+    id: "schedule",
+    name: "schedule",
+    description: "Schedule future work",
+    keywords: ["timer", "wake", "cron", "later", "remind"],
+    group: "commands",
+    icon: "clock",
+  },
+  {
     id: "diff",
     name: "diff",
     description: "Open diff view",
