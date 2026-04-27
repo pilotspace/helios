@@ -116,7 +116,9 @@ fn validate_stdio_command(cmd: &str) -> Result<(), String> {
             "stdio command must be an absolute path (e.g. /usr/bin/foo), got: {cmd}"
         ));
     }
-    const FORBIDDEN: &[char] = &[';', '|', '&', '`', '$', '(', ')', '{', '}', '<', '>', '\n', '\r'];
+    const FORBIDDEN: &[char] = &[
+        ';', '|', '&', '`', '$', '(', ')', '{', '}', '<', '>', '\n', '\r',
+    ];
     if let Some(bad) = cmd.chars().find(|c| FORBIDDEN.contains(c)) {
         return Err(format!(
             "stdio command contains forbidden shell metacharacter '{bad}': {cmd}"
@@ -153,9 +155,7 @@ fn validate_http_url(url: &str) -> Result<(), String> {
 /// Returns `Err(String)` if the state lock is poisoned (should not happen).
 #[tauri::command]
 #[specta::specta]
-pub async fn mcp_list_servers(
-    state: State<'_, AppState>,
-) -> Result<Vec<McpServerInfo>, String> {
+pub async fn mcp_list_servers(state: State<'_, AppState>) -> Result<Vec<McpServerInfo>, String> {
     let entries = state.mcp.read().await.list_servers_with_meta().await;
 
     let infos = entries
@@ -255,10 +255,7 @@ pub async fn mcp_add_server(
 /// Returns `Err(String)` if the server is not found or is a built-in.
 #[tauri::command]
 #[specta::specta]
-pub async fn mcp_remove_server(
-    state: State<'_, AppState>,
-    name: String,
-) -> Result<(), String> {
+pub async fn mcp_remove_server(state: State<'_, AppState>, name: String) -> Result<(), String> {
     state
         .mcp
         .write()

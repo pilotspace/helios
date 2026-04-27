@@ -44,13 +44,13 @@ use helios_mcp::config::{StdioTransport, Transport};
 use helios_mcp::error::{McpError, McpResult};
 use helios_mcp::inprocess::InProcessTransportPair;
 use helios_mcp::oauth::{KeychainStore, KeychainTokenStore, OAuthError, OAuthFlow};
+use helios_mcp::serve_server;
 use helios_mcp::servers::artifact::{
     ApprovalGate, ArtifactServerBridge, AutoApproveGate, HeliosArtifactServer,
 };
 use helios_mcp::servers::memory::HeliosMemoryServer;
 use helios_mcp::servers::session::HeliosSessionServer;
 use helios_mcp::tool::namespace_deny_match;
-use helios_mcp::serve_server;
 use helios_tools_artifact::ArtifactPort;
 use serde_json::Value;
 use tokio::sync::{RwLock, mpsc};
@@ -177,16 +177,20 @@ struct ArtifactPortBridgeAdapter {
 #[async_trait]
 impl ArtifactServerBridge for ArtifactPortBridgeAdapter {
     async fn list(&self, session_id: &str, limit: Option<u32>) -> Result<Value, String> {
-        use std::str::FromStr;
         use helios_tools_artifact::types::SessionId;
+        use std::str::FromStr;
         let sid = SessionId::from_str(session_id).map_err(|e| e.to_string())?;
-        let summaries = self.port.list(sid, limit).await.map_err(|e| e.to_string())?;
+        let summaries = self
+            .port
+            .list(sid, limit)
+            .await
+            .map_err(|e| e.to_string())?;
         serde_json::to_value(summaries).map_err(|e| e.to_string())
     }
 
     async fn get(&self, artifact_id: &str) -> Result<Value, String> {
-        use std::str::FromStr;
         use helios_tools_artifact::types::ArtifactId;
+        use std::str::FromStr;
         let aid = ArtifactId::from_str(artifact_id).map_err(|e| e.to_string())?;
         let artifact = self.port.get_full(aid).await.map_err(|e| e.to_string())?;
         serde_json::to_value(artifact).map_err(|e| e.to_string())
@@ -199,8 +203,8 @@ impl ArtifactServerBridge for ArtifactPortBridgeAdapter {
         title: &str,
         content: &str,
     ) -> Result<Value, String> {
-        use std::str::FromStr;
         use helios_tools_artifact::types::{ArtifactKind, SessionId};
+        use std::str::FromStr;
         let sid = SessionId::from_str(session_id).map_err(|e| e.to_string())?;
         // ArtifactKind uses snake_case serde; parse via JSON string literal.
         let ak: ArtifactKind = serde_json::from_str(&format!("\"{kind}\""))
@@ -222,8 +226,8 @@ impl ArtifactServerBridge for ArtifactPortBridgeAdapter {
         content: &str,
         description: Option<&str>,
     ) -> Result<Value, String> {
-        use std::str::FromStr;
         use helios_tools_artifact::types::ArtifactId;
+        use std::str::FromStr;
         let aid = ArtifactId::from_str(artifact_id).map_err(|e| e.to_string())?;
         let (version_id, version_number) = self
             .port
@@ -237,8 +241,8 @@ impl ArtifactServerBridge for ArtifactPortBridgeAdapter {
     }
 
     async fn history(&self, artifact_id: &str) -> Result<Value, String> {
-        use std::str::FromStr;
         use helios_tools_artifact::types::ArtifactId;
+        use std::str::FromStr;
         let aid = ArtifactId::from_str(artifact_id).map_err(|e| e.to_string())?;
         let artifact = self.port.get_full(aid).await.map_err(|e| e.to_string())?;
         serde_json::to_value(artifact.versions).map_err(|e| e.to_string())
@@ -840,8 +844,9 @@ impl McpManager {
     ) -> McpResult<()> {
         // ── 1. helios-artifact ───────────────────────────────────────────────
         {
-            let bridge: Arc<dyn ArtifactServerBridge> =
-                Arc::new(ArtifactPortBridgeAdapter { port: artifact_port });
+            let bridge: Arc<dyn ArtifactServerBridge> = Arc::new(ArtifactPortBridgeAdapter {
+                port: artifact_port,
+            });
             let approval: Arc<dyn ApprovalGate> = Arc::new(AutoApproveGate);
             let artifact_server = HeliosArtifactServer::new(bridge, approval);
 
@@ -1000,8 +1005,7 @@ impl McpManager {
             match client.list_tools().await {
                 Ok(advertisements) => {
                     for adv in advertisements {
-                        let namespaced =
-                            helios_mcp::tool::namespace_tool(&server_name, &adv.name);
+                        let namespaced = helios_mcp::tool::namespace_tool(&server_name, &adv.name);
                         if deny_prefixes
                             .iter()
                             .any(|prefix| namespace_deny_match(&namespaced, prefix))

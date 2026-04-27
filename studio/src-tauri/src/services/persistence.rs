@@ -134,11 +134,11 @@ impl SessionPersistence {
                     "session deleted from disk"
                 );
                 Ok(())
-            }
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 // Already gone — treat as success
                 Ok(())
-            }
+            },
             Err(e) => Err(format!("Failed to delete session {id}: {e}")),
         }
     }
@@ -186,7 +186,7 @@ impl SessionPersistence {
                         path = ?path,
                         "skipping corrupt session file: {e}"
                     );
-                }
+                },
             }
         }
 
@@ -222,8 +222,7 @@ impl SessionPersistence {
         let bytes = tokio::fs::read(path)
             .await
             .map_err(|e| format!("read error: {e}"))?;
-        serde_json::from_slice::<SessionMeta>(&bytes)
-            .map_err(|e| format!("parse error: {e}"))
+        serde_json::from_slice::<SessionMeta>(&bytes).map_err(|e| format!("parse error: {e}"))
     }
 }
 
@@ -257,7 +256,9 @@ mod tests {
     #[tokio::test]
     async fn test_save_and_load_round_trips_session() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
         let original = make_session("test-id-1");
 
         p.save_session(&original).await.unwrap();
@@ -274,7 +275,9 @@ mod tests {
     #[tokio::test]
     async fn test_load_all_empty_dir_returns_empty_vec() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
         let result = p.load_all().await.unwrap();
         assert!(result.is_empty());
     }
@@ -282,7 +285,9 @@ mod tests {
     #[tokio::test]
     async fn test_delete_session_removes_file() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
         let session = make_session("del-id");
 
         p.save_session(&session).await.unwrap();
@@ -295,7 +300,9 @@ mod tests {
     #[tokio::test]
     async fn test_delete_nonexistent_session_is_idempotent() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
         // Should not error
         p.delete_session("ghost-id").await.unwrap();
     }
@@ -303,7 +310,9 @@ mod tests {
     #[tokio::test]
     async fn test_load_all_skips_corrupt_json() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
 
         // Write a valid session
         let good = make_session("good-id");
@@ -311,7 +320,9 @@ mod tests {
 
         // Write a corrupt file manually
         let corrupt_path = dir.path().join("corrupt-id.json");
-        tokio::fs::write(&corrupt_path, b"not valid json{{{{").await.unwrap();
+        tokio::fs::write(&corrupt_path, b"not valid json{{{{")
+            .await
+            .unwrap();
 
         // Load should return only the valid session, not panic
         let loaded = p.load_all().await.unwrap();
@@ -322,7 +333,9 @@ mod tests {
     #[tokio::test]
     async fn test_load_all_skips_tmp_files() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
 
         // Write a lingering .tmp file (simulates interrupted write)
         let tmp_path = dir.path().join("some-id.json.tmp");
@@ -338,7 +351,9 @@ mod tests {
     #[tokio::test]
     async fn test_save_is_atomic_no_partial_reads() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
 
         let mut session = make_session("atomic-id");
         // Overwrite the file multiple times, simulating quick successive saves
@@ -357,7 +372,11 @@ mod tests {
     async fn test_concurrent_saves_do_not_corrupt() {
         use std::sync::Arc;
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = Arc::new(SessionPersistence::init(dir.path().to_path_buf()).await.unwrap());
+        let p = Arc::new(
+            SessionPersistence::init(dir.path().to_path_buf())
+                .await
+                .unwrap(),
+        );
 
         let mut handles = Vec::new();
         for i in 0_u32..10 {
@@ -377,7 +396,10 @@ mod tests {
                 // Multiple rapid saves to the same id
                 for _ in 0..3 {
                     s.updated_at += 1;
-                    p_clone.save_session(&s).await.expect("save should not fail");
+                    p_clone
+                        .save_session(&s)
+                        .await
+                        .expect("save should not fail");
                 }
             });
             handles.push(handle);
@@ -395,7 +417,11 @@ mod tests {
     async fn test_concurrent_saves_same_id_do_not_corrupt() {
         use std::sync::Arc;
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = Arc::new(SessionPersistence::init(dir.path().to_path_buf()).await.unwrap());
+        let p = Arc::new(
+            SessionPersistence::init(dir.path().to_path_buf())
+                .await
+                .unwrap(),
+        );
 
         let mut handles = Vec::new();
         for i in 0_u32..50 {
@@ -428,7 +454,9 @@ mod tests {
     #[tokio::test]
     async fn test_load_all_returns_stable_created_at_order() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let p = SessionPersistence::init(dir.path().to_path_buf()).await.unwrap();
+        let p = SessionPersistence::init(dir.path().to_path_buf())
+            .await
+            .unwrap();
 
         for (i, id) in ["c", "a", "b"].iter().enumerate() {
             let s = SessionMeta {

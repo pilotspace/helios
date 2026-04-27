@@ -122,8 +122,8 @@ impl SessionExporter {
             "artifacts": [],
         });
 
-        let content = serde_json::to_string_pretty(&export_doc)
-            .unwrap_or_else(|_| "{}".to_string());
+        let content =
+            serde_json::to_string_pretty(&export_doc).unwrap_or_else(|_| "{}".to_string());
 
         let filename_hint = build_filename_hint(&session.title, session.created_at, "json");
         ExportResult {
@@ -256,7 +256,9 @@ mod tests {
         let msg = make_message("assistant", "Here is my **response**.", 0);
         let result = SessionExporter::export(&session, &[msg], ExportFormat::Markdown);
         assert!(
-            result.content.contains("## Assistant\n\nHere is my **response**.\n"),
+            result
+                .content
+                .contains("## Assistant\n\nHere is my **response**.\n"),
             "assistant message block missing: {:?}",
             result.content
         );
@@ -269,7 +271,8 @@ mod tests {
         let user_msg = make_message("user", "First message", 0);
         let asst_msg = make_message("assistant", "Second message", 1000);
         // Pass assistant first to verify sorting
-        let result = SessionExporter::export(&session, &[asst_msg, user_msg], ExportFormat::Markdown);
+        let result =
+            SessionExporter::export(&session, &[asst_msg, user_msg], ExportFormat::Markdown);
         let user_pos = result.content.find("## User").unwrap_or(usize::MAX);
         let asst_pos = result.content.find("## Assistant").unwrap_or(usize::MAX);
         assert!(
@@ -318,7 +321,9 @@ mod tests {
         let result = SessionExporter::export(&session, &[msg], ExportFormat::Json);
         let parsed: serde_json::Value =
             serde_json::from_str(&result.content).expect("must be valid JSON");
-        let messages = parsed["messages"].as_array().expect("messages must be array");
+        let messages = parsed["messages"]
+            .as_array()
+            .expect("messages must be array");
         assert_eq!(messages.len(), 1, "expected one message");
         assert_eq!(messages[0]["role"], "user");
         assert_eq!(messages[0]["content"], "test content");
@@ -348,7 +353,10 @@ mod tests {
         let artifacts = parsed["artifacts"]
             .as_array()
             .expect("artifacts must be present as array");
-        assert!(artifacts.is_empty(), "artifacts must be empty array when none present");
+        assert!(
+            artifacts.is_empty(),
+            "artifacts must be empty array when none present"
+        );
     }
 
     // -----------------------------------------------------------------------

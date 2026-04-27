@@ -17,11 +17,11 @@ pub mod ipc;
 pub mod services;
 pub mod tray;
 
+use crate::services::mcp::types::McpServerStatusPayload;
 use app_state::AppState;
 use specta_typescript::Typescript;
 use tauri::{Emitter as _, Manager as _};
 use tauri_specta::{Builder, collect_commands, collect_events};
-use crate::services::mcp::types::McpServerStatusPayload;
 
 /// Path to the generated TypeScript bindings file, relative to the
 /// `src-tauri/` directory.
@@ -187,14 +187,18 @@ pub fn run() -> Result<(), tauri::Error> {
             // Clone the inner Arcs needed to outlive the setup closure.
             let mcp: std::sync::Arc<tokio::sync::RwLock<crate::services::mcp::McpManager>> =
                 std::sync::Arc::clone(&state.mcp);
-            let artifacts: std::sync::Arc<
-                tokio::sync::RwLock<crate::app_state::ArtifactManager>,
-            > = std::sync::Arc::clone(&state.artifacts);
+            let artifacts: std::sync::Arc<tokio::sync::RwLock<crate::app_state::ArtifactManager>> =
+                std::sync::Arc::clone(&state.artifacts);
             tauri::async_runtime::spawn(async move {
                 // Swap the placeholder sender with the live forwarding sender.
                 mcp.read().await.set_status_sender(status_tx).await;
                 let artifact_port = artifacts.read().await.arc_port();
-                if let Err(e) = mcp.read().await.register_builtin_servers(artifact_port).await {
+                if let Err(e) = mcp
+                    .read()
+                    .await
+                    .register_builtin_servers(artifact_port)
+                    .await
+                {
                     tracing::error!(
                         target: "helios-studio::mcp",
                         "failed to register built-in MCP servers: {e}"
@@ -212,10 +216,7 @@ pub fn run() -> Result<(), tauri::Error> {
             // app degrades gracefully to in-memory-only mode.
             let sessions_arc = std::sync::Arc::clone(&state.sessions);
             let persistence_cell = std::sync::Arc::clone(&state.persistence);
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .map(|d| d.join("sessions"));
+            let data_dir = app.path().app_data_dir().map(|d| d.join("sessions"));
 
             tauri::async_runtime::spawn(async move {
                 use crate::services::persistence::SessionPersistence;
@@ -228,7 +229,7 @@ pub fn run() -> Result<(), tauri::Error> {
                             "failed to resolve app data dir, session persistence disabled: {e}"
                         );
                         return;
-                    }
+                    },
                 };
 
                 let persistence = match SessionPersistence::init(sessions_dir).await {
@@ -239,7 +240,7 @@ pub fn run() -> Result<(), tauri::Error> {
                             "failed to init session persistence, persistence disabled: {e}"
                         );
                         return;
-                    }
+                    },
                 };
 
                 // Load all persisted sessions and hydrate SessionManager
@@ -254,13 +255,13 @@ pub fn run() -> Result<(), tauri::Error> {
                             count = mgr.list().len(),
                             "session manager hydrated from disk"
                         );
-                    }
+                    },
                     Err(e) => {
                         tracing::error!(
                             target: "helios-studio::persistence",
                             "failed to load sessions from disk: {e}"
                         );
-                    }
+                    },
                 }
 
                 // Arm the OnceCell — IPC handlers can now spawn save tasks

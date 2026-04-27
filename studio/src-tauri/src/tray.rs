@@ -142,10 +142,10 @@ fn toggle_hud(app: &AppHandle) {
                         let _ = w.hide();
                     }
                 });
-            }
+            },
             Err(e) => {
                 tracing::error!(target: "helios-studio::tray", "failed to create HUD window: {e}");
-            }
+            },
         }
     }
 }
@@ -158,16 +158,16 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
                 let _ = main.show();
                 let _ = main.set_focus();
             }
-        }
+        },
         "new_chat" => {
             // Emit a custom event; frontend listens via `listen()` and opens a new session.
             let _ = app.emit("tray:new_chat", ());
-        }
+        },
         "pause_all" => {
             let _ = app.emit("tray:pause_all", ());
-        }
+        },
         // "quit" handled by PredefinedMenuItem::quit — app.exit() is called by Tauri.
-        _ => {}
+        _ => {},
     }
 }
 
