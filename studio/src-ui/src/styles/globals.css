@@ -254,3 +254,10 @@ div:focus-visible,
     opacity: 1 !important;
   }
 }
+
+/* Chat search — highlight the currently focused match */
+[data-search-highlight] {
+  outline: 2px solid var(--accent, var(--color-accent, #E8833A));
+  outline-offset: -2px;
+  border-radius: var(--radius-lg, 12px);
+}

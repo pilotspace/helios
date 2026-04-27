@@ -64,6 +64,12 @@ interface ModelState {
   getGroupedModels(): Record<string, ModelInfo[]>;
   /** Look up the model for a specific message override. Returns null if no override. */
   getMessageModel(messageId: string): ModelInfo | null;
+  /** Whether the model picker dropdown is open (shared state for Cmd+P). */
+  pickerOpen: boolean;
+  /** Toggle the model picker dropdown open/closed. */
+  togglePicker(): void;
+  /** Set the model picker open state directly. */
+  setPickerOpen(open: boolean): void;
 }
 
 export const useModelStore = create<ModelState>()((set, get) => ({
@@ -72,6 +78,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   selection: { mode: "auto" },
   sessionDefaultModelId: null,
   messageOverrides: {},
+  pickerOpen: false,
 
   setProviders(providers) {
     // Flatten all models from all providers into a single list
@@ -143,5 +150,13 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     const modelId = state.messageOverrides[messageId];
     if (modelId === undefined) return null;
     return state.availableModels.find((m) => m.id === modelId) ?? null;
+  },
+
+  togglePicker() {
+    set((s) => ({ pickerOpen: !s.pickerOpen }));
+  },
+
+  setPickerOpen(open) {
+    set({ pickerOpen: open });
   },
 }));

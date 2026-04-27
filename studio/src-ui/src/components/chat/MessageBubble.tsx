@@ -44,16 +44,17 @@ interface MessageBubbleProps {
 }
 
 export const MessageBubble = memo(function MessageBubble({ message, isLastAssistant = false }: MessageBubbleProps) {
-  if (message.role === "user") {
-    return <UserBubble message={message} />;
-  }
-  if (message.role === "assistant") {
-    return (
-      <AssistantBubble message={message} isLastAssistant={isLastAssistant} />
-    );
-  }
-  // system
-  return <SystemBubble message={message} />;
+  return (
+    <div data-message-id={message.id}>
+      {message.role === "user" ? (
+        <UserBubble message={message} />
+      ) : message.role === "assistant" ? (
+        <AssistantBubble message={message} isLastAssistant={isLastAssistant} />
+      ) : (
+        <SystemBubble message={message} />
+      )}
+    </div>
+  );
 });
 
 // ---------------------------------------------------------------------------

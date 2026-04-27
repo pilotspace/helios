@@ -12,7 +12,7 @@
  * wrong afternoon range). They are replaced by the spec-correct implementations
  * from lib/onboarding.ts.
  */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useComposerStore } from "../../stores/composer-store";
 import { Composer } from "../chat/Composer";
 import { MessageList } from "../chat/MessageList";
@@ -20,6 +20,8 @@ import { useMessageStore } from "../../stores";
 import { Greeting, SuggestionChips } from "../onboarding";
 import { TerminalPanel } from "../chat/TerminalPanel";
 import { useMemorySuggestions } from "../../hooks/use-memory-suggestions";
+import { useChatSearch } from "../../hooks/use-chat-search";
+import { ChatSearch } from "../chat/ChatSearch";
 
 export function ChatPane() {
   const hasMessages = useMessageStore((s) => s.messages.length > 0);
@@ -28,6 +30,19 @@ export function ChatPane() {
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalExpanded, setTerminalExpanded] = useState(false);
   const memorySuggestions = useMemorySuggestions();
+  const chatSearch = useChatSearch();
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.metaKey && !e.shiftKey && e.key === "f" && hasMessages) {
+        e.preventDefault();
+        e.stopPropagation();
+        chatSearch.isOpen ? chatSearch.close() : chatSearch.open();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [hasMessages, chatSearch]);
 
   /**
    * Hide the onboarding empty state when:
@@ -46,6 +61,17 @@ export function ChatPane() {
       data-testid="chat-pane"
       className="flex-1 flex flex-col min-w-0 bg-[var(--color-bg-deep)]"
     >
+      {chatSearch.isOpen && (
+        <ChatSearch
+          query={chatSearch.query}
+          matchCount={chatSearch.matches.length}
+          currentIndex={chatSearch.currentIndex}
+          onQueryChange={chatSearch.setQuery}
+          onNext={chatSearch.nextMatch}
+          onPrev={chatSearch.prevMatch}
+          onClose={chatSearch.close}
+        />
+      )}
       {/* Messages area -- flex-1 fills remaining height above composer */}
       {hasMessages ? (
         <MessageList />

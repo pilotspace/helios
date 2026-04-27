@@ -20,7 +20,6 @@
  * - aria-label includes current model name for screen readers
  * - Focus: 2px focus ring var(--color-border-strong), 2px offset
  */
-import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import {
   Popover,
@@ -34,7 +33,8 @@ import { providerIconSmall } from "./ModelPickerDropdown";
 import { useModelPicker } from "@/hooks/use-model-picker";
 
 export function ModelPickerPill() {
-  const [open, setOpen] = useState(false);
+  const open = useModelStore((s) => s.pickerOpen);
+  const setOpen = useModelStore((s) => s.setPickerOpen);
 
   // Ensure providers are loaded via IPC
   useModelPicker();

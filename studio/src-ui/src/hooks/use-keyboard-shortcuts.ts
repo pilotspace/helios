@@ -38,6 +38,7 @@ import { useSessionStore } from "../stores/session-store";
 import { useArtifactStore } from "../stores/artifact-store";
 import { useAgentStore } from "../stores/agent-store";
 import { useSettingsStore } from "../stores/settings-store";
+import { useModelStore } from "../stores/model-store";
 import type { SessionMetadata } from "../types/session";
 
 interface ShortcutHandlers {
@@ -138,6 +139,13 @@ export function useKeyboardShortcuts({
       if (e.metaKey && e.shiftKey && e.key === "P") {
         e.preventDefault();
         onTogglePreviewCode?.();
+        return;
+      }
+
+      // Cmd+P -- toggle model picker dropdown (matches Claude Desktop Meta+P)
+      if (e.metaKey && !e.shiftKey && e.key === "p") {
+        e.preventDefault();
+        useModelStore.getState().togglePicker();
         return;
       }
 
