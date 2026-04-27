@@ -19,6 +19,7 @@ import { MessageList } from "../chat/MessageList";
 import { useMessageStore } from "../../stores";
 import { Greeting, SuggestionChips } from "../onboarding";
 import { TerminalPanel } from "../chat/TerminalPanel";
+import { useMemorySuggestions } from "../../hooks/use-memory-suggestions";
 
 export function ChatPane() {
   const hasMessages = useMessageStore((s) => s.messages.length > 0);
@@ -26,6 +27,7 @@ export function ChatPane() {
   const setText = useComposerStore((s) => s.setText);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalExpanded, setTerminalExpanded] = useState(false);
+  const memorySuggestions = useMemorySuggestions();
 
   /**
    * Hide the onboarding empty state when:
@@ -59,7 +61,7 @@ export function ChatPane() {
             <Greeting />
 
             {/* Suggestion chips row */}
-            <SuggestionChips onChipClick={handleChipClick} />
+            <SuggestionChips onChipClick={handleChipClick} suggestions={memorySuggestions} />
           </div>
         </div>
       ) : (

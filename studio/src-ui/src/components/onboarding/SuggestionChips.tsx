@@ -13,10 +13,10 @@
  * - Focus ring: 2px #E8833A (keyboard nav)
  * - role="button", aria-label="Suggestion: {text}", tabIndex=0
  */
-import { BarChart2, Layout, Table, FileText } from "lucide-react";
+import { BarChart2, Layout, Table, FileText, Brain } from "lucide-react";
 
 /** Chip definitions: text and Lucide icon per UI-SPEC Section J. */
-const CHIPS = [
+const STATIC_CHIPS = [
   { text: "Build an interactive dashboard for…", icon: BarChart2 },
   { text: "Design a landing page for…", icon: Layout },
   { text: "Analyze this CSV with Python", icon: Table },
@@ -26,25 +26,32 @@ const CHIPS = [
 interface SuggestionChipsProps {
   /** Called with chip text when a chip is clicked. Caller sets Composer text. */
   onChipClick: (text: string) => void;
+  /** Optional memory-based dynamic suggestions (replaces statics when provided). */
+  suggestions?: Array<{ text: string; source: "memory" | "static" }>;
 }
 
 /**
  * SuggestionChips renders four prompt-starter buttons for the empty state.
  */
-export function SuggestionChips({ onChipClick }: SuggestionChipsProps) {
-  // Inline reduced-motion check — avoids inter-plan import coupling in Wave 1.
-  // Guard against jsdom / SSR environments where matchMedia is not implemented.
+export function SuggestionChips({ onChipClick, suggestions }: SuggestionChipsProps) {
   const prefersReduced =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const chips = suggestions
+    ? suggestions.map((s, i) => ({
+        text: s.text,
+        icon: s.source === "memory" ? Brain : STATIC_CHIPS[i]?.icon ?? FileText,
+      }))
+    : STATIC_CHIPS.map((c) => ({ text: c.text, icon: c.icon }));
 
   return (
     <div
       className="flex flex-wrap justify-center gap-[8px] mt-[24px]"
       role="list"
     >
-      {CHIPS.map(({ text, icon: Icon }, index) => {
+      {chips.map(({ text, icon: Icon }, index) => {
         const delayMs = index * 60;
         const animation = prefersReduced
           ? `opacity ${80}ms ease-out ${delayMs}ms both`
