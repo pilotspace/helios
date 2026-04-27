@@ -30,6 +30,9 @@ interface SettingsState {
   /** Focus View hides tool calls, showing only user prompts + final assistant replies (Ctrl+O). */
   focusView: boolean;
 
+  /** Extended thinking mode — requests the model to show reasoning steps (Alt+T). */
+  extendedThinking: boolean;
+
   // -- Actions --
 
   /** Set the theme preference. Applied immediately via ThemeSynchronizer. */
@@ -40,6 +43,9 @@ interface SettingsState {
 
   /** Toggle Focus View on/off. */
   toggleFocusView: () => void;
+
+  /** Toggle extended thinking on/off. */
+  toggleExtendedThinking: () => void;
 }
 
 export type SettingsStore = SettingsState;
@@ -50,9 +56,11 @@ export const useSettingsStore = create<SettingsState>()(
       theme: "dark",
       verbosityMode: "normal",
       focusView: false,
+      extendedThinking: false,
       setTheme: (theme) => set({ theme }),
       setVerbosityMode: (verbosityMode) => set({ verbosityMode }),
       toggleFocusView: () => set((s) => ({ focusView: !s.focusView })),
+      toggleExtendedThinking: () => set((s) => ({ extendedThinking: !s.extendedThinking })),
     }),
     { name: "helios-settings" },
   ),

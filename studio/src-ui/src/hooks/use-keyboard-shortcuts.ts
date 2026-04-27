@@ -37,6 +37,7 @@ import { useEffect, useCallback } from "react";
 import { useSessionStore } from "../stores/session-store";
 import { useArtifactStore } from "../stores/artifact-store";
 import { useAgentStore } from "../stores/agent-store";
+import { useSettingsStore } from "../stores/settings-store";
 import type { SessionMetadata } from "../types/session";
 
 interface ShortcutHandlers {
@@ -171,6 +172,13 @@ export function useKeyboardShortcuts({
       if (e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === "o") {
         e.preventDefault();
         onToggleFocusView?.();
+        return;
+      }
+
+      // Alt+T -- toggle extended thinking (GAP-A12, matches Claude Code Alt+T)
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "t") {
+        e.preventDefault();
+        useSettingsStore.getState().toggleExtendedThinking();
         return;
       }
 

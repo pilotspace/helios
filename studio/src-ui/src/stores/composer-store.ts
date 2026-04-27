@@ -26,6 +26,12 @@ interface ComposerState {
   /** Message ID being edited (edit-to-branch mode). Null when not editing. */
   editingMessageId: string | null;
 
+  /** Index into user message history for ↑/↓ cycling. -1 = current draft. */
+  historyIndex: number;
+
+  /** Stashed prompt text (Ctrl+S to save, Ctrl+S again to restore). */
+  stashedText: string | null;
+
   /** Update the textarea text. */
   setText(text: string): void;
 
@@ -58,6 +64,12 @@ interface ComposerState {
   /** Set the message being edited. Pass null to exit edit mode. */
   setEditingMessageId(id: string | null): void;
 
+  /** Set history navigation index. */
+  setHistoryIndex(index: number): void;
+
+  /** Stash current text or restore stashed text. */
+  toggleStash(): void;
+
   /** Clear text, attachments, chips, and close all menus. */
   reset(): void;
 
@@ -76,6 +88,8 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
   isSlashMenuOpen: false,
   isMentionMenuOpen: false,
   editingMessageId: null,
+  historyIndex: -1,
+  stashedText: null,
 
   setText(text) {
     set({ text });
@@ -128,6 +142,19 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
     set({ editingMessageId: id });
   },
 
+  setHistoryIndex(index) {
+    set({ historyIndex: index });
+  },
+
+  toggleStash() {
+    const { text, stashedText } = get();
+    if (stashedText !== null) {
+      set({ text: stashedText, stashedText: null });
+    } else if (text.trim()) {
+      set({ text: "", stashedText: text });
+    }
+  },
+
   reset() {
     // T-03-20: revoke all thumbnail Object URLs before clearing attachments
     const { attachments } = get();
@@ -143,6 +170,8 @@ export const useComposerStore = create<ComposerState>()((set, get) => ({
       isSlashMenuOpen: false,
       isMentionMenuOpen: false,
       editingMessageId: null,
+      historyIndex: -1,
+      stashedText: null,
     });
   },
 

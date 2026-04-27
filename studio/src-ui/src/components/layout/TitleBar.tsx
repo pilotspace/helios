@@ -69,6 +69,27 @@ function VerbosityPill() {
   );
 }
 
+function ThinkingPill() {
+  const thinking = useSettingsStore((s) => s.extendedThinking);
+  const toggle = useSettingsStore((s) => s.toggleExtendedThinking);
+
+  return (
+    <button
+      onClick={toggle}
+      className="font-mono text-[10px] px-[6px] py-[2px] rounded-[4px] border transition-colors"
+      style={{
+        color: thinking ? "#B48EF0" : "var(--color-fg-tertiary)",
+        borderColor: thinking ? "#B48EF040" : "var(--color-border-subtle)",
+        background: thinking ? "#B48EF010" : "transparent",
+      }}
+      title={`Extended thinking: ${thinking ? "ON" : "OFF"} (Alt+T)`}
+      aria-label={`Extended thinking ${thinking ? "enabled" : "disabled"}`}
+    >
+      {thinking ? "Thinking" : "Think"}
+    </button>
+  );
+}
+
 function UsagePill() {
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
   const cost = useAgentStore((s) => s.cost);
@@ -121,6 +142,7 @@ export function TitleBar() {
        * 8px right padding, 8px gap between items.
        */}
       <div className="flex items-center gap-2 pr-2 shrink-0">
+        <ThinkingPill />
         <UsagePill />
         <FocusPill />
         <VerbosityPill />

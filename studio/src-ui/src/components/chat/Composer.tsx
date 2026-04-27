@@ -210,21 +210,48 @@ export function Composer() {
         return;
       }
 
-      if (e.key === "ArrowUp" && text === "" && attachments.length === 0 && mentionChips.length === 0) {
-        // Populate with last user message for edit (CHAT-12)
-        const messages = useMessageStore.getState().messages;
-        for (let i = messages.length - 1; i >= 0; i--) {
-          const msg = messages[i];
-          if (msg && msg.role === "user") {
+      // Ctrl+S — stash/restore prompt draft
+      if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+        e.preventDefault();
+        useComposerStore.getState().toggleStash();
+        return;
+      }
+
+      // ↑/↓ — cycle through user message history when composer is empty or already navigating
+      if (e.key === "ArrowUp" && attachments.length === 0 && mentionChips.length === 0) {
+        const userMessages = useMessageStore.getState().messages.filter((m) => m.role === "user");
+        if (userMessages.length === 0) return;
+
+        const store = useComposerStore.getState();
+        const curIdx = store.historyIndex;
+        const nextIdx = curIdx === -1 ? userMessages.length - 1 : Math.max(0, curIdx - 1);
+        const msg = userMessages[nextIdx];
+        if (msg) {
+          e.preventDefault();
+          store.setHistoryIndex(nextIdx);
+          setText(msg.content);
+          requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (el) el.setSelectionRange(msg.content.length, msg.content.length);
+          });
+        }
+        return;
+      }
+
+      if (e.key === "ArrowDown" && useComposerStore.getState().historyIndex >= 0) {
+        const userMessages = useMessageStore.getState().messages.filter((m) => m.role === "user");
+        const store = useComposerStore.getState();
+        const nextIdx = store.historyIndex + 1;
+        if (nextIdx >= userMessages.length) {
+          e.preventDefault();
+          store.setHistoryIndex(-1);
+          setText("");
+        } else {
+          const msg = userMessages[nextIdx];
+          if (msg) {
+            e.preventDefault();
+            store.setHistoryIndex(nextIdx);
             setText(msg.content);
-            // Move cursor to end after render
-            requestAnimationFrame(() => {
-              const el = textareaRef.current;
-              if (el) {
-                el.setSelectionRange(msg.content.length, msg.content.length);
-              }
-            });
-            break;
           }
         }
         return;
@@ -502,6 +529,23 @@ export function Composer() {
                   Incognito
                 </span>
               </div>
+            )}
+
+            {/* Stash indicator — shows when a prompt is stashed (Ctrl+S) */}
+            {useComposerStore((s) => s.stashedText) !== null && (
+              <button
+                onClick={() => useComposerStore.getState().toggleStash()}
+                className="flex items-center gap-1 text-[12px] font-[450] px-[6px] py-[2px] rounded-[4px] border transition-colors"
+                style={{
+                  color: "#E0B050",
+                  borderColor: "#E0B05040",
+                  background: "#E0B05010",
+                }}
+                title="Prompt stashed. Click or Ctrl+S to restore."
+                aria-label="Restore stashed prompt"
+              >
+                Stashed
+              </button>
             )}
 
             {/* Attach (+) button — wired to useFileAttach (03-07) */}
