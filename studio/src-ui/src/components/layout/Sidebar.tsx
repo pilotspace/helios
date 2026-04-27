@@ -21,6 +21,7 @@ import { SidebarHeader } from "../sidebar/SidebarHeader";
 import { SessionList } from "../sidebar/SessionList";
 import { useSessionList } from "../../hooks/use-session-list";
 import { useSessionStore } from "../../stores/session-store";
+import { SessionSkeleton } from "../ui/skeleton";
 import type { SessionMetadata } from "../../types/session";
 
 interface SidebarProps {
@@ -35,7 +36,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings }: SidebarProps) {
-  const { resumeSession } = useSessionList();
+  const { resumeSession, loading } = useSessionList();
 
   // ---------------------------------------------------------------------------
   // New chat handler -- creates a session via IPC and adds to store
@@ -87,9 +88,11 @@ export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings
         onOpenSettings={onOpenSettings}
       />
 
-      {/* Session list -- hidden when collapsed */}
+      {/* Session list -- hidden when collapsed, skeleton during hydration */}
       {!collapsed && (
-        <SessionList onSelect={handleSelectSession} searchRef={searchRef} />
+        loading
+          ? <SessionSkeleton />
+          : <SessionList onSelect={handleSelectSession} searchRef={searchRef} />
       )}
     </aside>
   );
