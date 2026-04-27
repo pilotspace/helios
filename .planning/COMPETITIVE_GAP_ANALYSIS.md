@@ -48,11 +48,11 @@
 
 | Feature | Claude Desktop/Code | Codex | Helios | Status |
 |---|---|---|---|---|
-| Bash execution | Yes (sandboxed) | Yes | **NOT IMPLEMENTED** — no tool dispatch | **GAP** |
-| File read/write/edit | Yes | Yes | **NOT IMPLEMENTED** — no tool dispatch | **GAP** |
-| Web search | Yes (Anthropic beta) | Yes | Not implemented | **GAP** |
-| Web fetch | Yes | N/A | Not implemented | **GAP** |
-| Tool registry + dispatch | Yes (40+ tools) | Yes | **Backend exists** (helios-tools crate) but **not wired to studio** | **GAP** |
+| Bash execution | Yes (sandboxed) | Yes | Real (Bash tool via ToolDispatcher, 10-turn loop) | DONE |
+| File read/write/edit | Yes | Yes | Real (Read/Write/Edit/Grep tools registered) | DONE |
+| Web search | Yes (Anthropic beta) | Yes | Not yet (tool exists in helios-tools but not registered) | PARTIAL |
+| Web fetch | Yes | N/A | Not yet (tool exists in helios-tools but not registered) | PARTIAL |
+| Tool registry + dispatch | Yes (40+ tools) | Yes | Real (5 tools: Read/Write/Edit/Grep/Bash, multi-turn loop) | DONE |
 
 ### Memory
 
@@ -103,7 +103,7 @@
 
 1. ~~**Session persistence**~~ — **CLOSED.** JSON files with atomic writes, startup hydration, resume/fork IPC.
 
-2. **Tool dispatch** — Helios has a `helios-tools` crate with tool definitions but they're not wired through the `send_message` pipeline. Without tools, the AI can't read/write files, run code, or search. Claude Code ships 20+ tools. Codex ships file + terminal tools.
+2. ~~**Tool dispatch**~~ — **CLOSED.** 5 tools (Read/Write/Edit/Grep/Bash) registered via `ToolRegistry::with_defaults(true)`, multi-turn loop (max 10 turns) with ToolDispatcher in `send_message`.
 
 ### P1 — Competitive parity
 
@@ -111,7 +111,9 @@
 
 4. **Hook system** — Claude Code has 25+ hook events for extensibility. Helios has the engine-level hook infrastructure but it's not wired to studio.
 
-5. **Frontend schedule migration** — Backend scheduler service is wired (IPC + disk persistence), but frontend still uses localStorage. Need to migrate schedule-store.ts to call backend IPC.
+5. ~~**Frontend schedule migration**~~ — **CLOSED.** Schedule store migrated to backend IPC cache.
+
+6. **Web search + fetch tools** — Claude Code has web_search and web_fetch. Need to implement WebSearch and WebFetch tool types in helios-tools and register them.
 
 ### P2 — Nice-to-have
 
@@ -152,6 +154,8 @@
 | Memory persistence | (latest) | JSON file persistence with atomic writes, startup hydration |
 | Code block copy button | (latest) | Hover-revealed Copy icon on every code block |
 | Custom instructions | (latest) | Persisted system prompt in Settings → General |
+| Per-message token estimate | (latest) | ~words × 1.3 on completed assistant messages |
+| Tool dispatch (P0) | `fefbb7a` | 5 tools (R/W/Edit/Grep/Bash), 10-turn multi-turn loop |
 
 ---
 
