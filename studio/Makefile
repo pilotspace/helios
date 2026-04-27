@@ -37,7 +37,7 @@ setup: ## Install all dependencies (pnpm + cargo)
 
 .PHONY: dev
 dev: ## Run Tauri dev server (Vite + Rust backend)
-	cd $(TAURI_DIR) && cargo tauri dev
+	cargo tauri dev
 
 .PHONY: dev-ui
 dev-ui: ## Run Vite dev server only (no Tauri backend, port 1420)
@@ -47,7 +47,7 @@ dev-ui: ## Run Vite dev server only (no Tauri backend, port 1420)
 
 .PHONY: build
 build: ## Build production bundle (frontend + Tauri)
-	cd $(TAURI_DIR) && cargo tauri build
+	cargo tauri build
 
 .PHONY: build-ui
 build-ui: ## Build frontend only (vite build)
@@ -122,7 +122,7 @@ release: check test build ## Full release pipeline: check → test → build
 
 .PHONY: release-debug
 release-debug: ## Build debug bundle (faster, not optimized)
-	cd $(TAURI_DIR) && cargo tauri build --debug
+	cargo tauri build --debug
 
 # ─── Utilities ──────────────────────────────────────────────────────────────
 
