@@ -52,18 +52,25 @@ export function handleScheduleCommand(input: string): boolean {
   }
 
   const sessionId = useSessionStore.getState().activeSessionId ?? undefined;
-  const id = useScheduleStore.getState().addTask(prompt, scheduledAt, sessionId);
 
   const when = new Date(scheduledAt);
   const timeStr = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-  toast.success(`Scheduled for ${timeStr}`, {
-    description: prompt.length > 60 ? prompt.slice(0, 57) + "..." : prompt,
-    action: {
-      label: "Undo",
-      onClick: () => useScheduleStore.getState().removeTask(id),
-    },
-  });
+  useScheduleStore
+    .getState()
+    .addTask(prompt, scheduledAt, sessionId)
+    .then((id) => {
+      toast.success(`Scheduled for ${timeStr}`, {
+        description: prompt.length > 60 ? prompt.slice(0, 57) + "..." : prompt,
+        action: {
+          label: "Undo",
+          onClick: () => void useScheduleStore.getState().removeTask(id),
+        },
+      });
+    })
+    .catch(() => {
+      toast.error("Failed to schedule task");
+    });
 
   return true;
 }

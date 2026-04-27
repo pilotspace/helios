@@ -1,14 +1,15 @@
 /**
- * Schedule store — manages wake-up automations for the agent.
+ * Schedule store — thin IPC cache backed by Rust scheduler service.
  *
- * Enables scheduling future work that the agent will pick up
- * automatically, matching Codex Desktop's scheduled automations
- * and Claude Code's /schedule routines.
+ * All state lives in the Tauri backend (services/scheduler.rs) and persists
+ * to {app_data_dir}/schedules.json. This store is a read-through cache
+ * that syncs via IPC commands.
  *
- * GAP-B1 competitive gap closure.
+ * GAP-B2 competitive gap closure.
  */
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { commands } from "../ipc/bindings";
+import type { ScheduledTaskResponse } from "../ipc/bindings";
 
 export type ScheduleStatus = "pending" | "running" | "completed" | "failed";
 
@@ -23,73 +24,102 @@ export interface ScheduledTask {
   result?: string;
 }
 
+function fromBackend(r: ScheduledTaskResponse): ScheduledTask {
+  return {
+    id: r.id,
+    prompt: r.prompt,
+    scheduledAt: r.scheduled_at,
+    createdAt: r.created_at,
+    status: r.status as ScheduleStatus,
+    sessionId: r.session_id ?? undefined,
+    projectId: r.project_id ?? undefined,
+    result: r.result ?? undefined,
+  };
+}
+
 interface ScheduleState {
   tasks: ScheduledTask[];
+  loading: boolean;
 
-  addTask(prompt: string, scheduledAt: number, sessionId?: string, projectId?: string): string;
-  removeTask(id: string): void;
+  /** Fetch all tasks from backend. Call on mount. */
+  refresh(): Promise<void>;
+  /** Add a task via backend IPC. Returns the new task ID. */
+  addTask(prompt: string, scheduledAt: number, sessionId?: string, projectId?: string): Promise<string>;
+  /** Cancel/remove a task via backend IPC. */
+  removeTask(id: string): Promise<void>;
+  /** Local-only status update for optimistic UI during execution. */
   updateStatus(id: string, status: ScheduleStatus, result?: string): void;
+  /** Get pending tasks (local filter). */
   getPendingTasks(): ScheduledTask[];
+  /** Get due tasks (local filter). */
   getDueTasks(): ScheduledTask[];
-  clearCompleted(): void;
+  /** Clear completed/failed tasks via backend IPC. */
+  clearCompleted(): Promise<void>;
 }
 
-function generateId(): string {
-  return `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-}
+export const useScheduleStore = create<ScheduleState>()((set, get) => ({
+  tasks: [],
+  loading: false,
 
-export const useScheduleStore = create<ScheduleState>()(
-  persist(
-    (set, get) => ({
-      tasks: [],
+  async refresh() {
+    set({ loading: true });
+    try {
+      const result = await commands.scheduleList();
+      if (result.status === "ok") {
+        set({ tasks: result.data.map(fromBackend) });
+      }
+    } finally {
+      set({ loading: false });
+    }
+  },
 
-      addTask(prompt, scheduledAt, sessionId, projectId) {
-        const id = generateId();
-        const task: ScheduledTask = {
-          id,
-          prompt,
-          scheduledAt,
-          createdAt: Date.now(),
-          status: "pending",
-          sessionId,
-          projectId,
-        };
-        set((state) => ({ tasks: [...state.tasks, task] }));
-        return id;
-      },
+  async addTask(prompt, scheduledAt, sessionId, projectId) {
+    const result = await commands.scheduleAdd(
+      prompt,
+      scheduledAt,
+      sessionId ?? null,
+      projectId ?? null,
+    );
+    if (result.status === "ok") {
+      const task = fromBackend(result.data);
+      set((state) => ({ tasks: [...state.tasks, task] }));
+      return task.id;
+    }
+    throw new Error(result.status === "error" ? result.error : "Unknown error");
+  },
 
-      removeTask(id) {
-        set((state) => ({
-          tasks: state.tasks.filter((t) => t.id !== id),
-        }));
-      },
+  async removeTask(id) {
+    const result = await commands.scheduleCancel(id);
+    if (result.status === "ok") {
+      set((state) => ({ tasks: state.tasks.filter((t) => t.id !== id) }));
+    }
+  },
 
-      updateStatus(id, status, result) {
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === id ? { ...t, status, result } : t,
-          ),
-        }));
-      },
+  updateStatus(id, status, result) {
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === id ? { ...t, status, result } : t,
+      ),
+    }));
+  },
 
-      getPendingTasks() {
-        return get().tasks.filter((t) => t.status === "pending");
-      },
+  getPendingTasks() {
+    return get().tasks.filter((t) => t.status === "pending");
+  },
 
-      getDueTasks() {
-        const now = Date.now();
-        return get()
-          .tasks.filter((t) => t.status === "pending" && t.scheduledAt <= now);
-      },
+  getDueTasks() {
+    const now = Date.now();
+    return get().tasks.filter((t) => t.status === "pending" && t.scheduledAt <= now);
+  },
 
-      clearCompleted() {
-        set((state) => ({
-          tasks: state.tasks.filter(
-            (t) => t.status !== "completed" && t.status !== "failed",
-          ),
-        }));
-      },
-    }),
-    { name: "helios-schedules" },
-  ),
-);
+  async clearCompleted() {
+    const result = await commands.scheduleClearCompleted();
+    if (result.status === "ok") {
+      set((state) => ({
+        tasks: state.tasks.filter(
+          (t) => t.status !== "completed" && t.status !== "failed",
+        ),
+      }));
+    }
+  },
+}));

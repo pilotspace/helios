@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Clock, Trash2, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { useScheduleStore } from "../../stores/schedule-store";
 import type { ScheduledTask, ScheduleStatus } from "../../stores/schedule-store";
@@ -57,7 +58,7 @@ function TaskRow({ task }: { task: ScheduledTask }) {
         </p>
       </div>
       <button
-        onClick={() => removeTask(task.id)}
+        onClick={() => void removeTask(task.id)}
         className="shrink-0 mt-[2px] rounded-[4px] p-[4px] hover:bg-[var(--bg-deep,#0D0C0B)] transition-colors"
         aria-label={`Delete scheduled task: ${task.prompt}`}
       >
@@ -70,6 +71,11 @@ function TaskRow({ task }: { task: ScheduledTask }) {
 export function SchedulePanel() {
   const tasks = useScheduleStore((s) => s.tasks);
   const clearCompleted = useScheduleStore((s) => s.clearCompleted);
+  const refresh = useScheduleStore((s) => s.refresh);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const pending = tasks.filter((t) => t.status === "pending" || t.status === "running");
   const done = tasks.filter((t) => t.status === "completed" || t.status === "failed");
@@ -85,7 +91,7 @@ export function SchedulePanel() {
         </h2>
         {done.length > 0 && (
           <button
-            onClick={clearCompleted}
+            onClick={() => void clearCompleted()}
             className="rounded-[6px] px-[10px] py-[4px] text-[12px] hover:bg-[var(--bg-raised,#24211E)] transition-colors"
             style={{
               color: "var(--fg-secondary,#A8A29A)",
