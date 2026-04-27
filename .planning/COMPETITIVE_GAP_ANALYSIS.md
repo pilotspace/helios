@@ -19,7 +19,7 @@
 | Session persistence to disk | JSONL files, 30-day retention | Yes | Real (JSON files, atomic writes) | DONE |
 | Resume past sessions | /resume command + picker | Yes | Real (resume_session IPC + UI) | DONE |
 | Multi-model support (BYOK) | Anthropic + Bedrock + Vertex | OpenAI | 8 providers wired | DONE |
-| Model picker | Meta+P | Fixed | UI exists (Auto toggle) | PARTIAL |
+| Model picker | Meta+P | Fixed | Real (Cmd+P shortcut, dropdown, auto/explicit) | DONE |
 
 ### Artifacts (Helios differentiator — not in Claude Code/Codex)
 
@@ -81,7 +81,7 @@
 | Command palette | Slash commands | N/A | Real (cmdk, Cmd+K) | DONE |
 | Keyboard shortcuts | 50+ bindings | N/A | 15+ bindings | DONE |
 | System tray | N/A | N/A | Real (status indicator) | DONE |
-| Auto-updater | N/A | N/A | Scaffold only | PARTIAL |
+| Auto-updater | N/A | N/A | Real (check + install + signature verify) | DONE |
 | Session export | /export command | N/A | **FIXED** (wired to IPC) | DONE |
 
 ### Onboarding & A11y
@@ -145,6 +145,10 @@
 | Multi-turn tool loop | `fefbb7a` | Tool execution loop with re-invocation |
 | /btw ephemeral question | `54ced53` | Send without persisting in session history |
 | B2 backend scheduler | (latest) | Rust scheduler service + 4 IPC commands + disk persistence |
+| B2 frontend migration | (latest) | Schedule store → backend IPC cache, 31 tests updated |
+| In-conversation search | (latest) | Cmd+F floating search bar, match navigation, scroll-to-match |
+| Model picker shortcut | (latest) | Cmd+P opens model picker, shared store state |
+| Sidebar resize handle | (latest) | Draggable 4px handle, width 180-400px, persisted |
 
 ---
 
