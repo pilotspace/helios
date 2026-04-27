@@ -46,6 +46,12 @@ interface SettingsState {
 
   /** Toggle extended thinking on/off. */
   toggleExtendedThinking: () => void;
+
+  /** Sidebar width in pixels. Persisted. */
+  sidebarWidth: number;
+
+  /** Set sidebar width (clamped 180–400). */
+  setSidebarWidth: (width: number) => void;
 }
 
 export type SettingsStore = SettingsState;
@@ -57,10 +63,12 @@ export const useSettingsStore = create<SettingsState>()(
       verbosityMode: "normal",
       focusView: false,
       extendedThinking: false,
+      sidebarWidth: 260,
       setTheme: (theme) => set({ theme }),
       setVerbosityMode: (verbosityMode) => set({ verbosityMode }),
       toggleFocusView: () => set((s) => ({ focusView: !s.focusView })),
       toggleExtendedThinking: () => set((s) => ({ extendedThinking: !s.extendedThinking })),
+      setSidebarWidth: (width) => set({ sidebarWidth: Math.max(180, Math.min(400, width)) }),
     }),
     { name: "helios-settings" },
   ),

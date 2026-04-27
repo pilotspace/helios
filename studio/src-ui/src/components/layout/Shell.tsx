@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { UpdaterToast } from "../updater/UpdaterToast";
 import { useScheduleExecutor } from "../../hooks/use-schedule-executor";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { SidebarResizeHandle } from "./SidebarResizeHandle";
 
 /**
  * Bridges the persisted Zustand settings store theme preference to next-themes.
@@ -160,6 +161,11 @@ export function Shell() {
     setTimeout(() => searchRef.current?.focus(), 100);
   }, [sidebarCollapsed]);
 
+  const sidebarWidth = useSettingsStore((s) => s.sidebarWidth);
+  const handleSidebarResize = useCallback((x: number) => {
+    useSettingsStore.getState().setSidebarWidth(x);
+  }, []);
+
   // ---------------------------------------------------------------------------
   // Gutter drag handler -- updates artifact pane width via store
   // ---------------------------------------------------------------------------
@@ -279,8 +285,14 @@ export function Shell() {
               onToggleCollapse={handleToggleSidebar}
               searchRef={searchRef}
               onOpenSettings={() => setSettingsOpen(true)}
+              width={sidebarWidth}
             />
           </nav>
+          {!sidebarCollapsed && (
+            <SidebarResizeHandle
+              onDrag={handleSidebarResize}
+            />
+          )}
 
           {/*
            * Main content landmark: role="main" id="main-content"

@@ -33,9 +33,11 @@ interface SidebarProps {
   searchRef: React.RefObject<HTMLInputElement | null>;
   /** Open the settings overlay -- Phase 5 temporary. */
   onOpenSettings?: () => void;
+  /** Override expanded width in pixels (from settings-store). */
+  width?: number;
 }
 
-export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings }: SidebarProps) {
+export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings, width }: SidebarProps) {
   const { resumeSession, loading } = useSessionList();
 
   // ---------------------------------------------------------------------------
@@ -76,7 +78,7 @@ export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings
       style={{
         width: collapsed
           ? "var(--layout-sidebar-collapsed)"
-          : "var(--layout-sidebar)",
+          : width ? `${width}px` : "var(--layout-sidebar)",
         transition: "width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
       }}
     >
