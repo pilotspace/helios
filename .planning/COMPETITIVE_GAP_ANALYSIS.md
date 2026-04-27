@@ -50,7 +50,7 @@
 |---|---|---|---|---|
 | Bash execution | Yes (sandboxed) | Yes | Real (Bash tool via ToolDispatcher, 10-turn loop) | DONE |
 | File read/write/edit | Yes | Yes | Real (Read/Write/Edit/Grep tools registered) | DONE |
-| Web search | Yes (Anthropic beta) | Yes | Not yet (tool exists in helios-tools but not registered) | PARTIAL |
+| Web search | Yes (Anthropic beta) | Yes | Real (WebSearch tool, DuckDuckGo HTML, no API key) | DONE |
 | Web fetch | Yes | N/A | Real (WebFetch tool, reqwest HTTP client, 30s timeout) | DONE |
 | Tool registry + dispatch | Yes (40+ tools) | Yes | Real (5 tools: Read/Write/Edit/Grep/Bash, multi-turn loop) | DONE |
 
@@ -157,6 +157,7 @@
 | Per-message token estimate | (latest) | ~words × 1.3 on completed assistant messages |
 | Tool dispatch (P0) | `fefbb7a` | 5 tools (R/W/Edit/Grep/Bash), 10-turn multi-turn loop |
 | WebFetch tool | (latest) | HTTP GET with reqwest, 30s timeout, 512KB cap, auto-registered |
+| WebSearch tool | (latest) | DuckDuckGo HTML search, no API key, 20 results max |
 
 ---
 
