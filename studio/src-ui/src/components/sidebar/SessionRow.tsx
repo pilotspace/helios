@@ -25,6 +25,7 @@ import { SessionContextMenu } from "./SessionContextMenu";
 import { SessionRename } from "./SessionRename";
 import { DeleteConfirmation } from "./DeleteConfirmation";
 import { useSessionStore } from "../../stores/session-store";
+import { useAgentStore } from "../../stores/agent-store";
 
 interface SessionRowProps {
   /** Session metadata for this row. */
@@ -42,6 +43,9 @@ export function SessionRow({
 }: SessionRowProps) {
   const [isRenaming, setIsRenaming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const agentRunning = useAgentStore((s) => s.agentRunning);
+  const isSideChat = useSessionStore((s) => s.sideChatSessionId === session.id);
+  const isStreaming = isActive && agentRunning;
 
   // ---------------------------------------------------------------------------
   // Pin handler -- IPC first, then optimistic store update
@@ -125,6 +129,20 @@ export function SessionRow({
           cursor: "pointer",
         }}
       >
+        {/* Status dot — pulsing green when streaming, static green when active */}
+        {(isStreaming || isActive) && !isRenaming && (
+          <span
+            className={`shrink-0 rounded-full ${isStreaming ? "animate-pulse" : ""}`}
+            style={{
+              width: "6px",
+              height: "6px",
+              marginRight: "6px",
+              backgroundColor: isStreaming ? "#5FB580" : "var(--color-accent)",
+            }}
+            aria-hidden="true"
+          />
+        )}
+
         {/* Title text or inline rename input */}
         {isRenaming ? (
           <SessionRename
@@ -151,6 +169,22 @@ export function SessionRow({
             <span className="group-hover:text-[var(--color-fg-primary)]">
               {session.title}
             </span>
+          </span>
+        )}
+
+        {/* Side chat badge */}
+        {isSideChat && !isRenaming && (
+          <span
+            className="shrink-0 font-mono rounded-[3px] px-[4px]"
+            style={{
+              fontSize: "9px",
+              color: "var(--color-fg-tertiary)",
+              backgroundColor: "var(--color-bg-deep)",
+              border: "1px solid var(--color-border-subtle)",
+              marginRight: "4px",
+            }}
+          >
+            side
           </span>
         )}
 
