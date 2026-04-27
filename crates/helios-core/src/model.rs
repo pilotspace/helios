@@ -171,6 +171,9 @@ pub enum Provider {
     /// LM Studio local inference server.
     #[serde(rename = "lmstudio")]
     LMStudio,
+    /// OpenRouter unified API gateway (OpenAI-compatible).
+    #[serde(rename = "openrouter")]
+    OpenRouter,
     /// In-process mock (used by tests).
     Mock,
     /// Plug-in provider driven by a user-supplied `Model` impl.

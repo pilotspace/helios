@@ -112,6 +112,7 @@ impl specta::Type for StudioProvider {
             "gemini",
             "azure_openai",
             "bedrock",
+            "openrouter",
             "ollama",
             "vllm",
             "lmstudio",
@@ -184,6 +185,13 @@ pub fn validate_key_format(provider_id: &str, key: &str) -> Result<(), String> {
             // AWS access key + secret key pair, format: AKIAXXXX:secretXXXX
             if !key.contains(':') {
                 Err("AWS Bedrock requires access_key:secret_key format.".into())
+            } else {
+                Ok(())
+            }
+        },
+        "openrouter" => {
+            if !key.starts_with("sk-or-") {
+                Err("OpenRouter keys start with sk-or-. Check and try again.".into())
             } else {
                 Ok(())
             }
@@ -479,6 +487,17 @@ fn build_model_for_provider(
                 .map_err(|e| format!("Failed to create Bedrock model: {e}"))?;
             Ok(Arc::new(model))
         },
+        Provider::OpenRouter => {
+            let key = get_api_key(keychain, &entry.id)?;
+            let mut config = helios_provider::OpenAIConfig::new(key, model_id);
+            config.base_url = entry
+                .endpoint
+                .clone()
+                .unwrap_or_else(|| "https://openrouter.ai/api/v1".to_string());
+            let model = helios_provider::OpenAIModel::new(config)
+                .map_err(|e| format!("Failed to create OpenRouter model: {e}"))?;
+            Ok(Arc::new(model))
+        },
         Provider::Ollama | Provider::VLLM | Provider::LMStudio => {
             // Local providers: use OpenAI-compatible endpoint, no API key
             let endpoint = entry.endpoint.as_deref().ok_or_else(|| {
@@ -725,6 +744,63 @@ fn default_providers() -> Vec<ProviderEntry> {
                 },
             ],
         },
+        // --- Aggregator providers (1) ---
+        ProviderEntry {
+            id: "openrouter".to_string(),
+            name: "OpenRouter".to_string(),
+            provider: StudioProvider(Provider::OpenRouter),
+            kind: ProviderKind::Cloud,
+            status: ProviderStatus::Unconfigured,
+            endpoint: Some("https://openrouter.ai/api/v1".to_string()),
+            has_key: false,
+            models: vec![
+                ModelInfo {
+                    id: "anthropic/claude-sonnet-4".to_string(),
+                    name: "Claude Sonnet 4 (OR)".to_string(),
+                    descriptor: "Balanced".to_string(),
+                    cost_tier: CostTier::Medium,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "anthropic/claude-haiku-4".to_string(),
+                    name: "Claude Haiku 4 (OR)".to_string(),
+                    descriptor: "Fast".to_string(),
+                    cost_tier: CostTier::Light,
+                    context_window: 200_000,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "openai/gpt-4.1".to_string(),
+                    name: "GPT-4.1 (OR)".to_string(),
+                    descriptor: "Balanced".to_string(),
+                    cost_tier: CostTier::Medium,
+                    context_window: 1_047_576,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "google/gemini-2.5-flash".to_string(),
+                    name: "Gemini 2.5 Flash (OR)".to_string(),
+                    descriptor: "Fast".to_string(),
+                    cost_tier: CostTier::Light,
+                    context_window: 1_048_576,
+                    supports_vision: true,
+                    supports_tools: true,
+                },
+                ModelInfo {
+                    id: "google/gemma-4-26b-a4b-it:free".to_string(),
+                    name: "Gemma 4 27B (Free)".to_string(),
+                    descriptor: "Free".to_string(),
+                    cost_tier: CostTier::Light,
+                    context_window: 96_000,
+                    supports_vision: false,
+                    supports_tools: true,
+                },
+            ],
+        },
         // --- Local providers (3) ---
         ProviderEntry {
             id: "ollama".to_string(),
@@ -769,8 +845,8 @@ mod tests {
         let store = ProviderConfigStore::new();
         assert_eq!(
             store.list().len(),
-            8,
-            "default store must have exactly 8 providers (5 cloud + 3 local)"
+            9,
+            "default store must have exactly 9 providers (5 cloud + 1 aggregator + 3 local)"
         );
     }
 
@@ -783,7 +859,7 @@ mod tests {
             .filter(|e| e.kind == ProviderKind::Cloud)
             .collect();
 
-        assert_eq!(cloud_providers.len(), 5, "expected 5 cloud providers");
+        assert_eq!(cloud_providers.len(), 6, "expected 6 cloud providers (5 direct + 1 aggregator)");
         for entry in &cloud_providers {
             assert!(
                 !entry.models.is_empty(),
@@ -996,7 +1072,7 @@ mod tests {
         // Behavior 7: list returns all 8 entries with correct has_key and status
         let store = ProviderConfigStore::new();
         let entries = store.list();
-        assert_eq!(entries.len(), 8, "must have 8 default providers");
+        assert_eq!(entries.len(), 9, "must have 9 default providers");
         for entry in entries {
             assert!(
                 !entry.has_key,

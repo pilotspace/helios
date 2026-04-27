@@ -97,29 +97,36 @@
 
 ---
 
-## Priority Gaps (ordered by impact)
+## Priority Gaps (ordered by impact) — Updated 2026-04-27
 
-### P0 — Ship-blocking
+### P0 — Ship-blocking (CLOSED)
 
 1. ~~**Session persistence**~~ — **CLOSED.** JSON files with atomic writes, startup hydration, resume/fork IPC.
+2. ~~**Tool dispatch**~~ — **CLOSED.** 5 tools (Read/Write/Edit/Grep/Bash) + WebSearch + WebFetch, multi-turn loop (max 10 turns).
+3. ~~**OpenRouter + env-var auto-detection**~~ — **CLOSED (2026-04-27).** OpenRouter added as 9th provider. `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` auto-detected from env on startup.
+4. ~~**Tavily WebSearch**~~ — **CLOSED.** `TAVILY_API_KEY` auto-detected from env, falls back to DuckDuckGo.
 
-2. ~~**Tool dispatch**~~ — **CLOSED.** 5 tools (Read/Write/Edit/Grep/Bash) registered via `ToolRegistry::with_defaults(true)`, multi-turn loop (max 10 turns) with ToolDispatcher in `send_message`.
+### P1 — Competitive parity (new gaps from April 2026 research)
 
-### P1 — Competitive parity
+| # | Gap | Claude Desktop | Codex | Helios | Effort | Priority |
+|---|-----|---------------|-------|--------|--------|----------|
+| 5 | **Parallel sessions + worktree isolation** | Per-session Git worktrees, side-by-side view | Thread-per-agent | Single active session | 3-5 days | HIGH |
+| 6 | **Real PTY terminal** (A4) | Integrated terminal sharing env | Multiple terminal tabs | Read-only tool log | 2-3 days | HIGH |
+| 7 | **Drag-drop pane layout** (A3) | Any-grid drag-drop arrangement | Thread layout | Fixed 3-column | 1-2 days | MEDIUM |
+| 8 | **In-app preview MCP** | Dev server + headless browser + DOM inspect | In-app browser + annotation | None | 3-4 days | MEDIUM |
+| 9 | **Queued input while agent works** | `!` shell prefix, slash commands queue | Same | None | 0.5 days | MEDIUM |
+| 10 | **Cloud routines** (B2) | Cloud-side, laptop can be closed | Thread automations | Frontend scheduler only | 2-3 days | MEDIUM |
+| 11 | **Plugin system / marketplace** | Plugin marketplace, community registry | 90+ plugins | None | 5+ days | LOW (v2) |
+| 12 | **Dispatch / Remote Control** | Mobile↔desktop bridge | SSH remote TUI | None | 5+ days | LOW (v2) |
+| 13 | **Hook system wired to Studio** | 25+ hook events | N/A | Engine-level only | 1-2 days | LOW |
 
-3. ~~**Context window management**~~ — **CLOSED.** Auto-compact triggers at 80% context window usage.
+### P2 — Nice-to-have (deferred)
 
-4. **Hook system** — Claude Code has 25+ hook events for extensibility. Helios has the engine-level hook infrastructure but it's not wired to studio.
-
-5. ~~**Frontend schedule migration**~~ — **CLOSED.** Schedule store migrated to backend IPC cache.
-
-6. **Web search + fetch tools** — Claude Code has web_search and web_fetch. Need to implement WebSearch and WebFetch tool types in helios-tools and register them.
-
-### P2 — Nice-to-have
-
-5. **Voice input** — Claude Code has push-to-talk. Not planned for Helios v1.
-6. **Vim mode** — Claude Code has it. Not in Helios scope.
-7. **Plugin/skill marketplace** — Claude Code has it. Deferred.
+- **Voice input** — Claude Code has push-to-talk. Not planned for Helios v1.
+- **Vim mode** — Claude Code has it. Not in Helios scope.
+- **Custom .tmTheme** — Codex supports custom themes. Helios has dark/light/system.
+- **Thread-per-agent** — Rust ownership model is ideal; planned for Rust harness layer.
+- **Computer Use integration** — Both competitors have it. Deferred to v0.2.0.
 
 ---
 

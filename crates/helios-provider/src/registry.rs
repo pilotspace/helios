@@ -59,6 +59,7 @@ const fn provider_wire_name(p: Provider) -> &'static str {
         Provider::Ollama => "ollama",
         Provider::VLLM => "vllm",
         Provider::LMStudio => "lmstudio",
+        Provider::OpenRouter => "openrouter",
         Provider::Mock => "mock",
         Provider::Custom => "custom",
     }

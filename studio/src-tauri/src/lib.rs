@@ -311,6 +311,44 @@ pub fn run() -> Result<(), tauri::Error> {
                 let _ = persistence_cell.set(persistence);
             });
 
+            // ── Auto-detect env var API keys ──────────────────────────────
+            // Check for OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY
+            // in the environment and auto-configure providers if found.
+            let models_arc = std::sync::Arc::clone(&state.models);
+            let keychain_arc = std::sync::Arc::clone(&state.keychain);
+            tauri::async_runtime::spawn(async move {
+                let env_providers: &[(&str, &str)] = &[
+                    ("OPENROUTER_API_KEY", "openrouter"),
+                    ("ANTHROPIC_API_KEY", "anthropic"),
+                    ("OPENAI_API_KEY", "openai"),
+                    ("GEMINI_API_KEY", "gemini"),
+                ];
+                for (env_var, provider_id) in env_providers {
+                    if let Ok(key) = std::env::var(env_var) {
+                        if !key.is_empty() {
+                            if let Err(e) = keychain_arc.set_key(provider_id, &key) {
+                                tracing::warn!(
+                                    target: "helios-studio::env",
+                                    "failed to store {env_var} in keychain: {e}"
+                                );
+                                continue;
+                            }
+                            let mut store = models_arc.write().await;
+                            store.set_has_key(provider_id, true);
+                            store.update_status(
+                                provider_id,
+                                crate::services::model_config::ProviderStatus::Active,
+                            );
+                            tracing::info!(
+                                target: "helios-studio::env",
+                                provider = provider_id,
+                                "auto-configured from {env_var}"
+                            );
+                        }
+                    }
+                }
+            });
+
             Ok(())
         })
         .run(tauri::generate_context!())
