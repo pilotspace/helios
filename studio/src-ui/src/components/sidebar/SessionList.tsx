@@ -217,6 +217,46 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
   ]);
 
   // ---------------------------------------------------------------------------
+  // Keyboard navigation — ArrowUp/Down to move, Enter to select
+  // ---------------------------------------------------------------------------
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+
+  const sessionIndices = useMemo(
+    () => items
+      .map((item, i) => (item.type === "session" || item.type === "folder-session") ? i : -1)
+      .filter((i) => i >= 0),
+    [items],
+  );
+
+  const handleListKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (sessionIndices.length === 0) return;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setFocusedIndex((prev) => {
+          const curPos = sessionIndices.indexOf(prev);
+          const next = curPos < sessionIndices.length - 1 ? sessionIndices[curPos + 1]! : sessionIndices[0]!;
+          return next;
+        });
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setFocusedIndex((prev) => {
+          const curPos = sessionIndices.indexOf(prev);
+          const next = curPos > 0 ? sessionIndices[curPos - 1]! : sessionIndices[sessionIndices.length - 1]!;
+          return next;
+        });
+      } else if (e.key === "Enter" && focusedIndex >= 0) {
+        const item = items[focusedIndex];
+        if (item && (item.type === "session" || item.type === "folder-session")) {
+          onSelect(item.session.id);
+        }
+      }
+    },
+    [sessionIndices, focusedIndex, items, onSelect],
+  );
+
+  // ---------------------------------------------------------------------------
   // Virtualizer
   // ---------------------------------------------------------------------------
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -308,7 +348,10 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
           ref={scrollContainerRef}
           role="list"
           aria-label="Conversations"
-          className="flex-1 overflow-y-auto"
+          aria-activedescendant={focusedIndex >= 0 ? `session-item-${focusedIndex}` : undefined}
+          tabIndex={0}
+          onKeyDown={handleListKeyDown}
+          className="flex-1 overflow-y-auto outline-none"
         >
           <div
             style={{
@@ -327,9 +370,12 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
                 ? `${item.session.title}, ${formatRelativeDate(item.session.updatedAt)}`
                 : undefined;
 
+              const isFocused = isSessionItem && virtualRow.index === focusedIndex;
+
               return (
                 <div
                   key={virtualRow.key}
+                  id={isSessionItem ? `session-item-${virtualRow.index}` : undefined}
                   role={isSessionItem ? "listitem" : undefined}
                   aria-label={sessionAriaLabel}
                   style={{
@@ -339,6 +385,9 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
                     width: "100%",
                     height: `${virtualRow.size}px`,
                     transform: `translateY(${virtualRow.start}px)`,
+                    outline: isFocused ? "2px solid var(--color-accent)" : undefined,
+                    outlineOffset: "-2px",
+                    borderRadius: isFocused ? "6px" : undefined,
                   }}
                 >
                   {item.type === "section-header" ? (
