@@ -57,6 +57,8 @@ impl ToolRegistry {
         reg.register_builtin("Bash", Arc::new(crate::tools::Bash));
         // WebFetch always available — read-only HTTP GET for URL content.
         reg.register_builtin("WebFetch", Arc::new(crate::tools::WebFetch));
+        // WebSearch always available — read-only web search.
+        reg.register_builtin("WebSearch", Arc::new(crate::tools::WebSearch));
         reg
     }
 
@@ -226,9 +228,9 @@ mod tests {
     }
 
     #[test]
-    fn test_registry_with_defaults_true_registers_all_six() {
-        // scratchpad_required=true registers all 6 builtins:
-        // Read, Write, Edit, Grep, Bash, WebFetch.
+    fn test_registry_with_defaults_true_registers_all_eight() {
+        // scratchpad_required=true registers all 8 builtins:
+        // Read, Write, Edit, Grep, Bash, WebFetch, WebSearch.
         let reg = ToolRegistry::with_defaults(true);
         assert!(reg.resolve("Read").is_some(), "Read must register");
         assert!(reg.resolve("Write").is_some(), "Write must register");
@@ -236,6 +238,7 @@ mod tests {
         assert!(reg.resolve("Grep").is_some(), "Grep must register");
         assert!(reg.resolve("Bash").is_some(), "Bash must register");
         assert!(reg.resolve("WebFetch").is_some(), "WebFetch must register");
+        assert!(reg.resolve("WebSearch").is_some(), "WebSearch must register");
     }
 
     #[test]
@@ -259,6 +262,10 @@ mod tests {
         assert!(
             reg.resolve("WebFetch").is_some(),
             "WebFetch still registers (read-only)"
+        );
+        assert!(
+            reg.resolve("WebSearch").is_some(),
+            "WebSearch still registers (read-only)"
         );
     }
 
