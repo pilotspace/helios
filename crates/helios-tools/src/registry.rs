@@ -55,6 +55,8 @@ impl ToolRegistry {
         // profiles so subagents can still run verify commands when a sandbox
         // handle is attached to ctx.
         reg.register_builtin("Bash", Arc::new(crate::tools::Bash));
+        // WebFetch always available — read-only HTTP GET for URL content.
+        reg.register_builtin("WebFetch", Arc::new(crate::tools::WebFetch));
         reg
     }
 
@@ -224,15 +226,16 @@ mod tests {
     }
 
     #[test]
-    fn test_registry_with_defaults_true_registers_all_five() {
-        // Plan 04-04 completes the default builtin set. scratchpad_required=true
-        // registers all 5 builtins: Read, Write, Edit, Grep, Bash.
+    fn test_registry_with_defaults_true_registers_all_six() {
+        // scratchpad_required=true registers all 6 builtins:
+        // Read, Write, Edit, Grep, Bash, WebFetch.
         let reg = ToolRegistry::with_defaults(true);
         assert!(reg.resolve("Read").is_some(), "Read must register");
         assert!(reg.resolve("Write").is_some(), "Write must register");
         assert!(reg.resolve("Edit").is_some(), "Edit must register");
         assert!(reg.resolve("Grep").is_some(), "Grep must register");
         assert!(reg.resolve("Bash").is_some(), "Bash must register");
+        assert!(reg.resolve("WebFetch").is_some(), "WebFetch must register");
     }
 
     #[test]
@@ -253,6 +256,10 @@ mod tests {
         );
         assert!(reg.resolve("Edit").is_none(), "Edit omitted in ro profile");
         assert!(reg.resolve("Grep").is_none(), "Grep omitted in ro profile");
+        assert!(
+            reg.resolve("WebFetch").is_some(),
+            "WebFetch still registers (read-only)"
+        );
     }
 
     /// R-04 registry contract: Phase 5 `dispatch_parallel` (ENG-04) consumes

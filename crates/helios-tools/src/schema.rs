@@ -101,6 +101,18 @@ pub const SCHEMA_BASH_SRC: &str = r#"{
     }
 }"#;
 
+/// WebFetch — `{url, max_length?}` for HTTP content retrieval.
+pub const SCHEMA_WEB_FETCH_SRC: &str = r#"{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["url"],
+    "properties": {
+        "url":        { "type": "string", "minLength": 1 },
+        "max_length": { "type": "integer", "minimum": 1, "maximum": 100000, "default": 100000 }
+    }
+}"#;
+
 // --- Compile helpers --------------------------------------------------------
 
 fn compile(src: &str) -> Validator {
@@ -119,6 +131,7 @@ static SCHEMA_WRITE: OnceLock<Validator> = OnceLock::new();
 static SCHEMA_EDIT: OnceLock<Validator> = OnceLock::new();
 static SCHEMA_GREP: OnceLock<Validator> = OnceLock::new();
 static SCHEMA_BASH: OnceLock<Validator> = OnceLock::new();
+static SCHEMA_WEB_FETCH: OnceLock<Validator> = OnceLock::new();
 
 /// Return the compiled draft-07 [`Validator`] for the `Read` tool. Compiles
 /// once per process.
@@ -149,6 +162,12 @@ pub fn schema_grep() -> &'static Validator {
 #[must_use]
 pub fn schema_bash() -> &'static Validator {
     SCHEMA_BASH.get_or_init(|| compile(SCHEMA_BASH_SRC))
+}
+
+/// Return the compiled draft-07 [`Validator`] for the `WebFetch` tool.
+#[must_use]
+pub fn schema_web_fetch() -> &'static Validator {
+    SCHEMA_WEB_FETCH.get_or_init(|| compile(SCHEMA_WEB_FETCH_SRC))
 }
 
 /// Validate `input` against `schema`. On failure returns
