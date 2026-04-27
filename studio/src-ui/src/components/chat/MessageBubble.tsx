@@ -12,7 +12,7 @@
  * Status indicators: 'interrupted' → warning text; 'error' → destructive text.
  */
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import type { Message, Attachment } from "../../types/chat";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { StreamingCaret } from "./StreamingCaret";
@@ -129,17 +129,24 @@ function AssistantBubble({
   const [citationExpanded, setCitationExpanded] = useState(false);
   const isStreaming = message.status === "streaming";
   const showCaret = isStreaming && isLastAssistant;
-  const branchInfo = useMessageStore.getState().getBranchInfo(message.id);
+  const messages = useMessageStore((s) => s.messages);
+  const branchInfo = useMemo(
+    () => useMessageStore.getState().getBranchInfo(message.id),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [message.id, messages],
+  );
   const citations = useCitation(message.id);
 
   // Agent surface state — subagent pills and phase groups shown in last
   // assistant bubble only (store has no per-message correlation; per-message
   // attribution requires a schema extension out of scope for 10-08).
-  const subagents = useAgentStore((s) =>
-    isLastAssistant ? Array.from(s.subagents.values()) : [],
+  const subagentValues = useAgentStore((s) => s.subagents);
+  const subagents = useMemo(
+    () => (isLastAssistant ? Array.from(subagentValues.values()) : []),
+    [isLastAssistant, subagentValues],
   );
   const phaseGroups = useAgentStore((s) =>
-    isLastAssistant ? s.phaseGroups : [],
+    isLastAssistant ? s.phaseGroups : s.phaseGroups.length === 0 ? s.phaseGroups : [],
   );
 
   return (
