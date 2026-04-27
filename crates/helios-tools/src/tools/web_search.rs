@@ -1,8 +1,8 @@
-//! `WebSearch` tool — search the web and return results.
+//! `WebSearch` tool — search the web and return structured results.
 //!
 //! Matches Claude Code's `WebSearch` tool for competitive parity.
-//! Uses DuckDuckGo HTML search (no API key required) to provide
-//! web search results with titles, URLs, and snippets.
+//! Uses Tavily Search API (structured JSON results with relevance scoring)
+//! when `TAVILY_API_KEY` is set, falls back to DuckDuckGo HTML scraping.
 
 use async_trait::async_trait;
 use futures::stream::{self, BoxStream};
@@ -26,7 +26,7 @@ fn default_num_results() -> usize {
     DEFAULT_NUM_RESULTS
 }
 
-/// `WebSearch` tool — search the web via DuckDuckGo HTML.
+/// `WebSearch` tool — search the web via Tavily API or DuckDuckGo fallback.
 pub struct WebSearch;
 
 fn make_result(call_id: ToolCallId, content: String, is_error: bool) -> ToolEvent {
@@ -40,22 +40,108 @@ fn make_result(call_id: ToolCallId, content: String, is_error: bool) -> ToolEven
     }
 }
 
-fn extract_results(html: &str, max_results: usize) -> Vec<(String, String, String)> {
-    let mut results = Vec::new();
+// ---------------------------------------------------------------------------
+// Tavily API response types
+// ---------------------------------------------------------------------------
 
-    // DuckDuckGo HTML results are in <a class="result__a"> tags with
-    // <a class="result__snippet"> for descriptions. We parse with simple
-    // string scanning since we don't want an HTML parser dependency.
+#[derive(Deserialize)]
+struct TavilyResponse {
+    results: Vec<TavilyResult>,
+    #[serde(default)]
+    answer: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TavilyResult {
+    title: String,
+    url: String,
+    content: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    score: f64,
+}
+
+async fn search_tavily(
+    client: &reqwest::Client,
+    api_key: &str,
+    query: &str,
+    max_results: usize,
+) -> Result<String, String> {
+    let body = serde_json::json!({
+        "api_key": api_key,
+        "query": query,
+        "max_results": max_results,
+        "include_answer": true,
+        "search_depth": "basic",
+    });
+
+    let resp = client
+        .post("https://api.tavily.com/search")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                format!("Tavily search timed out for \"{query}\"")
+            } else {
+                format!("Tavily search failed: {e}")
+            }
+        })?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Tavily API error {status}: {body}"));
+    }
+
+    let tavily: TavilyResponse = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse Tavily response: {e}"))?;
+
+    let mut output = format!("Search results for \"{query}\":\n\n");
+
+    if let Some(answer) = &tavily.answer {
+        if !answer.is_empty() {
+            output.push_str(&format!("**Summary:** {answer}\n\n"));
+        }
+    }
+
+    if tavily.results.is_empty() {
+        output.push_str("No results found.");
+    } else {
+        for (i, r) in tavily.results.iter().enumerate() {
+            output.push_str(&format!("{}. {}\n   {}\n", i + 1, r.title, r.url));
+            if !r.content.is_empty() {
+                let snippet = if r.content.len() > 300 {
+                    format!("{}...", &r.content[..297])
+                } else {
+                    r.content.clone()
+                };
+                output.push_str(&format!("   {snippet}\n"));
+            }
+            output.push('\n');
+        }
+    }
+
+    Ok(output)
+}
+
+// ---------------------------------------------------------------------------
+// DuckDuckGo HTML fallback
+// ---------------------------------------------------------------------------
+
+fn extract_ddg_results(html: &str, max_results: usize) -> Vec<(String, String, String)> {
+    let mut results = Vec::new();
     let mut pos = 0;
+
     while results.len() < max_results {
-        // Find next result link
         let link_marker = "class=\"result__a\"";
         let Some(link_start) = html[pos..].find(link_marker) else {
             break;
         };
         let link_start = pos + link_start;
 
-        // Extract href
         let href_start = html[..link_start].rfind("href=\"").map(|i| i + 6);
         let href = if let Some(hs) = href_start {
             let href_end = html[hs..].find('"').map(|i| hs + i).unwrap_or(hs);
@@ -64,12 +150,10 @@ fn extract_results(html: &str, max_results: usize) -> Vec<(String, String, Strin
             String::new()
         };
 
-        // Extract title (text inside the <a> tag)
         let tag_end = html[link_start..].find('>').map(|i| link_start + i + 1).unwrap_or(link_start);
         let close_a = html[tag_end..].find("</a>").map(|i| tag_end + i).unwrap_or(tag_end);
         let title = strip_tags(&html[tag_end..close_a]);
 
-        // Extract snippet
         let snippet_marker = "class=\"result__snippet\"";
         let snippet = if let Some(snip_start) = html[close_a..].find(snippet_marker) {
             let snip_start = close_a + snip_start;
@@ -81,7 +165,6 @@ fn extract_results(html: &str, max_results: usize) -> Vec<(String, String, Strin
         };
 
         if !title.is_empty() && !href.is_empty() {
-            // Decode DuckDuckGo redirect URLs
             let url = if href.contains("uddg=") {
                 href.split("uddg=")
                     .nth(1)
@@ -106,6 +189,41 @@ fn extract_results(html: &str, max_results: usize) -> Vec<(String, String, Strin
     results
 }
 
+async fn search_ddg(
+    client: &reqwest::Client,
+    query: &str,
+    max_results: usize,
+) -> Result<String, String> {
+    let encoded_query = query.replace(' ', "+");
+    let url = format!("https://html.duckduckgo.com/html/?q={encoded_query}");
+
+    let html = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("DuckDuckGo search failed: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read search results: {e}"))?;
+
+    let results = extract_ddg_results(&html, max_results);
+
+    let mut output = format!("Search results for \"{query}\":\n\n");
+    if results.is_empty() {
+        output.push_str("No results found.");
+    } else {
+        for (i, (title, url, snippet)) in results.iter().enumerate() {
+            output.push_str(&format!("{}. {}\n   {}\n", i + 1, title, url));
+            if !snippet.is_empty() {
+                output.push_str(&format!("   {snippet}\n"));
+            }
+            output.push('\n');
+        }
+    }
+
+    Ok(output)
+}
+
 fn strip_tags(html: &str) -> String {
     let mut result = String::with_capacity(html.len());
     let mut in_tag = false;
@@ -117,7 +235,6 @@ fn strip_tags(html: &str) -> String {
             _ => {}
         }
     }
-    // Decode common HTML entities
     result
         .replace("&amp;", "&")
         .replace("&lt;", "<")
@@ -126,6 +243,10 @@ fn strip_tags(html: &str) -> String {
         .replace("&#x27;", "'")
         .replace("&nbsp;", " ")
 }
+
+// ---------------------------------------------------------------------------
+// Tool implementation
+// ---------------------------------------------------------------------------
 
 #[async_trait]
 impl Tool for WebSearch {
@@ -139,8 +260,8 @@ impl Tool for WebSearch {
             name: "WebSearch".into(),
             description:
                 "Search the web for information. Returns titles, URLs, and snippets \
-                 from search results. Use for finding current information, documentation, \
-                 or research."
+                 from search results. Uses Tavily API when TAVILY_API_KEY is set, \
+                 otherwise falls back to DuckDuckGo."
                     .into(),
             input_schema: serde_json::from_str(crate::schema::SCHEMA_WEB_SEARCH_SRC)
                 .expect("SCHEMA_WEB_SEARCH_SRC must be valid JSON"),
@@ -189,50 +310,29 @@ impl Tool for WebSearch {
             }
         };
 
-        let encoded_query = query.replace(' ', "+");
-        let url = format!("https://html.duckduckgo.com/html/?q={encoded_query}");
+        // Try Tavily first if API key is available, fall back to DuckDuckGo
+        let tavily_key = std::env::var("TAVILY_API_KEY").ok();
 
-        let response = match client.get(&url).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                let msg = if e.is_timeout() {
-                    format!("Search timed out for \"{query}\"")
-                } else {
-                    format!("Search failed for \"{query}\": {e}")
-                };
-                let finished = make_result(call_id, msg, true);
-                return Ok(Box::pin(stream::iter(vec![started, finished])));
-            }
-        };
-
-        let html = match response.text().await {
-            Ok(t) => t,
-            Err(e) => {
-                let finished = make_result(
-                    call_id,
-                    format!("Failed to read search results: {e}"),
-                    true,
-                );
-                return Ok(Box::pin(stream::iter(vec![started, finished])));
-            }
-        };
-
-        let results = extract_results(&html, max_results);
-
-        let mut output = format!("Search results for \"{query}\":\n\n");
-        if results.is_empty() {
-            output.push_str("No results found.");
-        } else {
-            for (i, (title, url, snippet)) in results.iter().enumerate() {
-                output.push_str(&format!("{}. {}\n   {}\n", i + 1, title, url));
-                if !snippet.is_empty() {
-                    output.push_str(&format!("   {}\n", snippet));
+        let search_result = if let Some(key) = &tavily_key {
+            match search_tavily(&client, key, &query, max_results).await {
+                Ok(output) => Ok(output),
+                Err(e) => {
+                    tracing::warn!(
+                        target: "helios-tools::web_search",
+                        "Tavily search failed, falling back to DuckDuckGo: {e}"
+                    );
+                    search_ddg(&client, &query, max_results).await
                 }
-                output.push('\n');
             }
-        }
+        } else {
+            search_ddg(&client, &query, max_results).await
+        };
 
-        let finished = make_result(call_id, output, false);
+        let finished = match search_result {
+            Ok(output) => make_result(call_id, output, false),
+            Err(e) => make_result(call_id, e, true),
+        };
+
         Ok(Box::pin(stream::iter(vec![started, finished])))
     }
 }
@@ -266,8 +366,8 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_results_empty_html() {
-        let results = extract_results("<html><body>no results</body></html>", 10);
+    fn test_extract_ddg_results_empty_html() {
+        let results = extract_ddg_results("<html><body>no results</body></html>", 10);
         assert!(results.is_empty());
     }
 }
