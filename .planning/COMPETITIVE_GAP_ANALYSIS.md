@@ -150,6 +150,8 @@
 | Model picker shortcut | (latest) | Cmd+P opens model picker, shared store state |
 | Sidebar resize handle | (latest) | Draggable 4px handle, width 180-400px, persisted |
 | Memory persistence | (latest) | JSON file persistence with atomic writes, startup hydration |
+| Code block copy button | (latest) | Hover-revealed Copy icon on every code block |
+| Custom instructions | (latest) | Persisted system prompt in Settings → General |
 
 ---
 
