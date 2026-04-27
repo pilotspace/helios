@@ -17,4 +17,5 @@ pub mod model_config;
 pub mod persistence;
 pub mod project;
 pub mod resilience;
+pub mod scheduler;
 pub mod updater;

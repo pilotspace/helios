@@ -11,4 +11,5 @@ pub mod health;
 pub mod mcp;
 pub mod memory;
 pub mod model;
+pub mod schedule;
 pub mod session;

@@ -111,6 +111,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::mcp::mcp_remove_server,
             ipc::mcp::mcp_test_server,
             ipc::mcp::mcp_get_tools,
+            ipc::schedule::schedule_add,
+            ipc::schedule::schedule_list,
+            ipc::schedule::schedule_cancel,
+            ipc::schedule::schedule_clear_completed,
             services::updater::check_for_updates,
             services::updater::install_update,
         ])

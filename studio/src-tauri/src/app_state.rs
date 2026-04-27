@@ -24,6 +24,7 @@ use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
 use crate::services::persistence::SessionPersistence;
 use crate::services::project::ProjectService;
+use crate::services::scheduler::Scheduler;
 
 /// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
 /// Fields map 1:1 to Lunaris Episode attributes for drop-in Phase 9 replacement.
@@ -325,6 +326,9 @@ pub struct AppState {
     /// save task if the cell is populated. `None` during unit tests where
     /// no Tauri app handle is available.
     pub persistence: Arc<OnceCell<Arc<SessionPersistence>>>,
+    /// Backend task scheduler — fires scheduled tasks via tokio timer
+    /// even when the webview is minimized (GAP-B2).
+    pub scheduler: Arc<Scheduler>,
 }
 
 impl AppState {
@@ -350,6 +354,8 @@ impl AppState {
             // Populated during Tauri setup() once app_data_dir() is resolved.
             // Empty in unit tests — persistence is optional, never blocking.
             persistence: Arc::new(OnceCell::new()),
+            // Scheduler persist path set during setup() — None in unit tests.
+            scheduler: Arc::new(Scheduler::new(None)),
         }
     }
 }
