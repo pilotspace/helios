@@ -138,13 +138,16 @@ pub trait MemoryPort: Send + Sync + 'static {
 // InMemoryMemoryStore
 // ---------------------------------------------------------------------------
 
-/// In-memory implementation of [`MemoryPort`].
+/// In-memory implementation of [`MemoryPort`] with optional JSON persistence.
 ///
 /// Uses a `HashMap<String, MemoryEntry>` keyed by entry id.
 /// All operations are guarded by a `tokio::sync::RwLock`.
+/// When `persist_path` is set, mutations are flushed to disk atomically
+/// (tmp + rename pattern, same as `SessionPersistence` and `Scheduler`).
 #[derive(Debug)]
 pub struct InMemoryMemoryStore {
     entries: RwLock<HashMap<String, MemoryEntry>>,
+    persist_path: RwLock<Option<std::path::PathBuf>>,
 }
 
 impl InMemoryMemoryStore {
@@ -152,6 +155,53 @@ impl InMemoryMemoryStore {
     pub fn new() -> Self {
         Self {
             entries: RwLock::new(HashMap::new()),
+            persist_path: RwLock::new(None),
+        }
+    }
+
+    /// Set the persistence path (called during Tauri setup).
+    pub async fn set_persist_path(&self, path: std::path::PathBuf) {
+        *self.persist_path.write().await = Some(path);
+    }
+
+    /// Load entries from disk on startup.
+    pub async fn load(&self) -> Result<usize, String> {
+        let guard = self.persist_path.read().await;
+        let Some(path) = guard.as_ref() else {
+            return Ok(0);
+        };
+        if !path.exists() {
+            return Ok(0);
+        }
+        let data = tokio::fs::read_to_string(path)
+            .await
+            .map_err(|e| format!("Failed to read memory store: {e}"))?;
+        drop(guard);
+        let loaded: Vec<MemoryEntry> =
+            serde_json::from_str(&data).map_err(|e| format!("Failed to parse memory store: {e}"))?;
+        let count = loaded.len();
+        let mut entries = self.entries.write().await;
+        for entry in loaded {
+            entries.insert(entry.id.clone(), entry);
+        }
+        Ok(count)
+    }
+
+    /// Persist entries to disk atomically.
+    async fn persist(&self) {
+        let guard = self.persist_path.read().await;
+        let Some(path) = guard.as_ref() else { return };
+        let path = path.clone();
+        drop(guard);
+
+        let entries = self.entries.read().await;
+        let all: Vec<&MemoryEntry> = entries.values().collect();
+        let Ok(json) = serde_json::to_string_pretty(&all) else { return };
+        drop(entries);
+
+        let tmp = path.with_extension("tmp");
+        if tokio::fs::write(&tmp, &json).await.is_ok() {
+            let _ = tokio::fs::rename(&tmp, &path).await;
         }
     }
 }
@@ -168,6 +218,8 @@ impl MemoryPort for InMemoryMemoryStore {
         let id = entry.id.clone();
         let mut entries = self.entries.write().await;
         entries.insert(id.clone(), entry);
+        drop(entries);
+        self.persist().await;
         Ok(id)
     }
 
@@ -198,6 +250,8 @@ impl MemoryPort for InMemoryMemoryStore {
         entries
             .remove(entry_id)
             .ok_or_else(|| MemoryError::NotFound(entry_id.to_string()))?;
+        drop(entries);
+        self.persist().await;
         Ok(())
     }
 
@@ -208,6 +262,8 @@ impl MemoryPort for InMemoryMemoryStore {
             .ok_or_else(|| MemoryError::NotFound(entry_id.to_string()))?;
         entry.content = content.to_string();
         entry.transaction_time = chrono::Utc::now().timestamp_millis();
+        drop(entries);
+        self.persist().await;
         Ok(())
     }
 
@@ -272,8 +328,13 @@ impl MemoryService {
     }
 
     /// Create a new memory service with the default [`InMemoryMemoryStore`].
-    pub fn new_in_memory() -> Self {
-        Self::new(Arc::new(InMemoryMemoryStore::new()))
+    ///
+    /// Returns `(Self, Arc<InMemoryMemoryStore>)` — the second value is kept
+    /// by setup() to call `set_persist_path` + `load` after the app data dir
+    /// is resolved.
+    pub fn new_in_memory() -> (Self, Arc<InMemoryMemoryStore>) {
+        let store = Arc::new(InMemoryMemoryStore::new());
+        (Self::new(Arc::clone(&store) as Arc<dyn MemoryPort>), store)
     }
 
     /// Clone the `Arc<dyn MemoryPort>` for use outside a lock guard.
@@ -499,7 +560,7 @@ mod tests {
     // Test 7: set_storage_path with Project source returns SecurityViolation
     #[tokio::test]
     async fn test_set_storage_path_rejects_project_source() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
         let result = svc
             .set_storage_path("/tmp/evil".to_string(), SettingsSource::Project)
             .await;
@@ -518,7 +579,7 @@ mod tests {
     // Test 8: set_storage_path with User source succeeds
     #[tokio::test]
     async fn test_set_storage_path_accepts_user_source() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
         let result = svc
             .set_storage_path(
                 "/home/user/.helios/memory".to_string(),
@@ -536,7 +597,7 @@ mod tests {
     // Test 9: set_storage_path with Enterprise source succeeds
     #[tokio::test]
     async fn test_set_storage_path_accepts_enterprise_source() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
         let result = svc
             .set_storage_path(
                 "/opt/enterprise/memory".to_string(),
@@ -554,7 +615,7 @@ mod tests {
     // Test 10: store() when is_paused(project_id) returns true -> entry not persisted
     #[tokio::test]
     async fn test_store_paused_project_skips_persistence() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
 
         // Pause the project
         svc.toggle_pause("proj-a").await;
@@ -596,7 +657,7 @@ mod tests {
     // Test 11: toggle_pause flips pause state; reset_project deletes all entries
     #[tokio::test]
     async fn test_toggle_pause_and_reset_project() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
 
         // Initially not paused
         assert!(!svc.is_paused("proj-a").await);

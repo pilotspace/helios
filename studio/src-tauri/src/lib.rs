@@ -225,6 +225,30 @@ pub fn run() -> Result<(), tauri::Error> {
                 }
             });
 
+            // ── Memory persistence: resolve path and load saved entries ──────
+            let mem_store = std::sync::Arc::clone(&state.memory_store);
+            let mem_dir = app.path().app_data_dir().map(|d| d.join("memory.json"));
+            tauri::async_runtime::spawn(async move {
+                if let Ok(path) = mem_dir {
+                    mem_store.set_persist_path(path).await;
+                    match mem_store.load().await {
+                        Ok(count) => {
+                            tracing::info!(
+                                target: "helios-studio::memory",
+                                count,
+                                "memory entries hydrated from disk"
+                            );
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                target: "helios-studio::memory",
+                                "failed to load memory entries from disk: {e}"
+                            );
+                        }
+                    }
+                }
+            });
+
             // ── Session persistence: load saved sessions on startup ─────────
             // Resolve the app data directory (available only after setup starts),
             // initialise the SessionPersistence service, load all persisted

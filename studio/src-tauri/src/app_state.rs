@@ -313,6 +313,8 @@ pub struct AppState {
     pub active_session: Arc<RwLock<Option<ActiveSession>>>,
     /// Memory service for project-scoped memory CRUD + settings.
     pub memory_service: Arc<RwLock<MemoryService>>,
+    /// Concrete memory store handle for setup() persistence wiring.
+    pub memory_store: Arc<crate::services::memory::InMemoryMemoryStore>,
     /// Per-session incognito state tracking.
     pub incognito_sessions: Arc<RwLock<HashSet<String>>>,
     /// Agent backend services (Phase 10): checkpoints, permissions, cost, spend cap.
@@ -338,6 +340,7 @@ impl AppState {
         // in lib.rs during Plan 07. For now, the receiver is dropped — messages
         // are silently discarded until Plan 07 wires the Tauri emitter.
         let (status_tx, _status_rx) = tokio::sync::mpsc::channel(32);
+        let (mem_svc, mem_store) = MemoryService::new_in_memory();
         Self {
             sessions: Arc::new(RwLock::new(SessionManager::new())),
             artifacts: Arc::new(RwLock::new(ArtifactManager::new())),
@@ -347,7 +350,8 @@ impl AppState {
             models: Arc::new(RwLock::new(ProviderConfigStore::new())),
             keychain: Arc::new(KeychainService::new()),
             active_session: Arc::new(RwLock::new(None)),
-            memory_service: Arc::new(RwLock::new(MemoryService::new_in_memory())),
+            memory_service: Arc::new(RwLock::new(mem_svc)),
+            memory_store: mem_store,
             incognito_sessions: Arc::new(RwLock::new(HashSet::new())),
             agent_services: Arc::new(AgentServices::new()),
             project_service: Arc::new(RwLock::new(ProjectService::new())),

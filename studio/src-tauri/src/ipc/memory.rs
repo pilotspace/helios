@@ -492,7 +492,7 @@ mod tests {
     // Test 6: memory_get_settings(project_id) returns MemorySettingsResponse
     #[tokio::test]
     async fn test_memory_get_settings_returns_response() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
 
         let result = memory_get_settings_inner(&svc, "proj-a".to_string())
             .await
@@ -516,7 +516,7 @@ mod tests {
     // Test 7: memory_update_settings with storage_path + source=Project returns error containing "Security"
     #[tokio::test]
     async fn test_memory_update_settings_rejects_project_storage_path() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
 
         let result = memory_update_settings_inner(
             &svc,
@@ -538,7 +538,7 @@ mod tests {
     // Test 8: memory_update_settings with storage_path + source=User succeeds
     #[tokio::test]
     async fn test_memory_update_settings_accepts_user_storage_path() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
 
         let result = memory_update_settings_inner(
             &svc,
@@ -572,7 +572,7 @@ mod tests {
     //          memory_get_settings returns override_attempted: true
     #[tokio::test]
     async fn test_override_attempted_flag_set_after_project_attempt() {
-        let svc = MemoryService::new_in_memory();
+        let (svc, _store) = MemoryService::new_in_memory();
 
         // First, verify override_attempted is false
         let settings_before = memory_get_settings_inner(&svc, "proj-a".to_string())
