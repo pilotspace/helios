@@ -41,6 +41,7 @@ import { useSessionStore } from "@/stores/session-store";
 import { PermissionModePill } from "./PermissionModePill";
 import { useContextualTip } from "@/hooks/use-contextual-tip";
 import { ContextualTip } from "@/components/onboarding/ContextualTip";
+import { handleScheduleCommand } from "@/lib/schedule-handler";
 
 /** Placeholder strings that rotate on an 8-second interval. */
 const PLACEHOLDERS = [
@@ -156,6 +157,13 @@ export function Composer() {
     }
 
     const userContent = store.text;
+
+    // Intercept /schedule command — parse time, create task, show toast
+    if (handleScheduleCommand(userContent)) {
+      reset();
+      return;
+    }
+
     useMessageStore.getState().addUserMessage(
       store.text,
       store.attachments,
@@ -306,6 +314,12 @@ export function Composer() {
           // Dispatch slash command actions
           if (cmd.id === "incognito") {
             toggleIncognito();
+          }
+          if (cmd.id === "schedule") {
+            useComposerStore.getState().setText("/schedule ");
+            setSlashMenuOpen(false);
+            textareaRef.current?.focus();
+            return;
           }
           // Clear "/" prefix and close menu
           useComposerStore.getState().setText("");

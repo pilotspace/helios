@@ -32,6 +32,7 @@ import { SpendCapPanel } from "./SpendCapPanel";
 import { MemorySettingsPanel } from "./MemorySettingsPanel";
 import { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 import { AboutSection } from "./AboutSection";
+import { SchedulePanel } from "./SchedulePanel";
 import { useContextualTip } from "@/hooks/use-contextual-tip";
 import { ContextualTip } from "@/components/onboarding/ContextualTip";
 import { useSessionStore } from "@/stores/session-store";
@@ -351,6 +352,12 @@ const NAV_CONFIG = [
         component: <McpPlaceholder />,
         disabled: true,
       },
+    ],
+  },
+  {
+    section: "Automation",
+    items: [
+      { id: "schedules", label: "Schedules", component: <SchedulePanel /> },
     ],
   },
   {

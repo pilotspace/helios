@@ -5,9 +5,6 @@
  * automatically, matching Codex Desktop's scheduled automations
  * and Claude Code's /schedule routines.
  *
- * Memory-first design: each scheduled task stores a Lunaris episode
- * reference so the agent can recall full context when it wakes up.
- *
  * GAP-B1 competitive gap closure.
  */
 import { create } from "zustand";

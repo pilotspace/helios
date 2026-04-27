@@ -26,6 +26,7 @@ import { SideChat } from "../chat/SideChat";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { UpdaterToast } from "../updater/UpdaterToast";
+import { useScheduleExecutor } from "../../hooks/use-schedule-executor";
 
 /**
  * Bridges the persisted Zustand settings store theme preference to next-themes.
@@ -71,6 +72,9 @@ type UpdateCheckResult =
   | { kind: "UpToDate" };
 
 export function Shell() {
+  // Schedule executor — polls every 30s for due tasks (GAP-B1)
+  useScheduleExecutor();
+
   // Settings overlay -- temporary for Phase 5, replaced by Phase 12 (SET-03)
   const [settingsOpen, setSettingsOpen] = useState(false);
 
