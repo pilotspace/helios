@@ -39,12 +39,21 @@ function formatRelativeDate(ms: number): string {
 }
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useSessionStore } from "../../stores/session-store";
+import { useAgentStore } from "../../stores/agent-store";
 import { SessionRow } from "./SessionRow";
 import { SectionHeader } from "./SectionHeader";
 import { SessionSearch } from "./SessionSearch";
 import { ProjectFolder } from "./ProjectFolder";
 import { TIME_GROUP_LABELS } from "../../types/session";
 import type { SessionMetadata, TimeGroup } from "../../types/session";
+
+type SessionFilter = "all" | "running" | "idle";
+
+const FILTER_CHIPS: Array<{ id: SessionFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "running", label: "Running" },
+  { id: "idle", label: "Idle" },
+];
 
 /** A flat item in the virtualized list. */
 type FlatItem =
@@ -65,6 +74,21 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
   const getGroupedSessions = useSessionStore((s) => s.getGroupedSessions);
   const searchSessions = useSessionStore((s) => s.searchSessions);
+  const agentRunning = useAgentStore((s) => s.agentRunning);
+
+  // ---------------------------------------------------------------------------
+  // Status filter
+  // ---------------------------------------------------------------------------
+  const [statusFilter, setStatusFilter] = useState<SessionFilter>("all");
+
+  const filterSession = useCallback(
+    (session: SessionMetadata): boolean => {
+      if (statusFilter === "all") return true;
+      const isRunning = agentRunning && session.id === activeSessionId;
+      return statusFilter === "running" ? !!isRunning : !isRunning;
+    },
+    [statusFilter, agentRunning, activeSessionId],
+  );
 
   // ---------------------------------------------------------------------------
   // Search with 150ms debounce
@@ -117,8 +141,7 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
   // ---------------------------------------------------------------------------
   const items: FlatItem[] = useMemo(() => {
     if (debouncedQuery.trim() !== "") {
-      // Search mode: flat list of matching sessions (no group headers or folders)
-      const results = searchSessions(debouncedQuery);
+      const results = searchSessions(debouncedQuery).filter(filterSession);
       return results.map((session) => ({ type: "session" as const, session }));
     }
 
@@ -126,7 +149,7 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
     const projectSessions = new Map<string, SessionMetadata[]>();
     const ungroupedSessions: SessionMetadata[] = [];
 
-    for (const session of sessions) {
+    for (const session of sessions.filter(filterSession)) {
       if (session.projectId !== null) {
         const existing = projectSessions.get(session.projectId);
         if (existing) {
@@ -190,6 +213,7 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
     getGroupedSessions,
     searchSessions,
     expandedFolders,
+    filterSession,
   ]);
 
   // ---------------------------------------------------------------------------
@@ -243,6 +267,28 @@ export function SessionList({ onSelect, searchRef }: SessionListProps) {
       className="flex flex-col flex-1 min-h-0"
     >
       <SessionSearch ref={searchRef} value={searchQuery} onChange={handleSearchChange} />
+
+      {/* Status filter chips (GAP-A2) */}
+      <div className="flex gap-[4px] px-[12px] py-[6px] shrink-0" role="radiogroup" aria-label="Filter sessions">
+        {FILTER_CHIPS.map((chip) => (
+          <button
+            key={chip.id}
+            role="radio"
+            aria-checked={statusFilter === chip.id}
+            onClick={() => setStatusFilter(chip.id)}
+            className="rounded-[6px] px-[8px] py-[2px] text-[11px] font-[450] transition-colors"
+            style={{
+              background: statusFilter === chip.id ? "var(--color-accent-weak)" : "transparent",
+              color: statusFilter === chip.id ? "var(--color-fg-primary)" : "var(--color-fg-tertiary)",
+              border: statusFilter === chip.id
+                ? "1px solid var(--color-accent)"
+                : "1px solid var(--color-border-subtle)",
+            }}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
 
       {/* No results state */}
       {items.length === 0 && debouncedQuery !== "" && (
