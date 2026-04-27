@@ -1110,6 +1110,38 @@ pub(crate) fn compact_messages_if_needed(messages: &mut Vec<helios_core::model::
     );
 }
 
+/// Extract meaningful keywords from user input for memory recall queries.
+///
+/// Strips common English stopwords, punctuation, and short tokens (< 3 chars),
+/// returning up to `max` keywords sorted by length descending (longer = more specific).
+pub(crate) fn extract_recall_keywords(input: &str, max: usize) -> Vec<String> {
+    const STOPWORDS: &[&str] = &[
+        "the", "a", "an", "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
+        "do", "does", "did", "will", "would", "shall", "should", "may", "might", "must", "can",
+        "could", "i", "me", "my", "we", "our", "you", "your", "he", "she", "it", "they", "them",
+        "this", "that", "these", "those", "what", "which", "who", "whom", "how", "when", "where",
+        "why", "not", "no", "nor", "but", "and", "or", "if", "then", "else", "for", "from", "with",
+        "about", "into", "through", "during", "before", "after", "above", "below", "to", "of",
+        "in", "on", "at", "by", "up", "out", "off", "over", "under", "again", "further", "once",
+        "here", "there", "all", "each", "every", "both", "few", "more", "most", "other", "some",
+        "such", "only", "own", "same", "so", "than", "too", "very", "just", "because", "as",
+        "until", "while", "tell", "help", "use", "get", "make", "know", "think", "want", "need",
+        "like",
+    ];
+
+    let mut words: Vec<String> = input
+        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+        .map(|w| w.to_lowercase())
+        .filter(|w| w.len() >= 3)
+        .filter(|w| !STOPWORDS.contains(&w.as_str()))
+        .collect();
+
+    words.dedup();
+    words.sort_by_key(|w| std::cmp::Reverse(w.len()));
+    words.truncate(max);
+    words
+}
+
 /// Result of memory auto-recall for injection into the model context.
 ///
 /// Returned by [`recall_memories_for_context`]. The `system_context` string
@@ -1152,20 +1184,39 @@ pub(crate) async fn recall_memories_for_context(
     }
 
     let scope = project_id.unwrap_or("_global");
+    let keywords = extract_recall_keywords(user_content, 3);
 
-    let entries = match port.recall(scope, Some(user_content), MAX_RECALL).await {
-        Ok(entries) => entries,
-        Err(e) => {
-            tracing::warn!(
-                target: "helios-studio::memory",
-                "memory recall failed: {e}"
-            );
-            return RecallResult {
-                system_context: String::new(),
-                citation_hits: Vec::new(),
-            };
-        },
-    };
+    if keywords.is_empty() {
+        return RecallResult {
+            system_context: String::new(),
+            citation_hits: Vec::new(),
+        };
+    }
+
+    // Query per keyword and merge unique results by entry ID.
+    let mut seen = std::collections::HashSet::new();
+    let mut entries: Vec<crate::services::memory::MemoryEntry> = Vec::new();
+
+    for keyword in &keywords {
+        match port.recall(scope, Some(keyword), MAX_RECALL).await {
+            Ok(hits) => {
+                for entry in hits {
+                    if seen.insert(entry.id.clone()) {
+                        entries.push(entry);
+                    }
+                }
+            },
+            Err(e) => {
+                tracing::warn!(
+                    target: "helios-studio::memory",
+                    keyword = %keyword,
+                    "memory recall failed: {e}"
+                );
+            },
+        }
+    }
+
+    entries.truncate(MAX_RECALL);
 
     if entries.is_empty() {
         return RecallResult {
@@ -1668,9 +1719,14 @@ mod tests {
         ])
         .await;
 
-        // Query must substring-match entry content (v1 uses contains, not keyword search).
-        let result =
-            super::recall_memories_for_context(port, "async patterns", Some("proj-a"), false).await;
+        // Natural language query — keyword extraction finds "async" and "rust" to match entries.
+        let result = super::recall_memories_for_context(
+            port,
+            "How do I use async in Rust?",
+            Some("proj-a"),
+            false,
+        )
+        .await;
 
         assert!(
             !result.system_context.is_empty(),
@@ -1792,5 +1848,56 @@ mod tests {
                 scores
             );
         }
+    }
+
+    // =================================================================
+    // extract_recall_keywords tests
+    // =================================================================
+
+    #[test]
+    fn test_extract_keywords_filters_stopwords() {
+        let kw = super::extract_recall_keywords("How do I use async in Rust?", 5);
+        assert!(!kw.contains(&"how".to_string()), "stopword 'how' filtered");
+        assert!(!kw.contains(&"use".to_string()), "stopword 'use' filtered");
+        assert!(kw.contains(&"async".to_string()), "'async' kept");
+        assert!(kw.contains(&"rust".to_string()), "'rust' kept");
+    }
+
+    #[test]
+    fn test_extract_keywords_removes_short_tokens() {
+        let kw = super::extract_recall_keywords("a an is it do be go no", 10);
+        assert!(
+            kw.is_empty(),
+            "all short/stopword tokens should be filtered"
+        );
+    }
+
+    #[test]
+    fn test_extract_keywords_respects_max() {
+        let kw = super::extract_recall_keywords(
+            "Rust async patterns tokio runtime executor scheduler",
+            3,
+        );
+        assert_eq!(kw.len(), 3, "should return at most 3 keywords");
+    }
+
+    #[test]
+    fn test_extract_keywords_sorts_by_length_desc() {
+        let kw = super::extract_recall_keywords("Rust async patterns tokio", 4);
+        for window in kw.windows(2) {
+            assert!(
+                window[0].len() >= window[1].len(),
+                "keywords should be sorted longest first: {:?}",
+                kw
+            );
+        }
+    }
+
+    #[test]
+    fn test_extract_keywords_empty_input() {
+        let kw = super::extract_recall_keywords("", 5);
+        assert!(kw.is_empty());
+        let kw2 = super::extract_recall_keywords("   ", 5);
+        assert!(kw2.is_empty());
     }
 }
