@@ -149,11 +149,13 @@ pub async fn resume_session(
 
     let messages = session.messages.clone();
     let message_count = messages.len() as u32;
+    let recap = generate_session_recap(&messages);
 
     // Emit SessionResumed lifecycle event through the channel only
     let _ = channel.send(StudioEvent::SessionResumed {
         session_id,
         message_count,
+        recap,
     });
 
     Ok(messages)
@@ -1252,6 +1254,39 @@ pub(crate) async fn recall_memories_for_context(
         system_context,
         citation_hits: hits,
     }
+}
+
+/// Generate a brief session recap from stored messages for context recovery.
+///
+/// Returns `None` for sessions with fewer than 4 messages (too short to recap).
+/// Extracts the first user message topic and last assistant response summary.
+fn generate_session_recap(messages: &[StoredMessage]) -> Option<String> {
+    if messages.len() < 4 {
+        return None;
+    }
+
+    let first_user = messages.iter().find(|m| m.role == "user");
+    let last_assistant = messages.iter().rev().find(|m| m.role == "assistant");
+
+    let user_count = messages.iter().filter(|m| m.role == "user").count();
+    let assistant_count = messages.iter().filter(|m| m.role == "assistant").count();
+
+    let mut parts: Vec<String> = Vec::new();
+    parts.push(format!(
+        "{user_count} messages sent, {assistant_count} responses"
+    ));
+
+    if let Some(first) = first_user {
+        let topic: String = first.content.chars().take(80).collect();
+        parts.push(format!("Started with: {topic}"));
+    }
+
+    if let Some(last) = last_assistant {
+        let summary: String = last.content.chars().take(80).collect();
+        parts.push(format!("Last response: {summary}"));
+    }
+
+    Some(parts.join(". "))
 }
 
 /// Generate a mock title from assistant response content (Phase 4 demo).

@@ -191,6 +191,8 @@ pub enum StudioEvent {
         session_id: String,
         /// Number of messages restored from memory.
         message_count: u32,
+        /// Brief recap of the conversation for quick context recovery.
+        recap: Option<String>,
     },
 
     /// A session title was auto-generated (CHAT-14).
@@ -357,6 +359,7 @@ mod tests {
             StudioEvent::SessionResumed {
                 session_id: "s1".into(),
                 message_count: 5,
+                recap: Some("3 messages sent".into()),
             },
             StudioEvent::Error {
                 message: "oops".into(),
