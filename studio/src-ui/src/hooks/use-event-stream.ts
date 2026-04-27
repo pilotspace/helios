@@ -376,7 +376,9 @@ export function useEventStream() {
         const { useModelStore } = await import("../stores/model-store");
         const effectiveModel = useModelStore.getState().getEffectiveModel();
         const modelId = effectiveModel?.id ?? null;
-        const result = await commands.sendMessage(content, sessionId, modelId, channel);
+        const { useSettingsStore } = await import("../stores/settings-store");
+        const customInstructions = useSettingsStore.getState().customInstructions || null;
+        const result = await commands.sendMessage(content, sessionId, modelId, customInstructions, channel);
         if (result.status === "error") {
           // Backend returned an error synchronously — interrupt locally.
           useStreamStore.getState().interrupt();

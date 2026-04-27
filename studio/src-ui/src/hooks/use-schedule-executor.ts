@@ -71,6 +71,7 @@ async function executeDueTasksInner(): Promise<void> {
         task.prompt,
         task.sessionId ?? null,
         null,
+        null,
         channel,
       );
       if (result.status === "error") {

@@ -62,7 +62,7 @@ export const commands = {
 	 * 
 	 *  Returns `Err(String)` on channel send failure or model stream error.
 	 */
-	sendMessage: (content: string, sessionId: string | null, modelId: string | null, channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("send_message", { content, sessionId, modelId, channel })),
+	sendMessage: (content: string, sessionId: string | null, modelId: string | null, customInstructions: string | null, channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("send_message", { content, sessionId, modelId, customInstructions, channel })),
 	/**
 	 *  Cancel the currently active session.
 	 * 

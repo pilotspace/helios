@@ -98,6 +98,7 @@ describe("executeDueTasks", () => {
       "check tests",
       "sess_1",
       null,
+      null,
       expect.anything(),
     );
 

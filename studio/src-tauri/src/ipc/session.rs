@@ -330,6 +330,7 @@ pub async fn send_message(
     content: String,
     session_id: Option<String>,
     model_id: Option<String>,
+    custom_instructions: Option<String>,
     channel: Channel<StudioEvent>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
@@ -439,6 +440,16 @@ pub async fn send_message(
             .clone();
         build_mode_system_instruction(&mode).unwrap_or_default()
     };
+
+    // --- Custom instructions from frontend settings -----------------------
+    if let Some(instructions) = &custom_instructions {
+        if !instructions.is_empty() {
+            if !system_instruction.is_empty() {
+                system_instruction.push_str("\n\n");
+            }
+            system_instruction.push_str(instructions);
+        }
+    }
 
     // --- Memory auto-recall (GAP-B2: thesis-critical) --------------------
     // Query MemoryPort for entries relevant to the user's message and inject

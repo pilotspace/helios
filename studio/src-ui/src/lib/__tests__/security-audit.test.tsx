@@ -294,8 +294,8 @@ describe("S6 — IPC command validation: malformed inputs handled gracefully", (
   it("sendMessage IPC with null sessionId returns error status, not thrown exception", async () => {
     const { commands } = await import("../../ipc/bindings");
 
-    const channel = { __TAURI_CHANNEL_MARKER__: true } as unknown as Parameters<typeof commands.sendMessage>[3];
-    const result = await commands.sendMessage("hello", null, null, channel);
+    const channel = { __TAURI_CHANNEL_MARKER__: true } as unknown as Parameters<typeof commands.sendMessage>[4];
+    const result = await commands.sendMessage("hello", null, null, null, channel);
 
     // typedError() wraps non-Error rejections into { status: "error" }
     expect(result.status).toBe("error");
