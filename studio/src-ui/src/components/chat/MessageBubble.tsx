@@ -262,6 +262,13 @@ function AssistantBubble({
           </p>
         )}
 
+        {/* Token estimate for completed messages */}
+        {message.status !== "streaming" && message.content.length > 0 && (
+          <span className="text-[10px] mt-[2px] block" style={{ color: "var(--color-fg-tertiary)" }}>
+            ~{Math.round(message.content.split(/\s+/).length * 1.3)} tokens
+          </span>
+        )}
+
         {/* Branch navigation — only when message has siblings */}
         {branchInfo.total > 1 && (
           <div className="mt-[4px]">
