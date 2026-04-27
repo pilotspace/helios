@@ -36,6 +36,7 @@ import { SchedulePanel } from "./SchedulePanel";
 import { useContextualTip } from "@/hooks/use-contextual-tip";
 import { ContextualTip } from "@/components/onboarding/ContextualTip";
 import { useSessionStore } from "@/stores/session-store";
+import { useSettingsStore } from "@/stores/settings-store";
 import { commands } from "@/ipc/bindings";
 
 /**
@@ -293,11 +294,59 @@ function ExportSection() {
 // Nav configuration
 // ---------------------------------------------------------------------------
 
+function CustomInstructionsSection() {
+  const instructions = useSettingsStore((s) => s.customInstructions);
+  const setInstructions = useSettingsStore((s) => s.setCustomInstructions);
+
+  return (
+    <div className="flex flex-col gap-[24px]">
+      <h2
+        className="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em]"
+        style={{ color: "var(--fg-primary,#F5F1EB)" }}
+      >
+        Custom Instructions
+      </h2>
+      <p
+        className="text-[13px] leading-[1.5]"
+        style={{ color: "var(--fg-secondary,#A8A29A)" }}
+      >
+        These instructions are prepended to every conversation as a system message.
+        Use them to set your preferred coding style, response format, or context.
+      </p>
+      <textarea
+        value={instructions}
+        onChange={(e) => setInstructions(e.target.value)}
+        placeholder="e.g. Always use TypeScript strict mode. Prefer functional components. Keep responses concise."
+        rows={8}
+        className="w-full rounded-[8px] px-[12px] py-[10px] text-[13px] leading-[1.6] resize-y outline-none placeholder:opacity-40"
+        style={{
+          backgroundColor: "var(--bg-raised,#24211E)",
+          border: "1px solid var(--border-subtle,#2A2724)",
+          color: "var(--fg-primary,#F5F1EB)",
+          fontFamily: "var(--font-mono)",
+          minHeight: "120px",
+          maxHeight: "400px",
+        }}
+        aria-label="Custom instructions"
+      />
+      <p
+        className="text-[11px]"
+        style={{ color: "var(--fg-tertiary,#6E6963)" }}
+      >
+        {instructions.length > 0
+          ? `${instructions.length} characters · saved automatically`
+          : "No custom instructions set"}
+      </p>
+    </div>
+  );
+}
+
 const NAV_CONFIG = [
   {
     section: "General",
     items: [
       { id: "appearance", label: "Appearance", component: <AppearanceSection /> },
+      { id: "custom-instructions", label: "Custom Instructions", component: <CustomInstructionsSection /> },
       {
         id: "shortcuts",
         label: "Keyboard Shortcuts",

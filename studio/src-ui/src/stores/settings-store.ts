@@ -52,6 +52,12 @@ interface SettingsState {
 
   /** Set sidebar width (clamped 180–400). */
   setSidebarWidth: (width: number) => void;
+
+  /** Custom system instructions prepended to every conversation. */
+  customInstructions: string;
+
+  /** Set the custom instructions text. */
+  setCustomInstructions: (text: string) => void;
 }
 
 export type SettingsStore = SettingsState;
@@ -64,11 +70,13 @@ export const useSettingsStore = create<SettingsState>()(
       focusView: false,
       extendedThinking: false,
       sidebarWidth: 260,
+      customInstructions: "",
       setTheme: (theme) => set({ theme }),
       setVerbosityMode: (verbosityMode) => set({ verbosityMode }),
       toggleFocusView: () => set((s) => ({ focusView: !s.focusView })),
       toggleExtendedThinking: () => set((s) => ({ extendedThinking: !s.extendedThinking })),
       setSidebarWidth: (width) => set({ sidebarWidth: Math.max(180, Math.min(400, width)) }),
+      setCustomInstructions: (text) => set({ customInstructions: text }),
     }),
     { name: "helios-settings" },
   ),

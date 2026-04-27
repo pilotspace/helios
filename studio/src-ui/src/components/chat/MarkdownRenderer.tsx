@@ -19,10 +19,11 @@
  * Font: code blocks use `var(--font-mono)` (Geist Mono Variable).
  */
 
-import React, { memo } from "react";
+import React, { memo, useState, useCallback } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
+import { Copy, Check } from "lucide-react";
 // Import highlight.js dark theme — required for hljs class-based highlighting
 import "highlight.js/styles/github-dark.css";
 
@@ -123,16 +124,50 @@ const BlockCode = ({
   </code>
 );
 
-const Pre = ({
+function Pre({
   children,
-}: React.HTMLAttributes<HTMLPreElement>): React.ReactElement => (
-  <pre
-    className="bg-[var(--color-bg-panel)] rounded-[var(--radius-md)] overflow-x-auto text-[13px] my-[12px]"
-    style={{ fontFamily: "var(--font-mono)", padding: "var(--spacing-md)" }}
-  >
-    {children}
-  </pre>
-);
+}: React.HTMLAttributes<HTMLPreElement>): React.ReactElement {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = useCallback(() => {
+    const text = extractText(children);
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }, [children]);
+
+  return (
+    <pre
+      className="relative group bg-[var(--color-bg-panel)] rounded-[var(--radius-md)] overflow-x-auto text-[13px] my-[12px]"
+      style={{ fontFamily: "var(--font-mono)", padding: "var(--spacing-md)" }}
+    >
+      <button
+        onClick={handleCopy}
+        className="absolute top-2 right-2 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[var(--color-bg-raised)]"
+        aria-label={copied ? "Copied" : "Copy code"}
+      >
+        {copied ? (
+          <Check size={14} style={{ color: "var(--success, #5FB580)" }} />
+        ) : (
+          <Copy size={14} style={{ color: "var(--color-fg-tertiary, #6E6963)" }} />
+        )}
+      </button>
+      {children}
+    </pre>
+  );
+}
+
+function extractText(node: React.ReactNode): string {
+  if (typeof node === "string") return node;
+  if (typeof node === "number") return String(node);
+  if (!node) return "";
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (typeof node === "object" && "props" in node) {
+    return extractText((node as React.ReactElement).props.children);
+  }
+  return "";
+}
 
 const Anchor = ({
   children,
