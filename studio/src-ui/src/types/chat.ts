@@ -234,6 +234,14 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     group: "commands",
     icon: "eye-off",
   },
+  {
+    id: "btw",
+    name: "btw",
+    description: "Ask without adding to history",
+    keywords: ["ephemeral", "aside", "quick", "temp"],
+    group: "commands",
+    icon: "message-circle-off",
+  },
 ] as const;
 
 // ---------------------------------------------------------------------------

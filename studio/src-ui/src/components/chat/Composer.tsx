@@ -164,6 +164,15 @@ export function Composer() {
       return;
     }
 
+    // /btw — ephemeral question: send to model but don't persist in session history
+    if (/^\/btw\s/i.test(userContent)) {
+      const question = userContent.replace(/^\/btw\s+/i, "").trim();
+      if (!question) { reset(); return; }
+      reset();
+      await sendMessage(question);
+      return;
+    }
+
     useMessageStore.getState().addUserMessage(
       store.text,
       store.attachments,
@@ -344,6 +353,12 @@ export function Composer() {
           }
           if (cmd.id === "schedule") {
             useComposerStore.getState().setText("/schedule ");
+            setSlashMenuOpen(false);
+            textareaRef.current?.focus();
+            return;
+          }
+          if (cmd.id === "btw") {
+            useComposerStore.getState().setText("/btw ");
             setSlashMenuOpen(false);
             textareaRef.current?.focus();
             return;
