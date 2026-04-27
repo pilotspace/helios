@@ -370,4 +370,24 @@ mod tests {
         let results = extract_ddg_results("<html><body>no results</body></html>", 10);
         assert!(results.is_empty());
     }
+
+    /// Live Tavily API test — run with:
+    /// ```sh
+    /// TAVILY_API_KEY=<your-key> cargo test -p helios-tools -- test_tavily_live --ignored --nocapture
+    /// ```
+    #[tokio::test]
+    #[ignore]
+    async fn test_tavily_live() {
+        let key = std::env::var("TAVILY_API_KEY").expect("TAVILY_API_KEY must be set");
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let result = search_tavily(&client, &key, "Rust programming language", 3).await;
+        assert!(result.is_ok(), "Tavily search should succeed: {result:?}");
+        let output = result.unwrap();
+        println!("{output}");
+        assert!(output.contains("Rust"), "Results should mention Rust");
+        assert!(output.contains("http"), "Results should contain URLs");
+    }
 }
