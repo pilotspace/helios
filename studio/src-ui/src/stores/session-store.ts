@@ -145,11 +145,24 @@ interface SessionState {
    * Check if a session is in incognito mode.
    */
   isIncognito(sessionId: string): boolean;
+
+  /** Side chat session ID (forked from active session). Null when closed. */
+  sideChatSessionId: string | null;
+
+  /** Open a side chat by forking the active session. No-op if no active session. */
+  openSideChat(): void;
+
+  /** Close the side chat panel. */
+  closeSideChat(): void;
+
+  /** Toggle side chat open/closed. */
+  toggleSideChat(): void;
 }
 
 export const useSessionStore = create<SessionState>()((set, get) => ({
   sessions: [],
   activeSessionId: null,
+  sideChatSessionId: null,
   permissionMode: "normal" as PermissionMode,
   incognitoSessions: new Set<string>(),
 
@@ -314,5 +327,24 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
 
   isIncognito(sessionId) {
     return get().incognitoSessions.has(sessionId);
+  },
+
+  openSideChat() {
+    const activeId = get().activeSessionId;
+    if (!activeId) return;
+    const forkedId = get().forkSession(activeId);
+    set({ sideChatSessionId: forkedId });
+  },
+
+  closeSideChat() {
+    set({ sideChatSessionId: null });
+  },
+
+  toggleSideChat() {
+    if (get().sideChatSessionId) {
+      get().closeSideChat();
+    } else {
+      get().openSideChat();
+    }
   },
 }));

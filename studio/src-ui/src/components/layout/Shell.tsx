@@ -21,6 +21,8 @@ import { ContextWindowMeter } from "../agent/ContextWindowMeter";
 import { TodoPanel } from "../agent/TodoPanel";
 import { useAgentStore } from "../../stores/agent-store";
 import { useSettingsStore } from "../../stores/settings-store";
+import { useSessionStore } from "../../stores/session-store";
+import { SideChat } from "../chat/SideChat";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { UpdaterToast } from "../updater/UpdaterToast";
@@ -235,6 +237,7 @@ export function Shell() {
     onOpenSettings: useCallback(() => setSettingsOpen(true), []),
     onOpenPalette: useCallback(() => setPaletteOpen(true), []),
     onOpenShortcuts: useCallback(() => setShortcutsOpen(true), []),
+    onToggleSideChat: useCallback(() => useSessionStore.getState().toggleSideChat(), []),
   });
 
   return (
@@ -337,6 +340,9 @@ export function Shell() {
 
         {/* Keyboard shortcut overlay -- Phase 12 (SET-02) */}
         <ShortcutOverlay open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+
+        {/* Side chat panel -- GAP-A1 (⌘+;) */}
+        <SideChat />
       </div>
     </TooltipProvider>
   );

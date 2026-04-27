@@ -73,6 +73,10 @@ interface ShortcutHandlers {
    * Guarded: no-op when focus is inside a text input or textarea.
    */
   onOpenShortcuts?: () => void;
+  /**
+   * Toggle side chat panel (Cmd+;, GAP-A1).
+   */
+  onToggleSideChat?: () => void;
 }
 
 /**
@@ -90,6 +94,7 @@ export function useKeyboardShortcuts({
   onOpenSettings,
   onOpenPalette,
   onOpenShortcuts,
+  onToggleSideChat,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -147,6 +152,13 @@ export function useKeyboardShortcuts({
             onRewind(latest.id);
           }
         }
+        return;
+      }
+
+      // Cmd+; -- toggle side chat (GAP-A1, matches Claude Code ⌘+;)
+      if (e.metaKey && !e.shiftKey && e.key === ";") {
+        e.preventDefault();
+        onToggleSideChat?.();
         return;
       }
 
