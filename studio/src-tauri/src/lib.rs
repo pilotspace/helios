@@ -210,6 +210,21 @@ pub fn run() -> Result<(), tauri::Error> {
                 }
             });
 
+            // ── Scheduler: resolve persist path and load saved tasks ────────
+            let scheduler_arc = std::sync::Arc::clone(&state.scheduler);
+            let sched_dir = app.path().app_data_dir().map(|d| d.join("schedules.json"));
+            tauri::async_runtime::spawn(async move {
+                if let Ok(path) = sched_dir {
+                    scheduler_arc.set_persist_path(path).await;
+                    if let Err(e) = scheduler_arc.load().await {
+                        tracing::warn!(
+                            target: "helios-studio::scheduler",
+                            "failed to load scheduled tasks from disk: {e}"
+                        );
+                    }
+                }
+            });
+
             // ── Session persistence: load saved sessions on startup ─────────
             // Resolve the app data directory (available only after setup starts),
             // initialise the SessionPersistence service, load all persisted

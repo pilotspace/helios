@@ -94,7 +94,7 @@ impl From<&ScheduledTask> for ScheduledTaskResponse {
 #[derive(Debug)]
 pub struct Scheduler {
     tasks: Arc<RwLock<Vec<ScheduledTask>>>,
-    persist_path: Option<PathBuf>,
+    persist_path: RwLock<Option<PathBuf>>,
 }
 
 impl Scheduler {
@@ -102,13 +102,19 @@ impl Scheduler {
     pub fn new(persist_path: Option<PathBuf>) -> Self {
         Self {
             tasks: Arc::new(RwLock::new(Vec::new())),
-            persist_path,
+            persist_path: RwLock::new(persist_path),
         }
+    }
+
+    /// Set the persist path after construction (called during Tauri setup).
+    pub async fn set_persist_path(&self, path: PathBuf) {
+        *self.persist_path.write().await = Some(path);
     }
 
     /// Load tasks from disk on startup.
     pub async fn load(&self) -> Result<(), String> {
-        let Some(path) = &self.persist_path else {
+        let guard = self.persist_path.read().await;
+        let Some(path) = guard.as_ref() else {
             return Ok(());
         };
         if !path.exists() {
@@ -117,6 +123,7 @@ impl Scheduler {
         let data = tokio::fs::read_to_string(path)
             .await
             .map_err(|e| format!("Failed to read schedules: {e}"))?;
+        drop(guard);
         let tasks: Vec<ScheduledTask> =
             serde_json::from_str(&data).map_err(|e| format!("Failed to parse schedules: {e}"))?;
         *self.tasks.write().await = tasks;
@@ -125,9 +132,12 @@ impl Scheduler {
 
     /// Persist tasks to disk atomically.
     async fn persist(&self) -> Result<(), String> {
-        let Some(path) = &self.persist_path else {
+        let guard = self.persist_path.read().await;
+        let Some(path) = guard.as_ref() else {
             return Ok(());
         };
+        let path = path.clone();
+        drop(guard);
         let tasks = self.tasks.read().await;
         let json = serde_json::to_string_pretty(&*tasks)
             .map_err(|e| format!("Failed to serialize schedules: {e}"))?;
@@ -135,7 +145,7 @@ impl Scheduler {
         tokio::fs::write(&tmp, &json)
             .await
             .map_err(|e| format!("Failed to write schedules: {e}"))?;
-        tokio::fs::rename(&tmp, path)
+        tokio::fs::rename(&tmp, &path)
             .await
             .map_err(|e| format!("Failed to rename schedules: {e}"))?;
         Ok(())

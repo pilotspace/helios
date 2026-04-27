@@ -527,6 +527,38 @@ export const commands = {
 	 */
 	mcpGetTools: (denyPrefixes: string[]) => typedError<McpToolInfo[], string>(__TAURI_INVOKE("mcp_get_tools", { denyPrefixes })),
 	/**
+	 *  Add a new scheduled task.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	scheduleAdd: (prompt: string, scheduledAt: number, sessionId: string | null, projectId: string | null) => typedError<ScheduledTaskResponse, string>(__TAURI_INVOKE("schedule_add", { prompt, scheduledAt, sessionId, projectId })),
+	/**
+	 *  List all scheduled tasks.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	scheduleList: () => typedError<ScheduledTaskResponse[], string>(__TAURI_INVOKE("schedule_list")),
+	/**
+	 *  Cancel a scheduled task by ID.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the task ID is not found.
+	 */
+	scheduleCancel: (taskId: string) => typedError<null, string>(__TAURI_INVOKE("schedule_cancel", { taskId })),
+	/**
+	 *  Clear all completed and failed tasks.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	scheduleClearCompleted: () => typedError<null, string>(__TAURI_INVOKE("schedule_clear_completed")),
+	/**
 	 *  Check whether a signed update is available from the configured endpoint.
 	 * 
 	 *  The check is non-blocking from the UI perspective — callers should invoke
@@ -893,6 +925,26 @@ export type ProviderStatus =
 // Provider has not been configured yet (default state).
 "unconfigured";
 
+// Response type for IPC.
+export type ScheduledTaskResponse = {
+	// Task identifier.
+	id: string,
+	// The prompt text.
+	prompt: string,
+	// Unix ms when scheduled to fire.
+	scheduled_at: number,
+	// Unix ms when created.
+	created_at: number,
+	// Current status.
+	status: string,
+	// Session ID for thread context.
+	session_id: string | null,
+	// Project ID for memory context.
+	project_id: string | null,
+	// Result summary.
+	result: string | null,
+};
+
 /**
  *  Session metadata response for frontend consumption.
  *  Excludes internal fields (messages, titled) that the frontend doesn't need.
@@ -1068,7 +1120,9 @@ steps: number } |
 // Session identifier that was resumed.
 session_id: string; 
 // Number of messages restored from memory.
-message_count: number } | 
+message_count: number; 
+// Brief recap of the conversation for quick context recovery.
+recap: string | null } | 
 // A session title was auto-generated (CHAT-14).
 { type: "session_titled"; 
 // Session identifier.
