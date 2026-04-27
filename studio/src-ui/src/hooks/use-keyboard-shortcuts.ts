@@ -202,6 +202,32 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      // Cmd+[ -- switch to previous session
+      if (e.metaKey && !e.shiftKey && e.key === "[") {
+        e.preventDefault();
+        const store = useSessionStore.getState();
+        const sessions = store.sessions;
+        const idx = sessions.findIndex((s) => s.id === store.activeSessionId);
+        if (idx > 0) {
+          const prev = sessions[idx - 1];
+          if (prev) store.setActiveSession(prev.id);
+        }
+        return;
+      }
+
+      // Cmd+] -- switch to next session
+      if (e.metaKey && !e.shiftKey && e.key === "]") {
+        e.preventDefault();
+        const store = useSessionStore.getState();
+        const sessions = store.sessions;
+        const idx = sessions.findIndex((s) => s.id === store.activeSessionId);
+        if (idx >= 0 && idx < sessions.length - 1) {
+          const next = sessions[idx + 1];
+          if (next) store.setActiveSession(next.id);
+        }
+        return;
+      }
+
       // Cmd+F -- focus sidebar search
       if (e.metaKey && !e.shiftKey && e.key === "f") {
         e.preventDefault();

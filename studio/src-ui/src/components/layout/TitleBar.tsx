@@ -10,6 +10,8 @@
 import { KillSwitch } from "../agent/KillSwitch";
 import { CostTicker } from "../agent/CostTicker";
 import { useSettingsStore, type VerbosityMode } from "../../stores/settings-store";
+import { useAgentStore } from "../../stores/agent-store";
+import { useSessionStore } from "../../stores/session-store";
 
 const MODE_CYCLE: VerbosityMode[] = ["normal", "verbose", "summary"];
 const MODE_LABEL: Record<VerbosityMode, string> = {
@@ -67,6 +69,32 @@ function VerbosityPill() {
   );
 }
 
+function UsagePill() {
+  const activeSessionId = useSessionStore((s) => s.activeSessionId);
+  const cost = useAgentStore((s) => s.cost);
+  const pct = cost.contextWindowPercent;
+
+  if (!activeSessionId) return null;
+  if (pct === 0 && cost.costUsd === 0) return null;
+
+  const color = pct >= 95 ? "#D96565" : pct >= 60 ? "#E0B050" : "var(--color-fg-tertiary)";
+
+  return (
+    <span
+      className="font-mono text-[10px] px-[6px] py-[2px] rounded-[4px] border"
+      style={{
+        color,
+        borderColor: `${color}40`,
+        background: `${color}10`,
+      }}
+      title={`Context: ${pct}% · $${cost.costUsd.toFixed(2)} · ${cost.inputTokens + cost.outputTokens} tokens`}
+      aria-label={`Context usage ${pct}%`}
+    >
+      {pct > 0 ? `${pct}%` : `$${cost.costUsd.toFixed(2)}`}
+    </span>
+  );
+}
+
 export function TitleBar() {
   return (
     <div
@@ -93,6 +121,7 @@ export function TitleBar() {
        * 8px right padding, 8px gap between items.
        */}
       <div className="flex items-center gap-2 pr-2 shrink-0">
+        <UsagePill />
         <FocusPill />
         <VerbosityPill />
         <CostTicker />
