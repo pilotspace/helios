@@ -58,8 +58,8 @@
 
 | Feature | Claude Desktop/Code | Codex | Helios | Status |
 |---|---|---|---|---|
-| Project memory (CLAUDE.md) | Yes (hierarchical) | N/A | In-memory only, not persisted | **GAP** |
-| Auto-memory extraction | Yes (memdir) | N/A | UI + IPC exists, storage RAM-only | PARTIAL |
+| Project memory (CLAUDE.md) | Yes (hierarchical) | N/A | Real (JSON persistence, atomic writes) | DONE |
+| Auto-memory extraction | Yes (memdir) | N/A | Real (UI + IPC + disk persistence) | DONE |
 | Memory citations | N/A | N/A | Real (citation chips, expand) | DONE |
 | Incognito mode | N/A | N/A | Real | DONE |
 | Context compaction | Yes (auto-compact) | N/A | Real (auto-compact at 80% context) | DONE |
@@ -149,6 +149,7 @@
 | In-conversation search | (latest) | Cmd+F floating search bar, match navigation, scroll-to-match |
 | Model picker shortcut | (latest) | Cmd+P opens model picker, shared store state |
 | Sidebar resize handle | (latest) | Draggable 4px handle, width 180-400px, persisted |
+| Memory persistence | (latest) | JSON file persistence with atomic writes, startup hydration |
 
 ---
 
