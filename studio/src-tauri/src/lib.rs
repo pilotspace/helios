@@ -201,6 +201,72 @@ pub fn run() -> Result<(), tauri::Error> {
                     );
                 }
             });
+
+            // ── Session persistence: load saved sessions on startup ─────────
+            // Resolve the app data directory (available only after setup starts),
+            // initialise the SessionPersistence service, load all persisted
+            // sessions into SessionManager, then set the OnceCell so IPC
+            // mutation handlers can spawn background save tasks.
+            //
+            // Errors during init are logged but do not abort app startup — the
+            // app degrades gracefully to in-memory-only mode.
+            let sessions_arc = std::sync::Arc::clone(&state.sessions);
+            let persistence_cell = std::sync::Arc::clone(&state.persistence);
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .map(|d| d.join("sessions"));
+
+            tauri::async_runtime::spawn(async move {
+                use crate::services::persistence::SessionPersistence;
+
+                let sessions_dir = match data_dir {
+                    Ok(dir) => dir,
+                    Err(e) => {
+                        tracing::error!(
+                            target: "helios-studio::persistence",
+                            "failed to resolve app data dir, session persistence disabled: {e}"
+                        );
+                        return;
+                    }
+                };
+
+                let persistence = match SessionPersistence::init(sessions_dir).await {
+                    Ok(p) => std::sync::Arc::new(p),
+                    Err(e) => {
+                        tracing::error!(
+                            target: "helios-studio::persistence",
+                            "failed to init session persistence, persistence disabled: {e}"
+                        );
+                        return;
+                    }
+                };
+
+                // Load all persisted sessions and hydrate SessionManager
+                match persistence.load_all().await {
+                    Ok(loaded) => {
+                        let mut mgr = sessions_arc.write().await;
+                        for session in loaded {
+                            mgr.insert(session);
+                        }
+                        tracing::info!(
+                            target: "helios-studio::persistence",
+                            count = mgr.list().len(),
+                            "session manager hydrated from disk"
+                        );
+                    }
+                    Err(e) => {
+                        tracing::error!(
+                            target: "helios-studio::persistence",
+                            "failed to load sessions from disk: {e}"
+                        );
+                    }
+                }
+
+                // Arm the OnceCell — IPC handlers can now spawn save tasks
+                let _ = persistence_cell.set(persistence);
+            });
+
             Ok(())
         })
         .run(tauri::generate_context!())

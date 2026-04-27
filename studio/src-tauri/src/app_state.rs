@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
+use tokio::sync::{OnceCell, RwLock};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -22,6 +22,7 @@ use crate::services::keychain::KeychainService;
 use crate::services::mcp::McpManager;
 use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
+use crate::services::persistence::SessionPersistence;
 use crate::services::project::ProjectService;
 
 /// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
@@ -317,6 +318,13 @@ pub struct AppState {
     pub agent_services: Arc<AgentServices>,
     /// Project CRUD service (Phase 12): in-memory store for project management.
     pub project_service: Arc<RwLock<ProjectService>>,
+    /// File-backed session persistence (JSON files in app data dir).
+    ///
+    /// Set during Tauri `setup()` after `app_data_dir()` is resolved.
+    /// Commands that mutate sessions check `get()` and spawn a background
+    /// save task if the cell is populated. `None` during unit tests where
+    /// no Tauri app handle is available.
+    pub persistence: Arc<OnceCell<Arc<SessionPersistence>>>,
 }
 
 impl AppState {
@@ -339,6 +347,9 @@ impl AppState {
             incognito_sessions: Arc::new(RwLock::new(HashSet::new())),
             agent_services: Arc::new(AgentServices::new()),
             project_service: Arc::new(RwLock::new(ProjectService::new())),
+            // Populated during Tauri setup() once app_data_dir() is resolved.
+            // Empty in unit tests — persistence is optional, never blocking.
+            persistence: Arc::new(OnceCell::new()),
         }
     }
 }

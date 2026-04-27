@@ -115,9 +115,13 @@ pub async fn create_session(
     project_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<SessionMetaResponse, String> {
-    let mut sessions = state.sessions.write().await;
-    let meta = sessions.create(project_id);
-    Ok(SessionMetaResponse::from(&meta))
+    let meta = {
+        let mut sessions = state.sessions.write().await;
+        sessions.create(project_id)
+    }; // write lock dropped before spawning I/O
+    let resp = SessionMetaResponse::from(&meta);
+    spawn_save(std::sync::Arc::clone(&state.persistence), meta);
+    Ok(resp)
 }
 
 /// Resume a session by id, returning all stored messages.
@@ -165,11 +169,15 @@ pub async fn fork_session(
     from_turn_index: u32,
     state: State<'_, AppState>,
 ) -> Result<SessionMetaResponse, String> {
-    let mut sessions = state.sessions.write().await;
-    let meta = sessions
-        .fork(&session_id, from_turn_index as usize)
-        .ok_or_else(|| format!("Parent session not found: {session_id}"))?;
-    Ok(SessionMetaResponse::from(&meta))
+    let meta = {
+        let mut sessions = state.sessions.write().await;
+        sessions
+            .fork(&session_id, from_turn_index as usize)
+            .ok_or_else(|| format!("Parent session not found: {session_id}"))?
+    }; // write lock dropped before spawning I/O
+    let resp = SessionMetaResponse::from(&meta);
+    spawn_save(std::sync::Arc::clone(&state.persistence), meta);
+    Ok(resp)
 }
 
 /// Rename a session by id.
@@ -184,12 +192,16 @@ pub async fn rename_session(
     title: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let mut sessions = state.sessions.write().await;
-    let session = sessions
-        .get_mut(&session_id)
-        .ok_or_else(|| format!("Session not found: {session_id}"))?;
-    session.title = title;
-    session.updated_at = chrono::Utc::now().timestamp_millis();
+    let snapshot = {
+        let mut sessions = state.sessions.write().await;
+        let session = sessions
+            .get_mut(&session_id)
+            .ok_or_else(|| format!("Session not found: {session_id}"))?;
+        session.title = title;
+        session.updated_at = chrono::Utc::now().timestamp_millis();
+        session.clone()
+    }; // write lock dropped before spawning I/O
+    spawn_save(std::sync::Arc::clone(&state.persistence), snapshot);
     Ok(())
 }
 
@@ -201,10 +213,13 @@ pub async fn rename_session(
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_session(session_id: String, state: State<'_, AppState>) -> Result<(), String> {
-    let mut sessions = state.sessions.write().await;
-    sessions
-        .remove(&session_id)
-        .ok_or_else(|| format!("Session not found: {session_id}"))?;
+    {
+        let mut sessions = state.sessions.write().await;
+        sessions
+            .remove(&session_id)
+            .ok_or_else(|| format!("Session not found: {session_id}"))?;
+    } // write lock dropped before spawning I/O
+    spawn_delete(std::sync::Arc::clone(&state.persistence), session_id);
     Ok(())
 }
 
@@ -216,12 +231,16 @@ pub async fn delete_session(session_id: String, state: State<'_, AppState>) -> R
 #[tauri::command]
 #[specta::specta]
 pub async fn pin_session(session_id: String, state: State<'_, AppState>) -> Result<(), String> {
-    let mut sessions = state.sessions.write().await;
-    let session = sessions
-        .get_mut(&session_id)
-        .ok_or_else(|| format!("Session not found: {session_id}"))?;
-    session.pinned = !session.pinned;
-    session.updated_at = chrono::Utc::now().timestamp_millis();
+    let snapshot = {
+        let mut sessions = state.sessions.write().await;
+        let session = sessions
+            .get_mut(&session_id)
+            .ok_or_else(|| format!("Session not found: {session_id}"))?;
+        session.pinned = !session.pinned;
+        session.updated_at = chrono::Utc::now().timestamp_millis();
+        session.clone()
+    }; // write lock dropped before spawning I/O
+    spawn_save(std::sync::Arc::clone(&state.persistence), snapshot);
     Ok(())
 }
 
@@ -345,7 +364,7 @@ pub async fn send_message(
     };
 
     // --- Store user message in SessionManager for resume/titling ---------
-    {
+    let user_msg_snapshot = {
         let mut sessions = state.sessions.write().await;
         // Create session in SessionManager if not yet tracked (Phase 3 send_message
         // creates session_id locally; Phase 4 promotes it to SessionManager).
@@ -372,7 +391,13 @@ pub async fn send_message(
                 model: None,
                 created_at: chrono::Utc::now().timestamp_millis(),
             });
+            Some(session.clone())
+        } else {
+            None
         }
+    }; // write lock dropped before spawning I/O
+    if let Some(snapshot) = user_msg_snapshot {
+        spawn_save(std::sync::Arc::clone(&state.persistence), snapshot);
     }
 
     // --- Emit PhaseStart ------------------------------------------------
@@ -553,7 +578,7 @@ pub async fn send_message(
     }
 
     // --- Store assistant message in SessionManager ----------------------
-    {
+    let assistant_msg_snapshot = {
         let mut sessions = state.sessions.write().await;
         if let Some(session) = sessions.get_mut(&session_id) {
             session.messages.push(StoredMessage {
@@ -564,7 +589,13 @@ pub async fn send_message(
                 created_at: chrono::Utc::now().timestamp_millis(),
             });
             session.updated_at = chrono::Utc::now().timestamp_millis();
+            Some(session.clone())
+        } else {
+            None
         }
+    }; // write lock dropped before spawning I/O
+    if let Some(snapshot) = assistant_msg_snapshot {
+        spawn_save(std::sync::Arc::clone(&state.persistence), snapshot);
     }
 
     // --- Auto-titling: CHAT-14 trigger on cumulative user input tokens ---
@@ -573,31 +604,42 @@ pub async fn send_message(
     // response content. Uses MockModel in Phase 4; real provider in Phase 5.
     if !was_cancelled {
         let sessions_arc = state.inner().sessions.clone();
+        let persistence_arc = std::sync::Arc::clone(&state.persistence);
         let sid = session_id.clone();
         let content_preview = accumulated_content.chars().take(200).collect::<String>();
         let channel_clone = channel.clone();
         tokio::spawn(async move {
-            let mut sessions = sessions_arc.write().await;
-            if let Some(session) = sessions.get_mut(&sid)
-                && !session.titled
-            {
-                // Calculate cumulative user input token approximation
-                let user_chars: usize = session
-                    .messages
-                    .iter()
-                    .filter(|m| m.role == "user")
-                    .map(|m| m.content.len())
-                    .sum();
-                if user_chars / 4 >= 50 {
-                    let title = generate_mock_title(&content_preview);
-                    session.title = title.clone();
-                    session.titled = true;
-                    session.updated_at = chrono::Utc::now().timestamp_millis();
-                    let _ = channel_clone.send(StudioEvent::SessionTitled {
-                        session_id: sid,
-                        title,
-                    });
+            let titled_snapshot = {
+                let mut sessions = sessions_arc.write().await;
+                if let Some(session) = sessions.get_mut(&sid)
+                    && !session.titled
+                {
+                    // Calculate cumulative user input token approximation
+                    let user_chars: usize = session
+                        .messages
+                        .iter()
+                        .filter(|m| m.role == "user")
+                        .map(|m| m.content.len())
+                        .sum();
+                    if user_chars / 4 >= 50 {
+                        let title = generate_mock_title(&content_preview);
+                        session.title = title.clone();
+                        session.titled = true;
+                        session.updated_at = chrono::Utc::now().timestamp_millis();
+                        let _ = channel_clone.send(StudioEvent::SessionTitled {
+                            session_id: sid,
+                            title,
+                        });
+                        Some(session.clone())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
                 }
+            }; // write lock dropped before spawning I/O
+            if let Some(snapshot) = titled_snapshot {
+                spawn_save(persistence_arc, snapshot);
             }
         });
     }
@@ -673,6 +715,49 @@ pub async fn session_export(
 ) -> Result<ExportResult, String> {
     let sessions = state.sessions.read().await;
     export_session_from_manager(&sessions, &session_id, format)
+}
+
+// ---------------------------------------------------------------------------
+// Persistence helpers
+// ---------------------------------------------------------------------------
+
+/// Spawn a background task that persists `session` to disk.
+///
+/// Fetches the [`SessionPersistence`] handle from the `OnceCell`. If
+/// persistence has not been initialised yet (unit tests, or startup race),
+/// the call is a silent no-op — the caller never blocks.
+///
+/// This function must be called **after** releasing the `sessions` write
+/// guard, satisfying the repo-wide `await_holding_lock = "deny"` rule.
+fn spawn_save(persistence_cell: std::sync::Arc<tokio::sync::OnceCell<std::sync::Arc<crate::services::persistence::SessionPersistence>>>, session: crate::app_state::SessionMeta) {
+    if let Some(p) = persistence_cell.get().cloned() {
+        tokio::spawn(async move {
+            if let Err(e) = p.save_session(&session).await {
+                tracing::warn!(
+                    target: "helios-studio::persistence",
+                    session_id = %session.id,
+                    "background save failed: {e}"
+                );
+            }
+        });
+    }
+}
+
+/// Spawn a background task that deletes a session file from disk.
+///
+/// Same no-op behaviour as [`spawn_save`] when persistence is uninitialised.
+fn spawn_delete(persistence_cell: std::sync::Arc<tokio::sync::OnceCell<std::sync::Arc<crate::services::persistence::SessionPersistence>>>, session_id: String) {
+    if let Some(p) = persistence_cell.get().cloned() {
+        tokio::spawn(async move {
+            if let Err(e) = p.delete_session(&session_id).await {
+                tracing::warn!(
+                    target: "helios-studio::persistence",
+                    session_id = %session_id,
+                    "background delete failed: {e}"
+                );
+            }
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------

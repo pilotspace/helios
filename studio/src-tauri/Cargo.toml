@@ -49,3 +49,4 @@ tauri-plugin-updater = "2"
 [dev-dependencies]
 tokio      = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 wiremock   = { workspace = true }
+tempfile   = "3"
