@@ -12,16 +12,20 @@
  * wrong afternoon range). They are replaced by the spec-correct implementations
  * from lib/onboarding.ts.
  */
+import { useState } from "react";
 import { useComposerStore } from "../../stores/composer-store";
 import { Composer } from "../chat/Composer";
 import { MessageList } from "../chat/MessageList";
 import { useMessageStore } from "../../stores";
 import { Greeting, SuggestionChips } from "../onboarding";
+import { TerminalPanel } from "../chat/TerminalPanel";
 
 export function ChatPane() {
   const hasMessages = useMessageStore((s) => s.messages.length > 0);
   const composerText = useComposerStore((s) => s.text);
   const setText = useComposerStore((s) => s.setText);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalExpanded, setTerminalExpanded] = useState(false);
 
   /**
    * Hide the onboarding empty state when:
@@ -63,8 +67,34 @@ export function ChatPane() {
         <div className="flex-1" />
       )}
 
+      {/* Terminal panel — tool execution output log (GAP-A3) */}
+      <TerminalPanel
+        open={terminalOpen}
+        onClose={() => { setTerminalOpen(false); setTerminalExpanded(false); }}
+        expanded={terminalExpanded}
+        onToggleExpand={() => setTerminalExpanded((v) => !v)}
+      />
+
       {/* Composer -- fixed at bottom of pane */}
-      <Composer />
+      <div className="relative">
+        {/* Terminal toggle button — bottom-right of composer area */}
+        {!terminalOpen && (
+          <button
+            onClick={() => setTerminalOpen(true)}
+            className="absolute -top-7 right-4 flex items-center gap-1 px-2 py-0.5 rounded-t text-[10px] font-mono hover:bg-[var(--color-bg-raised)] transition-colors"
+            style={{
+              color: "var(--color-fg-tertiary)",
+              background: "var(--color-bg-panel)",
+              border: "1px solid var(--color-border-subtle)",
+              borderBottom: "none",
+            }}
+            aria-label="Open terminal"
+          >
+            Terminal
+          </button>
+        )}
+        <Composer />
+      </div>
     </div>
   );
 }
