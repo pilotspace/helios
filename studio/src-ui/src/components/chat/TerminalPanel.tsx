@@ -37,11 +37,11 @@ function statusSymbol(status: ToolCallEntry["status"]): string {
 function statusColor(status: ToolCallEntry["status"]): string {
   switch (status) {
     case "running":
-      return "#E0B050";
+      return "var(--warning, #E0B050)";
     case "done":
-      return "#5FB580";
+      return "var(--success, #5FB580)";
     case "error":
-      return "#D96565";
+      return "var(--error, #D96565)";
   }
 }
 
@@ -71,7 +71,7 @@ export function TerminalPanel({
         height: expanded ? "50%" : "200px",
         minHeight: "120px",
         borderTop: "1px solid var(--color-border-subtle)",
-        background: "#0D0C0B",
+        background: "var(--bg-deep, #0D0C0B)",
         transition: "height 200ms ease",
       }}
       role="region"
@@ -147,11 +147,11 @@ export function TerminalPanel({
               <span style={{ color: statusColor(call.status), width: "12px" }}>
                 {statusSymbol(call.status)}
               </span>
-              <span style={{ color: "#8B8685" }}>{call.toolName}</span>
+              <span style={{ color: "var(--fg-secondary)" }}>{call.toolName}</span>
               {call.inputPreview && (
                 <span
                   className="truncate"
-                  style={{ color: "#5C5957", maxWidth: "400px" }}
+                  style={{ color: "var(--fg-tertiary)", maxWidth: "400px" }}
                 >
                   {call.inputPreview}
                 </span>
@@ -161,7 +161,7 @@ export function TerminalPanel({
                   className="truncate"
                   style={{
                     color:
-                      call.status === "error" ? "#D96565" : "#6B6866",
+                      call.status === "error" ? "var(--error)" : "var(--fg-tertiary)",
                     maxWidth: "300px",
                     marginLeft: "auto",
                   }}
