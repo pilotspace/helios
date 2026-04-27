@@ -57,8 +57,13 @@ export function useSessionList() {
   const [error, setError] = useState<string | null>(null);
 
   // Unmount safety: prevent state updates after component teardown (Rule 2).
+  // StrictMode mounts → unmounts → remounts in dev; resetting `mountedRef` to
+  // `true` at the start of the effect ensures the second mount is not
+  // permanently flagged as unmounted (which would block setLoading(false) and
+  // strand the sidebar in its skeleton-loading state).
   const mountedRef = useRef(true);
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
@@ -70,7 +75,16 @@ export function useSessionList() {
   const fetchSessions = useCallback(async () => {
     const { commands } = await import("../ipc/bindings");
     try {
-      const result = await commands.listSessions();
+      // Safety timeout: if the IPC bridge is unavailable (e.g. Studio loaded
+      // outside the Tauri webview, or backend hung), `listSessions` may never
+      // resolve. Race against a 5s deadline so the UI degrades to the empty
+      // state instead of showing skeleton loaders forever.
+      const result = await Promise.race([
+        commands.listSessions(),
+        new Promise<{ status: "error"; error: string }>((resolve) =>
+          setTimeout(() => resolve({ status: "error", error: "IPC unavailable (timed out)" }), 5000),
+        ),
+      ]);
       if (!mountedRef.current) return;
 
       if (result.status === "ok") {
