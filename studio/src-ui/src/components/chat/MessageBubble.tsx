@@ -12,7 +12,7 @@
  * Status indicators: 'interrupted' → warning text; 'error' → destructive text.
  */
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, memo } from "react";
 import type { Message, Attachment } from "../../types/chat";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { StreamingCaret } from "./StreamingCaret";
@@ -43,7 +43,7 @@ interface MessageBubbleProps {
   isLastAssistant?: boolean;
 }
 
-export function MessageBubble({ message, isLastAssistant = false }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({ message, isLastAssistant = false }: MessageBubbleProps) {
   if (message.role === "user") {
     return <UserBubble message={message} />;
   }
@@ -54,7 +54,7 @@ export function MessageBubble({ message, isLastAssistant = false }: MessageBubbl
   }
   // system
   return <SystemBubble message={message} />;
-}
+});
 
 // ---------------------------------------------------------------------------
 // User bubble

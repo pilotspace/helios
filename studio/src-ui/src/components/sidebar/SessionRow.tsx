@@ -18,7 +18,7 @@
  * - Fork from context menu: creates new session via IPC + store
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, memo } from "react";
 import { Pencil, Pin, MoreHorizontal } from "lucide-react";
 import type { SessionMetadata } from "../../types/session";
 import { SessionContextMenu } from "./SessionContextMenu";
@@ -36,7 +36,7 @@ interface SessionRowProps {
   onSelect: (id: string) => void;
 }
 
-export function SessionRow({
+export const SessionRow = memo(function SessionRow({
   session,
   isActive,
   onSelect,
@@ -240,4 +240,4 @@ export function SessionRow({
       </button>
     </SessionContextMenu>
   );
-}
+});

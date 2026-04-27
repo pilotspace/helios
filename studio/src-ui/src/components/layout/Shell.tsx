@@ -27,6 +27,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { UpdaterToast } from "../updater/UpdaterToast";
 import { useScheduleExecutor } from "../../hooks/use-schedule-executor";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 /**
  * Bridges the persisted Zustand settings store theme preference to next-themes.
@@ -287,7 +288,9 @@ export function Shell() {
            * ChatPane and TodoPanel are both part of the main content area (SET-08).
            */}
           <div id="main-content" role="main" className="flex flex-1 min-h-0">
-            <ChatPane />
+            <ErrorBoundary label="Chat">
+              <ChatPane />
+            </ErrorBoundary>
             {/*
              * Phase 10-09: TodoPanel renders here when agent is running or phase groups exist.
              * collapsed={paneVisible} switches from 280px panel to 32px icon-rail when
@@ -307,10 +310,10 @@ export function Shell() {
             className={paneVisible ? "flex" : "hidden"}
           >
             {paneVisible && (
-              <>
+              <ErrorBoundary label="Artifact viewer">
                 <Gutter onDrag={handleGutterDrag} onDragEnd={handleGutterDragEnd} />
                 <ArtifactPane />
-              </>
+              </ErrorBoundary>
             )}
           </div>
         </div>
@@ -329,7 +332,9 @@ export function Shell() {
         )}
 
         {/* Settings panel -- Phase 12 (SET-03) replaces Phase 5 SettingsOverlay */}
-        <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
+        <ErrorBoundary label="Settings">
+          <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
+        </ErrorBoundary>
 
         {/* Command palette -- Phase 12 (SET-01) */}
         <CommandPalette
@@ -347,7 +352,9 @@ export function Shell() {
         <ShortcutOverlay open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
         {/* Side chat panel -- GAP-A1 (⌘+;) */}
-        <SideChat />
+        <ErrorBoundary label="Side chat">
+          <SideChat />
+        </ErrorBoundary>
       </div>
     </TooltipProvider>
   );
