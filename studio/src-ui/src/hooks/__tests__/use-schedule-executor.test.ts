@@ -8,9 +8,11 @@ vi.mock("@tauri-apps/api/core", () => {
 });
 
 const mockSendMessage = vi.fn();
+const mockResumeSession = vi.fn().mockResolvedValue({ status: "ok", data: [] });
 vi.mock("../../ipc/bindings", () => ({
   commands: {
     sendMessage: (...args: unknown[]) => mockSendMessage(...args),
+    resumeSession: (...args: unknown[]) => mockResumeSession(...args),
   },
 }));
 
@@ -31,6 +33,7 @@ describe("executeDueTasks", () => {
     vi.setSystemTime(NOW);
     useScheduleStore.setState({ tasks: [] });
     mockSendMessage.mockReset();
+    mockResumeSession.mockReset().mockResolvedValue({ status: "ok", data: [] });
   });
 
   afterEach(() => {

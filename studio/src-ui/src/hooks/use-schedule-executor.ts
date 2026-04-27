@@ -60,6 +60,13 @@ async function executeDueTasksInner(): Promise<void> {
     updateStatus(task.id, "running");
     try {
       const channel = new Channel<StudioEvent>();
+
+      // Resume the session first so the backend loads conversation history,
+      // matching Codex's thread automation pattern (context preservation).
+      if (task.sessionId) {
+        await commands.resumeSession(task.sessionId, channel);
+      }
+
       const result = await commands.sendMessage(
         task.prompt,
         task.sessionId ?? null,

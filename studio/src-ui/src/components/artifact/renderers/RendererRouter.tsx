@@ -35,6 +35,7 @@ export const SIZE_LIMITS: Record<string, number> = {
   python: 500 * 1024, // 500 KB
   json: 500 * 1024, // 500 KB
   csv: 500 * 1024, // 500 KB
+  pdf: 10 * 1024 * 1024, // 10 MB
 };
 
 // ---------------------------------------------------------------------------
@@ -49,6 +50,7 @@ const LazySvgRenderer = React.lazy(() => import("./SvgRenderer"));
 const LazyMermaidRenderer = React.lazy(() => import("./MermaidRenderer"));
 const LazyPythonRenderer = React.lazy(() => import("./PythonRenderer"));
 const LazyCsvRenderer = React.lazy(() => import("./CsvRenderer"));
+const LazyPdfRenderer = React.lazy(() => import("./PdfRenderer"));
 
 // ---------------------------------------------------------------------------
 // RendererConfig type + resolveRenderer pure function
@@ -140,6 +142,12 @@ export function resolveRenderer(kind: string): RendererConfig {
     case "csv":
       return {
         component: LazyCsvRenderer as RendererConfig["component"],
+        hasPreviewToggle: false,
+        supportsEditing: false,
+      };
+    case "pdf":
+      return {
+        component: LazyPdfRenderer as RendererConfig["component"],
         hasPreviewToggle: false,
         supportsEditing: false,
       };
