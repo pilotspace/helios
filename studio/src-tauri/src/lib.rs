@@ -311,6 +311,38 @@ pub fn run() -> Result<(), tauri::Error> {
                 let _ = persistence_cell.set(persistence);
             });
 
+            // ── Hydrate provider status from keychain ──────────────────────
+            // ProviderConfigStore is in-memory only; on every restart it
+            // resets to all-Unconfigured. The keychain, however, persists
+            // across restarts. Walk the provider list and re-activate any
+            // cloud provider whose key is still in the OS keychain so the
+            // user does not have to re-paste keys after each rebuild.
+            // Runs synchronously in setup so the very first listProviders
+            // IPC call from the frontend returns the correct Active status
+            // (no race with the env-detect spawn below).
+            {
+                use crate::services::model_config::ProviderKind;
+                let provider_ids: Vec<String> = {
+                    let store = state.models.blocking_read();
+                    store
+                        .list()
+                        .iter()
+                        .filter(|e| e.kind == ProviderKind::Cloud)
+                        .map(|e| e.id.clone())
+                        .collect()
+                };
+                let mut store = state.models.blocking_write();
+                for id in provider_ids {
+                    if state.keychain.has_key(&id).unwrap_or(false) {
+                        store.set_has_key(&id, true);
+                        store.update_status(
+                            &id,
+                            crate::services::model_config::ProviderStatus::Active,
+                        );
+                    }
+                }
+            }
+
             // ── Auto-detect env var API keys ──────────────────────────────
             // Check for OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY
             // in the environment and auto-configure providers if found.
