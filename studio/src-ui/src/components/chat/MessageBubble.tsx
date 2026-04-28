@@ -34,6 +34,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
+const EMPTY_PHASE_GROUPS: never[] = [];
+
 interface MessageBubbleProps {
   message: Message;
   /**
@@ -146,9 +148,8 @@ function AssistantBubble({
     () => (isLastAssistant ? Array.from(subagentValues.values()) : []),
     [isLastAssistant, subagentValues],
   );
-  const phaseGroups = useAgentStore((s) =>
-    isLastAssistant ? s.phaseGroups : s.phaseGroups.length === 0 ? s.phaseGroups : [],
-  );
+  const allPhaseGroups = useAgentStore((s) => s.phaseGroups);
+  const phaseGroups = isLastAssistant ? allPhaseGroups : EMPTY_PHASE_GROUPS;
 
   return (
     <div
