@@ -56,6 +56,35 @@ import type { ApprovalTier } from "../types/agent";
 export const BATCH_INTERVAL_MS = 24;
 
 /**
+ * Distill a wrapped backend error string down to something readable in a
+ * toast. Backend errors arrive nested ("model provider error: ... HTTP 402:
+ * {json…}") which is unhelpful as a one-liner. Strip outer wrappers, parse
+ * the embedded JSON when present, and cap the result.
+ */
+function formatStreamErrorMessage(raw: string): string {
+  // Try to extract a nested JSON error.message ({"error":{"message":"..."}}).
+  const jsonStart = raw.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(raw.slice(jsonStart)) as {
+        error?: { message?: string };
+      };
+      const inner = parsed.error?.message;
+      if (typeof inner === "string" && inner.length > 0) {
+        return inner.length > 240 ? `${inner.slice(0, 237)}…` : inner;
+      }
+    } catch {
+      // Fall through to raw-message handling.
+    }
+  }
+  const cleaned = raw
+    .replace(/^model provider error:\s*/i, "")
+    .replace(/all \d+ attempts exhausted:\s*/i, "")
+    .trim();
+  return cleaned.length > 240 ? `${cleaned.slice(0, 237)}…` : cleaned;
+}
+
+/**
  * Pure event-handler factory.
  *
  * Returns a `(event: StudioEvent) => void` function that dispatches
@@ -117,12 +146,18 @@ export function handleEvent(
           // and marks the message as interrupted (status: "interrupted").
           useStreamStore.getState().interrupt();
         } else {
-          // Backend error — mark message as error state.
+          // Backend error — mark message as error state and surface the
+          // reason as a toast so the user does not have to dig into the
+          // DevTools network panel to see why the request failed.
           const activeId = useStreamStore.getState().activeMessageId;
           if (activeId) {
             useMessageStore.getState().errorMessage(activeId, event.message);
           }
           useStreamStore.getState().stopStreaming();
+          toast.error(formatStreamErrorMessage(event.message), {
+            description: event.code,
+            duration: 8000,
+          });
         }
         stopTimer();
         break;
@@ -385,15 +420,24 @@ export function useEventStream() {
         const customInstructions = useSettingsStore.getState().customInstructions || null;
         const result = await commands.sendMessage(content, sessionId, modelId, customInstructions, channel);
         if (result.status === "error") {
-          // Backend returned an error synchronously — interrupt locally.
+          // Backend returned an error synchronously — interrupt locally and
+          // toast the reason. Without the toast the user sees a silent
+          // "interrupted" bubble with no hint of what went wrong.
           useStreamStore.getState().interrupt();
           stopBatchTimer();
+          toast.error(formatStreamErrorMessage(String(result.error)), {
+            duration: 8000,
+          });
         }
-      } catch {
+      } catch (err) {
         // IPC invocation threw (e.g., channel send failure, deserialization
         // error) — force interrupt so the UI recovers from the streaming state.
         useStreamStore.getState().interrupt();
         stopBatchTimer();
+        toast.error("Failed to send message", {
+          description: err instanceof Error ? err.message : String(err),
+          duration: 8000,
+        });
       }
     },
     [startBatchTimer, stopBatchTimer],
