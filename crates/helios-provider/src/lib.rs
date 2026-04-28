@@ -36,6 +36,7 @@ pub mod anthropic;
 pub mod arc_model;
 pub mod error;
 pub mod mock;
+pub mod ollama;
 pub mod openai;
 pub mod openrouter;
 pub mod pricing;
@@ -45,6 +46,7 @@ pub mod two_tier;
 
 pub use anthropic::{AnthropicConfig, AnthropicModel, CacheControlPolicy};
 pub use mock::{MockModel, MockModelBuilder};
+pub use ollama::OllamaModel;
 pub use openai::{OpenAIConfig, OpenAIModel};
 pub use openrouter::OpenRouterModel;
 pub use pricing::{KNOWN_PRICING, PricingOverride, ProviderModelKey, free_override, is_known, lookup};

@@ -163,6 +163,26 @@ impl ProviderRegistry {
                 Ok(Arc::new(model) as Arc<dyn Model>)
             });
         }
+        // Ollama — local inference, no API key required. Always registered
+        // since it's a local service (fails at runtime if Ollama isn't running).
+        r.register(Provider::Ollama, |spec| {
+            let model_id = match spec {
+                ModelSpec::Single {
+                    provider: Provider::Ollama,
+                    name,
+                    ..
+                } => name.clone(),
+                other => {
+                    return Err(shape_error(
+                        "ollama",
+                        "invalid_spec",
+                        format!("expected Single/Ollama spec, got {other:?}"),
+                    ));
+                },
+            };
+            let model = crate::ollama::OllamaModel::new(model_id)?;
+            Ok(Arc::new(model) as Arc<dyn Model>)
+        });
         r
     }
 

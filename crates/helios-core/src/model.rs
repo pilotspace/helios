@@ -171,7 +171,7 @@ pub enum Provider {
     /// LM Studio local inference server.
     #[serde(rename = "lmstudio")]
     LMStudio,
-    /// OpenRouter unified API gateway (OpenAI-compatible).
+    /// `OpenRouter` unified API gateway (`OpenAI`-compatible).
     #[serde(rename = "openrouter")]
     OpenRouter,
     /// In-process mock (used by tests).
@@ -344,6 +344,19 @@ impl<'de> Deserialize<'de> for Pricing {
         D: serde::Deserializer<'de>,
     {
         PricingDe::deserialize(deserializer).map(Into::into)
+    }
+}
+
+impl Pricing {
+    /// Zero-cost pricing for local inference (Ollama, vLLM, LM Studio).
+    #[must_use]
+    pub const fn free() -> Self {
+        Self::Single {
+            prompt_per_million: 0.0,
+            completion_per_million: 0.0,
+            cache_write_per_million: None,
+            cache_read_per_million: None,
+        }
     }
 }
 

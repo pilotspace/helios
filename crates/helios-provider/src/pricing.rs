@@ -298,6 +298,7 @@ mod tests {
                         Provider::Ollama => "ollama",
                         Provider::VLLM => "vllm",
                         Provider::LMStudio => "lmstudio",
+                        Provider::OpenRouter => "openrouter",
                         Provider::Mock => "mock",
                         Provider::Custom => "custom",
                     },
