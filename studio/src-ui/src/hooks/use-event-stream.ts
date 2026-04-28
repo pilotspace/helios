@@ -61,27 +61,36 @@ export const BATCH_INTERVAL_MS = 24;
  * {json…}") which is unhelpful as a one-liner. Strip outer wrappers, parse
  * the embedded JSON when present, and cap the result.
  */
-function formatStreamErrorMessage(raw: string): string {
-  // Try to extract a nested JSON error.message ({"error":{"message":"..."}}).
+function formatStreamErrorMessage(raw: string): { title: string; description: string } {
   const jsonStart = raw.indexOf("{");
+  let parsedMessage: string | undefined;
+  let parsedCode: number | string | undefined;
   if (jsonStart >= 0) {
     try {
       const parsed = JSON.parse(raw.slice(jsonStart)) as {
-        error?: { message?: string };
+        error?: { message?: string; code?: number | string };
       };
-      const inner = parsed.error?.message;
-      if (typeof inner === "string" && inner.length > 0) {
-        return inner.length > 240 ? `${inner.slice(0, 237)}…` : inner;
-      }
+      parsedMessage = parsed.error?.message;
+      parsedCode = parsed.error?.code;
     } catch {
-      // Fall through to raw-message handling.
+      // Fall through to regex unwrapping.
     }
   }
-  const cleaned = raw
-    .replace(/^model provider error:\s*/i, "")
-    .replace(/all \d+ attempts exhausted:\s*/i, "")
-    .trim();
-  return cleaned.length > 240 ? `${cleaned.slice(0, 237)}…` : cleaned;
+
+  const codeMatch = /code=(\d{3,}|\w+)/.exec(raw);
+  const code = parsedCode ?? codeMatch?.[1];
+
+  const inner = parsedMessage
+    ?? raw
+      .replace(/^model provider error:\s*/i, "")
+      .replace(/all \d+ attempts exhausted:\s*/i, "")
+      .replace(/^model provider error:\s*/i, "")
+      .replace(/^provider=\S+\s+code=\S+\s+message=/i, "")
+      .trim();
+
+  const title = code !== undefined ? `Provider error · ${code}` : "Provider error";
+  const description = inner.length > 600 ? `${inner.slice(0, 597)}…` : inner;
+  return { title, description };
 }
 
 /**
@@ -154,10 +163,10 @@ export function handleEvent(
             useMessageStore.getState().errorMessage(activeId, event.message);
           }
           useStreamStore.getState().stopStreaming();
-          toast.error(formatStreamErrorMessage(event.message), {
-            description: event.code,
-            duration: 8000,
-          });
+          {
+            const { title, description } = formatStreamErrorMessage(event.message);
+            toast.error(title, { description, duration: 12000 });
+          }
         }
         stopTimer();
         break;
@@ -425,9 +434,10 @@ export function useEventStream() {
           // "interrupted" bubble with no hint of what went wrong.
           useStreamStore.getState().interrupt();
           stopBatchTimer();
-          toast.error(formatStreamErrorMessage(String(result.error)), {
-            duration: 8000,
-          });
+          {
+            const { title, description } = formatStreamErrorMessage(String(result.error));
+            toast.error(title, { description, duration: 12000 });
+          }
         }
       } catch (err) {
         // IPC invocation threw (e.g., channel send failure, deserialization
