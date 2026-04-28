@@ -329,6 +329,42 @@ impl ProviderConfigStore {
         }
     }
 
+    /// Add a single model to a provider's model list.
+    ///
+    /// Returns `Err` if the provider is not found.
+    /// No-op if a model with the same ID already exists.
+    pub fn add_model(&mut self, id: &str, model: ModelInfo) -> Result<(), String> {
+        let entry = self
+            .get_mut(id)
+            .ok_or_else(|| format!("Provider not found: {id}"))?;
+
+        // Don't add duplicates
+        if entry.models.iter().any(|m| m.id == model.id) {
+            return Ok(());
+        }
+
+        entry.models.push(model);
+        Ok(())
+    }
+
+    /// Remove a model from a provider's model list.
+    ///
+    /// Returns `Err` if the provider or model is not found.
+    pub fn remove_model(&mut self, provider_id: &str, model_id: &str) -> Result<(), String> {
+        let entry = self
+            .get_mut(provider_id)
+            .ok_or_else(|| format!("Provider not found: {provider_id}"))?;
+
+        let len_before = entry.models.len();
+        entry.models.retain(|m| m.id != model_id);
+
+        if entry.models.len() == len_before {
+            return Err(format!("Model not found: {model_id}"));
+        }
+
+        Ok(())
+    }
+
     /// Find the provider that owns a given model ID.
     ///
     /// Searches all entries (regardless of status) so callers can

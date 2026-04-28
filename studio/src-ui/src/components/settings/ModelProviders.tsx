@@ -149,6 +149,7 @@ export function ModelProviders() {
                 onValidateKey={validateKey}
                 onSetEndpoint={setEndpoint}
                 onResetValidation={resetValidation}
+                onRefreshProviders={refreshProviders}
               />
             ))}
           </div>
@@ -185,6 +186,7 @@ export function ModelProviders() {
                 onValidateKey={validateKey}
                 onSetEndpoint={setEndpoint}
                 onResetValidation={resetValidation}
+                onRefreshProviders={refreshProviders}
               />
             ))}
           </div>

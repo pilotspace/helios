@@ -528,6 +528,100 @@ pub async fn set_default_model(state: State<'_, AppState>, model_id: String) -> 
     store.set_default_model(&model_id)
 }
 
+/// Add a custom model to a provider.
+///
+/// Allows users to add models that weren't discovered automatically.
+/// The model is added with sensible defaults (can be customized via
+/// update_model in the future).
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the provider is not found.
+#[tauri::command]
+#[specta::specta]
+pub async fn add_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+    model_id: String,
+    model_name: Option<String>,
+) -> Result<ModelInfo, String> {
+    let name = model_name.unwrap_or_else(|| format_model_name(&model_id));
+    let model = ModelInfo {
+        id: model_id,
+        name,
+        descriptor: "Custom".to_string(),
+        cost_tier: CostTier::Medium,
+        context_window: 8_192,
+        supports_vision: false,
+        supports_tools: true,
+    };
+
+    {
+        let mut store = state.models.write().await;
+        store.add_model(&provider_id, model.clone())?;
+    }
+
+    let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
+    Ok(model)
+}
+
+/// Remove a model from a provider.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the provider or model is not found.
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+    model_id: String,
+) -> Result<(), String> {
+    {
+        let mut store = state.models.write().await;
+        store.remove_model(&provider_id, &model_id)?;
+    }
+
+    let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
+    Ok(())
+}
+
+/// Refresh models for a local provider by re-fetching from the endpoint.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the provider is not found or has no endpoint.
+#[tauri::command]
+#[specta::specta]
+pub async fn refresh_provider_models(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+) -> Result<Vec<ModelInfo>, String> {
+    let endpoint = {
+        let store = state.models.read().await;
+        let entry = store
+            .get(&provider_id)
+            .ok_or_else(|| format!("Unknown provider: {provider_id}"))?;
+        entry
+            .endpoint
+            .clone()
+            .ok_or_else(|| format!("No endpoint configured for {}", entry.name))?
+    };
+
+    let models = fetch_local_models(&endpoint).await;
+
+    {
+        let mut store = state.models.write().await;
+        store.set_models(&provider_id, models.clone());
+    }
+
+    let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
+    Ok(models)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

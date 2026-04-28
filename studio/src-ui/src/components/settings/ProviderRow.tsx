@@ -16,9 +16,10 @@
  * - API key cleared from React state after successful save
  */
 import { useState, useCallback, useId } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Plus, X, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KeyValidationChip } from "./KeyValidationChip";
+import { commands } from "../../ipc/bindings";
 import type { ProviderEntry } from "../../ipc/bindings";
 import type { ValidationState } from "../../hooks/use-provider-settings";
 
@@ -56,6 +57,8 @@ interface ProviderRowProps {
   onSetEndpoint: (providerId: string, endpoint: string) => Promise<boolean>;
   /** Reset validation state to idle. */
   onResetValidation: (providerId: string) => void;
+  /** Refresh providers list after model changes. */
+  onRefreshProviders: () => Promise<void>;
 }
 
 export function ProviderRow({
@@ -67,10 +70,14 @@ export function ProviderRow({
   onValidateKey,
   onSetEndpoint,
   onResetValidation,
+  onRefreshProviders,
 }: ProviderRowProps) {
   const [expanded, setExpanded] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
+  const [showModels, setShowModels] = useState(false);
+  const [newModelId, setNewModelId] = useState("");
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [endpoint, setEndpoint] = useState(
     provider.endpoint ?? LOCAL_ENDPOINT_DEFAULTS[provider.id] ?? "",
   );
@@ -398,6 +405,122 @@ export function ProviderRow({
                 : "Test & save"}
             </Button>
           </div>
+
+          {/* Models management section (only for active providers) */}
+          {isActive && provider.models.length > 0 && (
+            <div className="mt-[16px] pt-[16px] border-t border-[var(--color-border-subtle)]">
+              <div className="flex items-center justify-between mb-[8px]">
+                <button
+                  type="button"
+                  onClick={() => setShowModels((prev) => !prev)}
+                  className="flex items-center gap-[4px] text-[var(--color-fg-secondary)] hover:text-[var(--color-fg-primary)]"
+                  style={{ fontSize: "13px", fontWeight: 500 }}
+                >
+                  Models ({provider.models.length})
+                  <span style={{ fontSize: "10px" }}>{showModels ? "▼" : "▶"}</span>
+                </button>
+                {isLocal && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setIsRefreshing(true);
+                      try {
+                        await commands.refreshProviderModels(provider.id);
+                        await onRefreshProviders();
+                      } finally {
+                        setIsRefreshing(false);
+                      }
+                    }}
+                    disabled={isRefreshing}
+                    className="flex items-center gap-[4px] text-[var(--color-fg-tertiary)] hover:text-[var(--color-fg-primary)]"
+                    style={{ fontSize: "11px" }}
+                    title="Refresh models from endpoint"
+                  >
+                    <RefreshCw size={12} className={isRefreshing ? "animate-spin" : ""} />
+                    Refresh
+                  </button>
+                )}
+              </div>
+
+              {showModels && (
+                <div className="space-y-[4px]">
+                  {/* Model list */}
+                  {provider.models.map((model) => (
+                    <div
+                      key={model.id}
+                      className="flex items-center justify-between py-[6px] px-[8px] rounded bg-[var(--color-bg-raised)]"
+                    >
+                      <div className="flex flex-col min-w-0">
+                        <span
+                          className="truncate"
+                          style={{ fontSize: "13px", color: "var(--color-fg-primary)" }}
+                        >
+                          {model.name}
+                        </span>
+                        <span
+                          className="truncate"
+                          style={{ fontSize: "11px", color: "var(--color-fg-tertiary)", fontFamily: "var(--font-mono)" }}
+                        >
+                          {model.id}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await commands.removeModel(provider.id, model.id);
+                          await onRefreshProviders();
+                        }}
+                        className="shrink-0 p-[4px] text-[var(--color-fg-tertiary)] hover:text-[var(--color-error)]"
+                        title="Remove model"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+
+                  {/* Add custom model */}
+                  <div className="flex items-center gap-[8px] mt-[8px]">
+                    <input
+                      type="text"
+                      value={newModelId}
+                      onChange={(e) => setNewModelId(e.target.value)}
+                      placeholder="Add model ID (e.g., llama3.1:latest)"
+                      className="flex-1 bg-[var(--color-bg-raised)] border border-[var(--color-border-subtle)] text-[var(--color-fg-primary)] placeholder:text-[var(--color-fg-tertiary)] outline-none focus:border-[var(--color-border-strong)]"
+                      style={{
+                        height: "32px",
+                        borderRadius: "6px",
+                        padding: "0 8px",
+                        fontSize: "12px",
+                        fontFamily: "var(--font-mono)",
+                      }}
+                      onKeyDown={async (e) => {
+                        if (e.key === "Enter" && newModelId.trim()) {
+                          await commands.addModel(provider.id, newModelId.trim(), null);
+                          await onRefreshProviders();
+                          setNewModelId("");
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (newModelId.trim()) {
+                          await commands.addModel(provider.id, newModelId.trim(), null);
+                          await onRefreshProviders();
+                          setNewModelId("");
+                        }
+                      }}
+                      disabled={!newModelId.trim()}
+                      className="shrink-0 p-[6px] rounded bg-[var(--color-accent)] text-[var(--color-fg-primary)] disabled:opacity-50"
+                      title="Add model"
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
