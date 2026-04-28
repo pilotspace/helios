@@ -118,7 +118,17 @@ export const useModelStore = create<ModelState>()((set, get) => ({
       }
     }
 
-    // Priority 2: session default
+    // Priority 2: explicit picker selection
+    // The picker dropdown writes to state.selection via setSelection.
+    // This must beat the session default and auto-fallback so a click
+    // in the dropdown actually changes which model gets sent.
+    const sel = state.selection;
+    if (sel.mode === "explicit") {
+      const model = state.availableModels.find((m) => m.id === sel.modelId);
+      if (model !== undefined) return model;
+    }
+
+    // Priority 3: session default
     if (state.sessionDefaultModelId !== null) {
       const model = state.availableModels.find(
         (m) => m.id === state.sessionDefaultModelId,
@@ -126,7 +136,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
       if (model !== undefined) return model;
     }
 
-    // Priority 3: auto-selection (default complexity: "general")
+    // Priority 4: auto-selection (default complexity: "general")
     return selectAutoModel("general", state.availableModels);
   },
 
