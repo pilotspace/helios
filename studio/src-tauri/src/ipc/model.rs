@@ -18,9 +18,10 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::app_state::AppState;
+use crate::events::StudioEvent;
 use crate::services::model_config::{
     ModelInfo, ProviderEntry, ProviderKind, ProviderStatus, validate_endpoint_url,
     validate_key_format,
@@ -98,6 +99,7 @@ pub async fn list_providers(state: State<'_, AppState>) -> Result<Vec<ProviderEn
 #[tauri::command]
 #[specta::specta]
 pub async fn add_provider(
+    app: AppHandle,
     state: State<'_, AppState>,
     provider_id: String,
     api_key: Option<String>,
@@ -140,14 +142,20 @@ pub async fn add_provider(
     }
 
     // Update config store: activate and mark has_key
-    let mut store = state.models.write().await;
-    store.set_has_key(&provider_id, true);
-    store.update_status(&provider_id, ProviderStatus::Active);
+    let entry = {
+        let mut store = state.models.write().await;
+        store.set_has_key(&provider_id, true);
+        store.update_status(&provider_id, ProviderStatus::Active);
+        store
+            .get(&provider_id)
+            .cloned()
+            .ok_or_else(|| format!("Provider not found after update: {provider_id}"))?
+    };
 
-    store
-        .get(&provider_id)
-        .cloned()
-        .ok_or_else(|| format!("Provider not found after update: {provider_id}"))
+    // Notify frontend so the chat-side model picker refetches without a window reload.
+    let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
+
+    Ok(entry)
 }
 
 /// Remove a provider by deleting its API key and deactivating it.
@@ -164,6 +172,7 @@ pub async fn add_provider(
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_provider(
+    app: AppHandle,
     state: State<'_, AppState>,
     provider_id: String,
 ) -> Result<(), String> {
@@ -193,6 +202,9 @@ pub async fn remove_provider(
     if kind == ProviderKind::Local {
         store.set_endpoint(&provider_id, String::new());
     }
+    drop(store);
+
+    let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
 
     Ok(())
 }
