@@ -317,6 +317,18 @@ impl ProviderConfigStore {
         }
     }
 
+    /// Replace the models list for a provider.
+    ///
+    /// Used by local providers (Ollama, vLLM, LM Studio) to populate
+    /// models discovered from the endpoint's `/v1/models` response.
+    ///
+    /// No-op if the provider id is not found.
+    pub fn set_models(&mut self, id: &str, models: Vec<ModelInfo>) {
+        if let Some(entry) = self.get_mut(id) {
+            entry.models = models;
+        }
+    }
+
     /// Find the provider that owns a given model ID.
     ///
     /// Searches all entries (regardless of status) so callers can

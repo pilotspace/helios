@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::app_state::AppState;
 use crate::events::StudioEvent;
 use crate::services::model_config::{
-    ModelInfo, ProviderEntry, ProviderKind, ProviderStatus, validate_endpoint_url,
+    CostTier, ModelInfo, ProviderEntry, ProviderKind, ProviderStatus, validate_endpoint_url,
     validate_key_format,
 };
 
@@ -134,9 +134,13 @@ pub async fn add_provider(
             let ep = endpoint.ok_or("Endpoint URL required for local providers")?;
             validate_endpoint_url(&ep)?;
 
-            // Store endpoint in config
+            // Fetch models from the local endpoint
+            let models = fetch_local_models(&ep).await;
+
+            // Store endpoint and models in config
             let mut store = state.models.write().await;
             store.set_endpoint(&provider_id, ep);
+            store.set_models(&provider_id, models);
         },
         None => return Err(format!("Unknown provider: {provider_id}")),
     }
@@ -351,6 +355,8 @@ async fn validate_cloud_provider(
 }
 
 /// Validate a local provider by checking its OpenAI-compatible endpoint.
+///
+/// Fetches the model list from `/v1/models` and returns model IDs on success.
 async fn validate_local_provider(
     client: &reqwest::Client,
     provider_name: &str,
@@ -359,11 +365,15 @@ async fn validate_local_provider(
     let url = format!("{}/v1/models", endpoint.trim_end_matches('/'));
 
     match client.get(&url).send().await {
-        Ok(resp) if resp.status().is_success() => Ok(ValidationResult {
-            success: true,
-            models: vec![],
-            error: None,
-        }),
+        Ok(resp) if resp.status().is_success() => {
+            // Parse the OpenAI-compatible model list response
+            let models = parse_local_models_response(resp).await;
+            Ok(ValidationResult {
+                success: true,
+                models,
+                error: None,
+            })
+        },
         Ok(resp) => Ok(ValidationResult {
             success: false,
             models: vec![],
@@ -391,6 +401,96 @@ async fn validate_local_provider(
             }
         },
     }
+}
+
+/// Parse the OpenAI-compatible `/v1/models` response to extract model IDs.
+///
+/// Expected format: `{ "data": [{ "id": "model-name", ... }, ...] }`
+/// Returns empty vec on parse failure (best-effort).
+async fn parse_local_models_response(resp: reqwest::Response) -> Vec<String> {
+    #[derive(serde::Deserialize)]
+    struct ModelsResponse {
+        data: Vec<ModelEntry>,
+    }
+    #[derive(serde::Deserialize)]
+    struct ModelEntry {
+        id: String,
+    }
+
+    match resp.json::<ModelsResponse>().await {
+        Ok(parsed) => parsed.data.into_iter().map(|m| m.id).collect(),
+        Err(_) => vec![],
+    }
+}
+
+/// Fetch models from a local provider's OpenAI-compatible endpoint.
+///
+/// Makes a GET request to `{endpoint}/v1/models` and converts the
+/// response to a list of [`ModelInfo`]. Returns an empty list on
+/// any failure (best-effort discovery).
+async fn fetch_local_models(endpoint: &str) -> Vec<ModelInfo> {
+    let url = format!("{}/v1/models", endpoint.trim_end_matches('/'));
+
+    let client = match reqwest::Client::builder()
+        .timeout(VALIDATION_TIMEOUT)
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return vec![],
+    };
+
+    let resp = match client.get(&url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        _ => return vec![],
+    };
+
+    let model_ids = parse_local_models_response(resp).await;
+
+    // Convert model IDs to ModelInfo with sensible defaults for local models
+    model_ids
+        .into_iter()
+        .map(|id| {
+            let name = format_model_name(&id);
+            ModelInfo {
+                id,
+                name,
+                descriptor: "Local".to_string(),
+                cost_tier: CostTier::Light, // Local models are "free"
+                context_window: 8_192,      // Conservative default
+                supports_vision: false,     // Unknown, assume false
+                supports_tools: true,       // Most modern models support tools
+            }
+        })
+        .collect()
+}
+
+/// Format a model ID into a human-readable display name.
+///
+/// Examples:
+/// - `"llama3.1:latest"` -> `"Llama3.1"`
+/// - `"codellama:7b"` -> `"Codellama 7b"`
+/// - `"minimax-m2.7:cloud"` -> `"Minimax M2.7 Cloud"`
+fn format_model_name(id: &str) -> String {
+    // Split on colon to separate model name from tag
+    let (base, tag) = id.split_once(':').unwrap_or((id, ""));
+
+    // Capitalize first letter and clean up
+    let mut name = base
+        .chars()
+        .enumerate()
+        .map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c })
+        .collect::<String>();
+
+    // Add tag if it's not "latest"
+    if !tag.is_empty() && tag != "latest" {
+        name.push(' ');
+        name.push_str(&tag.chars()
+            .enumerate()
+            .map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c })
+            .collect::<String>());
+    }
+
+    name
 }
 
 /// List all models from active providers.
