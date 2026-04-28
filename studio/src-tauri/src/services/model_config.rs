@@ -490,10 +490,12 @@ fn build_model_for_provider(
         Provider::OpenRouter => {
             let key = get_api_key(keychain, &entry.id)?;
             let mut config = helios_provider::OpenAIConfig::new(key, model_id);
+            // OpenAIModel::stream appends "/v1/chat/completions" to base_url, so
+            // base_url must NOT end with "/v1" or we get a 404 from a doubled path.
             config.base_url = entry
                 .endpoint
                 .clone()
-                .unwrap_or_else(|| "https://openrouter.ai/api/v1".to_string());
+                .unwrap_or_else(|| "https://openrouter.ai/api".to_string());
             let model = helios_provider::OpenAIModel::new(config)
                 .map_err(|e| format!("Failed to create OpenRouter model: {e}"))?;
             Ok(Arc::new(model))
@@ -751,7 +753,8 @@ fn default_providers() -> Vec<ProviderEntry> {
             provider: StudioProvider(Provider::OpenRouter),
             kind: ProviderKind::Cloud,
             status: ProviderStatus::Unconfigured,
-            endpoint: Some("https://openrouter.ai/api/v1".to_string()),
+            // base_url for OpenAI-compat client; "/v1/chat/completions" is appended.
+            endpoint: Some("https://openrouter.ai/api".to_string()),
             has_key: false,
             models: vec![
                 ModelInfo {
