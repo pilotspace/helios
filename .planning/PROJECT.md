@@ -19,15 +19,51 @@ If everything else fails, this must work: (1) the Plan → Act → Verify → Re
 **Goal:** Ship the Helios Studio desktop alpha — a Tauri 2 application with chat-first interface, multi-artifact generation with 9 renderers, real diff, inline editing, project-scoped auditable memory, agent surface with progressive disclosure, BYOK model providers, and MCP integration.
 
 **Target features:**
-- Tauri 2 desktop shell with Helios engine embedded as library
+- Tauri 2 desktop shell with Helios engine embedded as library (no sidecar — see ADR-0001)
+- Codex-style workspace primitive: project = folder on disk; `.helios/` lives inside the project root with sessions, scratchpads, memory pointers, skills, commands, agents, hooks, plugins, output-styles, artifacts, mcp config; project memory file `HELIOS.md` (claude-code parity)
 - Chat-first interface (ChatView, composer, slash commands, @mentions, streaming, model selection)
 - Multi-artifact surface (tab strip, drag gutter, 9 renderers, Preview/Code, version timeline)
 - Real diff & inline editing (side-by-side diff, per-hunk accept, element picker, surgical regeneration)
+- gitoxide-native artifact MVCC at `.helios/artifacts/.git/`, distinct from the user's project repo (see ADR-0002); `VersionRef` is a gitoxide commit oid
+- Office files (read/edit): DOCX (docx-rs structured edit), XLSX (calamine + umya-spreadsheet), PPTX (pptx-rs/pandoc-bridge), PDF (pdfium read+extract), Jupyter `.ipynb` with Pyodide cell execution, plus Mermaid + SVG (already in scope)
+- Code intelligence: tree-sitter facade for top 10 languages (Rust, TypeScript/JavaScript, Python, Go, Java, C/C++, Ruby, Swift, Kotlin) + Markdown text-tree; symbol outline, in-file go-to-def, semantic chunking for retrieval, AST-aware diff
+- Memory: 5 of 11 recipes shipped in v1.0 (HeliosScratchpad, EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge); 4 task-type compaction policies (Conversation / Schedule / Subagent / Long-running Act) with `/compact` and `/unpack`; citation chips with jump-to-source
+- Conversation as supra-Session primitive: new `ConversationId` newtype, `ScratchpadPort` re-keyed off `SessionId`, `Episode`/`SessionMeta` carry conversation_id (see ADR-0003)
 - Memory surface (project-scoped, citation chips, toast-with-undo, cross-session recall, incognito)
 - Agent surface (plan mode, 4-option approval, todo panel, subagent pills, checkpoints, rewind, permissions, kill switch, cost ticker)
-- BYOK model providers (Anthropic, OpenAI, Gemini, Ollama/vLLM, OS keychain)
+- Subagent runtime: typed `SubagentBrief` in / `SubagentSummary` out, hybrid invocation (planner-auto + user `@<name>` / `/agent <name>`), scoped memory recipes, per-session concurrency cap
+- Full Claude Code extensibility surface: project + user-level **skills** (markdown SKILL.md, model-invoked), **slash commands**, named **agents**, **hooks** (PreToolUse / PostToolUse / UserPromptSubmit / SessionStart / Stop, command-handler only — Wasm deferred), **plugins** (bundled skills+commands+agents+hooks), **output styles**, community **marketplace** registry hooks
+- BYOK model providers (Anthropic, OpenAI, Gemini, Ollama, vLLM / OpenAI-compat for LM Studio / llama.cpp / any OpenAI-compatible base URL, OS keychain via tauri-plugin-keychain)
+- Provider routing: TwoTierModel default + per-phase overrides (Plan / Act / Verify / Reflect) + `fallback_chain` on 429/5xx + per-provider `ProviderRateLimiter` (token-bucket) + circuit breaker (3-fail / 30s open) + `CostTracker` with `cost_warn_threshold` and `cost_hard_cap`
+- Streaming & events: engine event bus is single source of truth; agent-per-thread (each `Session<S>` on its own tokio task with its own event channel); `Channel<StudioEvent>` projection to UI; bounded broadcast (1024 events) with `TokenChunk`-only drop on overflow; ≥40 fps chunk-to-UI
+- Settings cascade: `~/.helios/settings.json` (user, JSON) → `<project>/.helios/settings.toml` (project, TOML, git-tracked) → `<project>/.helios/.local.toml` (machine-local, gitignored) → in-Session overrides
 - MCP integration (external client stdio+HTTP+OAuth, 3 in-process servers: artifact, session, memory)
 - Settings & polish (Cmd+K palette, shortcuts, warm dark + light themes, design system)
+
+## Next Milestones (preview)
+
+The unified blueprint at `.planning/Helios_blueprint_v1.0_unified.md` defines a v1.0 → v1.1 → v1.2 ladder. v1.0 ships the in-Studio loop end-to-end; the next two milestones extend off-Studio reach.
+
+### v1.1 — Background Runtime & Sync
+
+**Goal:** Helios keeps working when Studio is closed, syncs across machines, and surfaces deeper memory.
+
+**Target features:**
+- Local Tauri **sidecar daemon** (`helios-daemon`) — long-running Rust binary separate from the UI process; communicates over local IPC (Unix socket / named pipe); auto-launches on user login; survives Studio close
+- **Scheduled tasks** triggered from chat (`/schedule run X every weekday at 09:00`); run inside daemon with task-type compaction policy (no chat history, only task spec + relevant recipes)
+- **Telegram bridge** — BYO Telegram bot token in keychain; user can converse with their daemon over Telegram (chat in / artifacts + summaries out); polling worker inside daemon
+- Remaining 6 of 11 memory recipes: SemanticFacts, SkillMemory, ToolOutcomes, ErrorPatterns, UserPreferences, CrossSessionRecall
+- **Cloud sync** = optional user-configured Git remote on `<project>/.helios/` (excluding `.local.toml` and `.cache/`); no Helios-hosted backend
+- Web app shell (Next.js 15+) deferred from v1.0 — read-only viewer for projects synced to a Git remote
+
+### v1.2 — Computer Use
+
+**Goal:** The agent can drive the user's machine for end-to-end automations.
+
+**Target features:**
+- Full **screen capture + input synthesis** automation (mouse, keyboard, app focus); macOS first, Windows + Linux fast-follow
+- Dedicated **safety surface**: capture-zone restrictions, kill switch with hardware-bind, per-app permission cascade (CRITICAL by default), action log with undo where reversible
+- Cross-platform polish (Tauri permissions, accessibility APIs, OS-specific input drivers)
 
 ## Requirements
 
@@ -141,6 +177,9 @@ Authoritative per-requirement list lives in `.planning/REQUIREMENTS.md`.
 | **Warm-dark design system** | Diverges from cool-monochrome cluster (Linear/Vercel/Cursor); signals "warm collaborator." Burnt-amber #E8833A accent. | ✓ Locked |
 | **PilotSpace UX patterns, not backend** | Port ChatView, approval overlay, skills, slash commands (user-facing patterns). Reject Python backend (Helios supersedes). | ✓ Locked |
 | **Helios engine embedded, not sidecar** | Direct Rust library import in Tauri backend. No JSON IPC boundary on tool calls. One binary. | ✓ Locked |
+| **ADR-0001: Embedded engine, no sidecar in v1.0** (2026-04-28) | Tauri backend imports Helios crates as path deps; only IPC is the UI ↔ backend `Channel<StudioEvent>` projection. Sidecar daemon arrives in v1.1 for schedules/Telegram/computer-use, not for the in-Studio loop. See `.planning/adr/0001-embedded-engine-no-sidecar.md`. | ✓ Locked |
+| **ADR-0002: gitoxide-native artifact MVCC** (2026-04-28) | Every artifact is versioned in a dedicated gitoxide repo at `<project>/.helios/artifacts/.git/`, distinct from the user's project repo. `VersionRef` is a gitoxide commit oid. Pure-Rust, no shell-out to `git` CLI, user history stays clean. See `.planning/adr/0002-gitoxide-artifact-mvcc.md`. | ✓ Locked |
+| **ADR-0003: Conversation as supra-Session primitive** (2026-04-28) | New `ConversationId` newtype; `ScratchpadPort` re-keyed off `SessionId`; `Episode` and `SessionMeta` carry `conversation_id`; resuming chat days later in a fresh Session loads the same Scratchpad. v1.0 migration of `helios-core` traits + `LunarisPort`. See `.planning/adr/0003-conversation-supra-session.md`. | ✓ Locked |
 
 ## Evolution
 
@@ -160,4 +199,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-04-25 — v1.0 Helios Studio milestone started. Engine foundation (v0.1.0-alpha, 96% complete) archived. Studio scope: Tauri 2 desktop alpha with chat-first interface, multi-artifact surface, real diff, memory with citations, agent progressive disclosure, BYOK, MCP.*
+*Last updated: 2026-04-28 — v1.0 scope expanded with unified blueprint (CC parity: skills/commands/agents/subagents/hooks/plugins/output-styles/marketplace; gitoxide artifact MVCC; tree-sitter code intel for 10 langs + Markdown text-tree; office files DOCX/XLSX/PPTX/PDF/.ipynb; ConversationId primitive; 5 of 11 memory recipes; 4 task-type compaction; provider routing with per-phase override + fallback + rate limiter + cost tracker). v1.1 (sidecar daemon + schedules + Telegram + remaining 6 recipes + cloud sync) and v1.2 (computer use) horizon added under Next Milestones. ADRs 0001–0003 logged. Phases 1–9 shipped; Phase 10 in progress; phases 14–18 appended for new scope.*

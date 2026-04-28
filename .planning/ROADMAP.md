@@ -2,7 +2,7 @@
 
 ## Overview
 
-Helios ships in two milestones. v0.1.0-alpha delivered the memory-first engine foundation (11 Rust crates, Plan-Act-Verify-Reflect loop, typestate session, Lunaris memory, two-tier model orchestration, microsandbox, benchmarks, CLI, TUI). v1.0 Helios Studio builds the product layer on top: a Tauri 2 desktop application with chat-first interface, multi-artifact generation with 9 renderers, real diff, inline editing, project-scoped auditable memory, agent surface with progressive disclosure, BYOK model providers, and MCP integration.
+Helios ships in two completed-and-current milestones plus a forward horizon. v0.1.0-alpha delivered the memory-first engine foundation (11 Rust crates, Plan-Act-Verify-Reflect loop, typestate session, Lunaris memory, two-tier model orchestration, microsandbox, benchmarks, CLI, TUI). v1.0 Helios Studio builds the product layer on top: a Tauri 2 desktop application with chat-first interface, multi-artifact generation with 9 renderers, real diff, inline editing, project-scoped auditable memory, agent surface with progressive disclosure, BYOK model providers, and MCP integration. **Expanded 2026-04-28 from the unified blueprint**: full Claude-Code parity (skills, slash commands, named agents, hooks, plugins, output styles, marketplace), Codex-style workspace primitive with `.helios/` scaffold, gitoxide-native artifact MVCC, tree-sitter code intelligence for 10 languages + Markdown text-tree, office-file artifacts (DOCX / XLSX / PPTX structured edit, PDF read, .ipynb Pyodide), 5 of 11 Lunaris memory recipes, ConversationId primitive (ADR-0003), 4 task-type compaction policies, ModelRouter with per-phase override + fallback chain + rate limiter + cost tracker, and a hardened event bus with agent-per-thread isolation. v1.1 adds the local sidecar daemon, scheduled tasks, Telegram bridge, the remaining 6 memory recipes, and Git-remote cloud sync. v1.2 adds full computer-use automation.
 
 ---
 
@@ -53,6 +53,11 @@ Helios ships in two milestones. v0.1.0-alpha delivered the memory-first engine f
 - [x] **Phase 11: MCP Integration** - External client (stdio + HTTP + OAuth), in-process MCP servers (artifact, session, memory), config UI, namespacing
 - [x] **Phase 12: Settings & System** - Command palette, shortcut overlay, settings panel, themes, project management, session export, system tray
 - [x] **Phase 13: Accessibility & Onboarding** - Keyboard navigation, screen reader labels, colorblind-safe indicators, auto-updater, onboarding flow
+- [ ] **Phase 14: Workspace & VCS** - Codex-style project = folder, `.helios/` scaffold, recents, HELIOS.md, IDE-style sidebar toggle, gitoxide artifact MVCC, `helios-vcs` crate, project repo introspection (added 2026-04-28 from unified blueprint)
+- [ ] **Phase 15: Code Intelligence** - `helios-treesitter` crate, top-10 language parsers + Markdown text-tree, symbol outline, in-file go-to-def, semantic chunking, AST-aware diff, parsed-AST cache (added 2026-04-28)
+- [ ] **Phase 16: Extensibility Surface** - `helios-skill` + `helios-extensibility` crates, full claude-code parity (skills, slash commands, named agents, hooks, plugins, output styles, marketplace registry), subagent runtime with typed brief/summary + hybrid invocation + concurrency caps (added 2026-04-28)
+- [ ] **Phase 17: Memory Recipes & Conversation** - ConversationId primitive (ADR-0003 migration), 4 new recipes (EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge), 3 task-type compaction policies, citation chips with jump-to-source, performance gates (added 2026-04-28)
+- [ ] **Phase 18: Office Files & Streaming Polish** - DOCX/XLSX/PPTX structured edit, PDF read+extract, .ipynb Pyodide, content size limits; ModelRouter + per-phase override + fallback chain + ProviderRateLimiter + CostTracker; event bus + agent-per-thread + Tauri Channel projection + backpressure (added 2026-04-28)
 
 ## Phase Details
 
@@ -301,6 +306,74 @@ Plans:
 - [ ] 13-05-PLAN.md -- Contextual tips + first-launch BYOK screen + Settings reset (SESS-05)
 **UI hint**: yes
 
+### Phase 14: Workspace & VCS
+**Goal**: Project is a Codex-style folder on disk with a `.helios/` scaffold owning all project state; the agent can version artifacts in a dedicated gitoxide repo distinct from the user's project `.git/`; the user can navigate the file tree via an IDE-style sidebar toggle; HELIOS.md is loaded as the project memory file
+**Depends on**: Phase 1 (engine loop), Phase 2 (AppState scaffolding)
+**Requirements**: WS-01, WS-02, WS-03, WS-04, WS-05, WS-06, WS-07, WS-08, VCS-01, VCS-02, VCS-03, VCS-04, VCS-05, VCS-06
+**Success Criteria** (what must be TRUE):
+  1. Studio launches into an Open-Project dialog with Open / Create / Recents; picking a folder either reads or scaffolds `<project>/.helios/` with the full subtree (settings.toml, .local.toml, HELIOS.md, sessions/, scratchpads/, memory/, skills/, commands/, agents/, hooks/, plugins/, output-styles/, artifacts/, mcp/, .cache/) plus the shipped `.gitignore`; "scratch" auto-creates `~/Documents/Helios/scratch/<timestamp>/`
+  2. New `crates/helios-vcs/` exposes `ArtifactStoreApi` over a gitoxide repo at `<project>/.helios/artifacts/.git/`; `VersionRef` is a gitoxide commit oid; every artifact mutation creates a commit with a synthetic Helios author; `list_versions` joins with ArtifactHistory recipe rows; `diff(from, to)` returns a structured DiffPlan
+  3. Read-only `ProjectRepoIntel` API surfaces user `<project>/.git/` state (HEAD, branch, dirty, recent commits) without ever writing; the agent can answer "what branch are we on" and "what changed since last commit"
+  4. Left sidebar toggles between Agent panel and File-tree panel; toggle state persists per project; HELIOS.md is always loaded into the Plan-phase prompt prefix and editable from the UI
+  5. `cargo test -p helios-vcs --all-features` passes with ≥ 12 tests covering create / update / get-by-version / list / diff / artifact repo isolation from user repo
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 15: Code Intelligence
+**Goal**: Helios understands code structure for the top-10 supported languages and Markdown text-trees — symbol outlines for navigation, semantic chunking for retrieval, AST-aware diff for accurate per-hunk accept boundaries, in-file go-to-def for the file-tree panel
+**Depends on**: Phase 14 (file-tree panel needs outline)
+**Requirements**: CI-01, CI-02, CI-03, CI-04, CI-05, CI-06, CI-07
+**Success Criteria** (what must be TRUE):
+  1. New `crates/helios-treesitter/` registers parsers for Rust, TypeScript / JavaScript, Python, Go, Java, C / C++, Ruby, Swift, Kotlin (10 langs) plus a Markdown text-tree; parser registration is feature-gated per language so unused langs don't bloat the binary
+  2. `outline(file) → Vec<SymbolNode>` returns a hierarchical outline (functions, types, methods); `chunks(file, target_tokens)` splits by AST nodes; `defn_at(file, position) → Option<Range>` resolves in-file declarations
+  3. AST-aware diff augments line hunks with AST-block tags so per-hunk accept (ART-10) respects function / class / heading boundaries; verified by tests on each supported language
+  4. Parsed AST cache at `<project>/.helios/.cache/treesitter/` keyed by file hash; invalidates on artifact write or external mtime change; cache hit ratio ≥ 0.9 on a typical edit session
+  5. `cargo test -p helios-treesitter --all-features` passes with at least 2 tests per language (outline + chunk) plus AST-diff cross-language tests
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 16: Extensibility Surface
+**Goal**: Full claude-code-shaped extensibility lands in v1.0 — project + user-level skills, slash commands, named agents, hooks, plugins, output styles, plus a marketplace registry hook; subagent runtime with typed brief/summary, hybrid invocation, scoped recipes, and concurrency caps
+**Depends on**: Phase 14 (`.helios/` scaffold owns the loader paths), Phase 10 (subagent UI pills already shipped)
+**Requirements**: EXT-01, EXT-02, EXT-03, EXT-04, EXT-05, EXT-06, EXT-07, EXT-08, EXT-09, EXT-10, EXT-11, EXT-12, SUB-01, SUB-02, SUB-03, SUB-04, SUB-05, SUB-06
+**Success Criteria** (what must be TRUE):
+  1. New `crates/helios-skill/` loads SKILL.md from `<project>/.helios/skills/` and `~/.helios/skills/`; project overrides user; skills are model-invoked and surfaced in the cmdk picker; activation produces a Skill Episode and a UI chip
+  2. New `crates/helios-extensibility/` loads slash commands, named agents, hooks (PreToolUse / PostToolUse / UserPromptSubmit / SessionStart / Stop / SubagentStart / SubagentStop, command-handler only), plugins (`plugin.toml` bundles), and output styles; settings cascade resolution works (user → project → local can disable individual items)
+  3. Marketplace registry adapter — listing, sha256-signed fetch, install into `~/.helios/plugins/<name>/`; registry endpoint disabled by default; user can configure their own registry URL
+  4. Subagent runtime: typed `SubagentBrief` / `SubagentSummary` declared in `helios-core`; planner-auto and explicit (`@<name>` / `/agent <name>`) invocation paths share the same UI; per-Session concurrency cap (default 4) and global cap (default 16) configured via `settings.toml`; cap-overflow queues with `SubagentQueued` event
+  5. Recipe scoping per subagent: researcher → EpisodicLog + ProjectKnowledge; verifier → last VerifyReport; default → parent recipes minus chat history; parent kill-switch cancels all child cancellation tokens
+  6. `cargo test -p helios-skill -p helios-extensibility --all-features` passes with ≥ 25 tests covering skill activation, command parsing, agent instantiation, hook command dispatch + non-zero exit handling, plugin install, output-style application, subagent isolation, concurrency-cap queueing
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 17: Memory Recipes & Conversation
+**Goal**: Lunaris-backed memory recipes ship in v1.0 (5 of 11 designed): scratchpad re-keyed off the new ConversationId primitive, plus EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge; 4 task-type compaction policies (Conversation, Long-running Act, Subagent, Schedule-stub); citation chips with jump-to-source for both Episodes and Artifact versions
+**Depends on**: Phase 9 (memory surface UI), Phase 14 (gitoxide artifact MVCC for ArtifactHistory), Phase 16 (subagent runtime for Subagent compaction policy)
+**Requirements**: REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, REC-08, REC-09, REC-10, CONV-01, CONV-02, CONV-03, CONV-04
+**Success Criteria** (what must be TRUE):
+  1. `ConversationId` newtype lands in `helios-core::id` (uuid-backed via `id_type!` macro) with serde / display / parse / roundtrip tests; `ScratchpadPort::scratchpad` is re-keyed off `ConversationId`; `Episode` and `MemoryPort` carry `conversation_id`; `MemoryPort::recall` gains `by_conversation`; `SessionMeta` gains `conversation_id`; the deprecated SessionId-keyed signatures continue to work behind `#[deprecated]`
+  2. Migration test `test_scratchpad_persists_across_sessions_in_conversation` passes: open Conversation A as Session 1, write scratchpad notes, close, open Session 2 with same `conversation_id` → scratchpad loaded with same content
+  3. 4 new recipes (EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge) implemented as `helios-memory::recipes::*`; auto-write triggers from the event bus; recall integration tests cover RRF hybrid scoring, time-bounded queries, and consolidation freshness ≤ 60 s
+  4. Conversation compaction triggers at > 80 % budget and replaces oldest 50 % turns with a ConversationDigest; pinned-no-matter-what set verified (scratchpad + last 5 turns + last VerifyReport + active artifact references); Long-running Act and Subagent compaction policies have their own tests; user `/compact` and `/unpack` commands work
+  5. Citation chips render `[scratchpad:line N]`, `[ep:HLC]`, `[artifact:title#hunk]`; click navigates correctly; Episode chips open the memory inspector with surrounding context
+  6. Performance gates met on a 10 k-episode corpus: hybrid RRF p99 ≤ 200 ms; consolidation freshness ≤ 60 s; scratchpad load on session resume ≤ 50 ms p95
+**Plans**: TBD
+**UI hint**: yes
+
+### Phase 18: Office Files & Streaming Polish
+**Goal**: Office-file artifacts (DOCX / XLSX / PPTX structured edit, PDF read, Jupyter notebooks with Pyodide) round out the artifact matrix; the engine event bus, agent-per-thread isolation, Tauri Channel projection, and bounded broadcast with TokenChunk-only drop become the backbone for streaming; ModelRouter ships with per-phase overrides, fallback chain, ProviderRateLimiter, circuit breaker, and CostTracker
+**Depends on**: Phase 7 (artifact pane + renderers), Phase 5 (BYOK), Phase 14 (gitoxide for round-tripped office-file MVCC)
+**Requirements**: OFF-01, OFF-02, OFF-03, OFF-04, OFF-05, OFF-06, OFF-07, OFF-08, MDL-11, MDL-12, MDL-13, MDL-14, MDL-15, MDL-16, EVT-01, EVT-02, EVT-03, EVT-04, EVT-05, EVT-06
+**Success Criteria** (what must be TRUE):
+  1. DOCX (docx-rs) round-trips OOXML through a typed tree; XLSX (calamine + umya-spreadsheet) edits at cell level; PPTX (pptx-rs / pandoc-bridge) edits slide title / body / bullets; PDF (pdfium-render) is read-only with text + image extraction; .ipynb runs cells via Pyodide with diff at cell granularity; Mermaid + SVG renderers and source-diff land
+  2. Office-file size limits enforced (DOCX 10 MB, XLSX 25 MB, PPTX 50 MB, PDF 100 MB, .ipynb 5 MB); over-limit shows banner + "open externally" action
+  3. ModelRouter composes TwoTierModel default with PhaseOverrides for Plan / Act / Verify / Reflect; per-project and per-Session overrides work; capability gate refuses tool_use-incapable Models for Act with a clear startup error
+  4. fallback_chain on 429 / 5xx works; circuit breaker (3 fails / 30 s open) verified; ProviderRateLimiter token-bucket per provider; `Arc<Mutex<...>>` lock holds zero `.await`s (clippy enforced); CostTracker surfaces `$X today · $Y session` with cost_warn_threshold and cost_hard_cap
+  5. New `OpenAICompatModel` works against vLLM, LM Studio, llama.cpp, and at least one OpenAI-compatible third-party endpoint
+  6. EngineEvent broadcast bounded at 1024; only TokenChunk may drop on overflow; PhaseStart / PhaseComplete / ToolDispatch / ToolResult / ArtifactCreated / ArtifactUpdated / Recalled / ApprovalRequest / Error never drop; ≥ 40 fps chunk-to-UI sustained; smart-prompt assembly emits `PromptComposed { sources, sizes }` for audit
+**Plans**: TBD
+**UI hint**: yes
+
 ## Progress
 
 **Execution Order:** Phase 1 -> 2 -> 3 -> 4 (parallel: 5) -> 6 -> 7 -> 8 -> 9 -> 10 -> 11 -> 12 -> 13. Phase 5 (BYOK) can execute in parallel with Phases 3-4 as it is an independent backend subsystem. All other phases are sequential.
@@ -320,10 +393,16 @@ Plans:
 | 11. MCP Integration | 0/7 | Planning complete | - |
 | 12. Settings & System | 0/8 | Planning complete | - |
 | 13. Accessibility & Onboarding | 0/TBD | Not started | - |
+| 14. Workspace & VCS | 0/TBD | Not planned | - |
+| 15. Code Intelligence | 0/TBD | Not planned | - |
+| 16. Extensibility Surface | 0/TBD | Not planned | - |
+| 17. Memory Recipes & Conversation | 0/TBD | Not planned | - |
+| 18. Office Files & Streaming Polish | 0/TBD | Not planned | - |
 
 ---
 
 *Roadmap created: 2026-04-21 (v0.1.0-alpha)*
 *Milestone archived: 2026-04-25 (v0.1.0-alpha -> v1.0 Helios Studio)*
 *v1.0 Roadmap created: 2026-04-25 -- 13 phases, 94 v1 requirements, standard granularity*
+*v1.0 Roadmap expanded: 2026-04-28 -- 18 phases, ~160 v1 requirements (added WS, VCS, CI, EXT, SUB, REC, CONV, OFF, MDL routing, EVT categories from unified blueprint at .planning/Helios_blueprint_v1.0_unified.md). Phases 1-9 shipped; Phase 10 in progress; phases 14-18 await /gsd-discuss-phase 14.*
 *Note: Phase numbering resets to 1 for the v1.0 milestone (new product, distinct from engine milestone)*

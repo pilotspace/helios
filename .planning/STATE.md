@@ -4,14 +4,14 @@ milestone: v1.0
 milestone_name: Helios Studio
 status: executing
 stopped_at: Phase 3 complete (7/7 plans), Phase 4 context written
-last_updated: "2026-04-26T06:31:11.070Z"
-last_activity: 2026-04-26 -- Phase 13 planning complete
+last_updated: "2026-04-28T00:00:00.000Z"
+last_activity: 2026-04-28 -- v1.0 scope expanded (unified blueprint applied, phases 14-18 added)
 progress:
-  total_phases: 13
+  total_phases: 18
   completed_phases: 6
   total_plans: 87
   completed_plans: 61
-  percent: 70
+  percent: 51
 ---
 
 # Project State
@@ -31,7 +31,7 @@ Plan: 1 of 12
 Status: Ready to execute
 Last activity: 2026-04-26 -- Phase 13 planning complete
 
-Progress: [##########....] 62% (8 of 13 phases)
+Progress: [#######.......] 44% (8 of 18 phases) — phases 14-18 await /gsd-discuss-phase 14 (added 2026-04-28)
 
 ## Performance Metrics
 
@@ -48,6 +48,10 @@ Progress: [##########....] 62% (8 of 13 phases)
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- **2026-04-28**: v1.0 scope expanded from unified blueprint -- 9 new requirement categories (WS, VCS, CI, EXT, SUB, REC/CONV, OFF, MDL routing, EVT), 5 new phases (14: Workspace & VCS, 15: Code Intelligence, 16: Extensibility Surface, 17: Memory Recipes & Conversation, 18: Office Files & Streaming Polish); v1.1 (sidecar daemon + schedules + Telegram + remaining 6 recipes + cloud sync) and v1.2 (computer use) added under Next Milestones in PROJECT.md
+- **2026-04-28**: ADR-0001 -- Embedded engine, no sidecar in v1.0 (Tauri backend imports Helios crates as path deps; sidecar daemon arrives in v1.1 for off-Studio reach only)
+- **2026-04-28**: ADR-0002 -- gitoxide-native artifact MVCC at `<project>/.helios/artifacts/.git/`, distinct from user `<project>/.git/`; `VersionRef` is a gitoxide commit oid
+- **2026-04-28**: ADR-0003 -- Conversation as supra-Session primitive; new `ConversationId` newtype re-keys `ScratchpadPort`, `MemoryPort`, `Episode`, and `SessionMeta`; v1.0 migration tracked under CONV-01..04
 - **2026-04-25**: v1.0 Helios Studio milestone started -- desktop alpha scope confirmed
 - **2026-04-25**: Same-repo architecture -- studio/ directory in helios repo
 - **2026-04-25**: Phase numbering resets to 1 for v1.0 (new product milestone)
