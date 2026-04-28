@@ -314,8 +314,10 @@ pub fn run() -> Result<(), tauri::Error> {
             // ── Auto-detect env var API keys ──────────────────────────────
             // Check for OPENROUTER_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY
             // in the environment and auto-configure providers if found.
+            // After detection, emit an event so the frontend can refresh.
             let models_arc = std::sync::Arc::clone(&state.models);
             let keychain_arc = std::sync::Arc::clone(&state.keychain);
+            let env_app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let env_providers: &[(&str, &str)] = &[
                     ("OPENROUTER_API_KEY", "openrouter"),
@@ -323,6 +325,7 @@ pub fn run() -> Result<(), tauri::Error> {
                     ("OPENAI_API_KEY", "openai"),
                     ("GEMINI_API_KEY", "gemini"),
                 ];
+                let mut any_configured = false;
                 for (env_var, provider_id) in env_providers {
                     if let Ok(key) = std::env::var(env_var) {
                         if !key.is_empty() {
@@ -344,8 +347,16 @@ pub fn run() -> Result<(), tauri::Error> {
                                 provider = provider_id,
                                 "auto-configured from {env_var}"
                             );
+                            any_configured = true;
                         }
                     }
+                }
+                // Notify frontend to refresh provider list
+                if any_configured {
+                    let _ = env_app_handle.emit(
+                        "studio-event",
+                        events::StudioEvent::ProvidersChanged,
+                    );
                 }
             });
 

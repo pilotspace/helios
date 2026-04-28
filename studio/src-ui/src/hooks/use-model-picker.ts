@@ -18,7 +18,7 @@
  * @module
  */
 import { useEffect, useCallback, useState, useRef } from "react";
-import { commands } from "@/ipc/bindings";
+import { commands, events } from "@/ipc/bindings";
 import type {
   ProviderEntry,
   ModelInfo as IpcModelInfo,
@@ -130,6 +130,29 @@ export function useModelPicker(): UseModelPickerReturn {
     window.addEventListener("focus", handleFocus);
     return () => {
       window.removeEventListener("focus", handleFocus);
+    };
+  }, [fetchProviders]);
+
+  // Listen for backend ProvidersChanged event (e.g., after env-var auto-detection)
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+
+    const setup = async () => {
+      try {
+        unlisten = await events.studioEvent.listen((event) => {
+          if (event.payload.type === "providers_changed") {
+            void fetchProviders();
+          }
+        });
+      } catch {
+        // Events not available (e.g., running in browser without Tauri)
+      }
+    };
+
+    void setup();
+
+    return () => {
+      unlisten?.();
     };
   }, [fetchProviders]);
 

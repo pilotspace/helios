@@ -293,6 +293,12 @@ pub enum StudioEvent {
         /// Payload carrying server name, new state, and optional error context.
         data: crate::services::mcp::types::McpServerStatusPayload,
     },
+
+    /// Provider configuration changed (e.g., env-var auto-detection completed).
+    ///
+    /// Emitted after startup env-var detection adds providers. Frontend should
+    /// refetch `list_providers` to get the updated provider list.
+    ProvidersChanged,
 }
 
 #[cfg(test)]
@@ -415,9 +421,10 @@ mod tests {
                     error_message: None,
                 },
             },
+            StudioEvent::ProvidersChanged,
         ];
 
-        assert_eq!(variants.len(), 22, "must cover all 22 StudioEvent variants");
+        assert_eq!(variants.len(), 23, "must cover all 23 StudioEvent variants");
 
         for variant in &variants {
             let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
