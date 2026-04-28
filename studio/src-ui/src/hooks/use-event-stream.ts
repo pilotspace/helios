@@ -358,8 +358,16 @@ export function useEventStream() {
       const { commands } = await import("../ipc/bindings");
       const messageId = crypto.randomUUID();
 
+      // Resolve the effective model up-front so the optimistic placeholder
+      // displays the real model name (or id) instead of a stale "mock-studio"
+      // literal that lingered from early scaffolding.
+      const { useModelStore } = await import("../stores/model-store");
+      const effectiveModel = useModelStore.getState().getEffectiveModel();
+      const modelId = effectiveModel?.id ?? null;
+      const placeholderName = effectiveModel?.id ?? effectiveModel?.name ?? "";
+
       // Add streaming assistant message placeholder to the message store.
-      useMessageStore.getState().addAssistantMessage(messageId, "mock-studio");
+      useMessageStore.getState().addAssistantMessage(messageId, placeholderName);
 
       // Begin streaming state in the stream store.
       useStreamStore.getState().startStreaming(messageId);
@@ -373,9 +381,6 @@ export function useEventStream() {
 
       try {
         const sessionId = (await import("../stores/session-store")).useSessionStore.getState().activeSessionId;
-        const { useModelStore } = await import("../stores/model-store");
-        const effectiveModel = useModelStore.getState().getEffectiveModel();
-        const modelId = effectiveModel?.id ?? null;
         const { useSettingsStore } = await import("../stores/settings-store");
         const customInstructions = useSettingsStore.getState().customInstructions || null;
         const result = await commands.sendMessage(content, sessionId, modelId, customInstructions, channel);
