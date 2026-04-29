@@ -72,6 +72,12 @@ pub struct LunarisPort {
     #[allow(dead_code)]
     audit_recalls: bool,
     sink: Arc<dyn EventSink>,
+    /// Bridge memoization cache: `SessionId` → `ConversationId`.
+    ///
+    /// Used by [`MemoryPort::bridge_conversation_id`] to ensure the same
+    /// `SessionId` always maps to the same `ConversationId` within this
+    /// port's lifetime. Dropped in 17b when deprecated methods are removed.
+    bridge_cache: DashMap<SessionId, ConversationId>,
 }
 
 // Manual `Debug` impl — mirrors `LunarisPortConfig`'s masking posture
@@ -88,6 +94,7 @@ impl std::fmt::Debug for LunarisPort {
                 &self.reranker_override.is_some(),
             )
             .field("audit_recalls", &self.audit_recalls)
+            .field("bridge_cache_entries", &self.bridge_cache.len())
             .finish()
     }
 }
@@ -109,6 +116,7 @@ impl LunarisPort {
             reranker_override: config.reranker,
             audit_recalls: config.audit_recalls,
             sink,
+            bridge_cache: DashMap::new(),
         }
     }
 
@@ -525,12 +533,11 @@ impl MemoryPort for LunarisPort {
         })
     }
 
-    fn bridge_conversation_id(
-        &self,
-        _session_id: SessionId,
-    ) -> ConversationId {
-        // Task 3 stub: no cache. Task 4 adds memoizing DashMap cache.
-        ConversationId::new_single_session()
+    fn bridge_conversation_id(&self, session_id: SessionId) -> ConversationId {
+        *self
+            .bridge_cache
+            .entry(session_id)
+            .or_insert_with(ConversationId::new_single_session)
     }
 
     // ── Deprecated overrides (preserve original session-scoped behavior) ──
@@ -1702,5 +1709,52 @@ mod tests {
             ),
             "expected HeliosError::Tool(EditOldStringNotFound); got {err:?}"
         );
+    }
+
+    // ---- ADR-0003a Task 4: bridge_conversation_id memoization tests ----
+
+    #[test]
+    fn test_lunaris_port_bridge_cache_memoizes() {
+        // Two calls with the same SessionId must return the same ConversationId.
+        let (port, _sink) = new_test_port_and_sink();
+        let sid = SessionId::new();
+        #[allow(deprecated)]
+        let cid1 = port.bridge_conversation_id(sid);
+        #[allow(deprecated)]
+        let cid2 = port.bridge_conversation_id(sid);
+        assert_eq!(
+            cid1, cid2,
+            "bridge_conversation_id must return the same ConversationId for the same SessionId"
+        );
+    }
+
+    #[test]
+    fn test_lunaris_port_bridge_cache_distinct_sessions() {
+        // Different SessionIds must produce different ConversationIds.
+        let (port, _sink) = new_test_port_and_sink();
+        let sid_a = SessionId::new();
+        let sid_b = SessionId::new();
+        #[allow(deprecated)]
+        let cid_a = port.bridge_conversation_id(sid_a);
+        #[allow(deprecated)]
+        let cid_b = port.bridge_conversation_id(sid_b);
+        assert_ne!(
+            cid_a, cid_b,
+            "distinct SessionIds must map to distinct ConversationIds"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_lunaris_port_scratchpad_by_conversation_returns_functioning_handle() {
+        // scratchpad_by_conversation must return an Arc<dyn ScratchpadPort>
+        // that compiles and dispatches. Read of an unknown path returns None.
+        let (port, _sink) = new_test_port_and_sink();
+        let cid = helios_core::id::ConversationId::new();
+        let pad = port.scratchpad_by_conversation(cid);
+        let v = pad
+            .read("nonexistent")
+            .await
+            .expect("read via scratchpad_by_conversation");
+        assert!(v.is_none(), "expected None for unwritten path; got {v:?}");
     }
 }
