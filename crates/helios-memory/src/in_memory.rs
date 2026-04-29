@@ -95,12 +95,25 @@ struct InMemoryState {
 ///    sessions.
 /// 4. D-06 minimum-to-pass: no scoring, no RRF, no rerank — `score: 0.0`,
 ///    `rerank_applied: false` in every returned [`RetrievedEpisode`].
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct InMemoryPort {
     /// Shared state so the [`InMemoryScratchpadAdapter`] can own a cheap
     /// `Arc<InMemoryState>` clone and route writes through the same
     /// episode map + `by_session` index the `MemoryPort` methods read.
     state: Arc<InMemoryState>,
+    /// Bridge memoization cache: `SessionId -> ConversationId`.
+    /// Used only by deprecated `bridge_conversation_id`; dropped in Phase 17b.
+    /// `std::sync::Mutex` — sync-only, never held across `.await`.
+    bridge_cache: Mutex<HashMap<SessionId, ConversationId>>,
+}
+
+impl Default for InMemoryPort {
+    fn default() -> Self {
+        Self {
+            state: Arc::default(),
+            bridge_cache: Mutex::new(HashMap::new()),
+        }
+    }
 }
 
 impl InMemoryPort {
@@ -121,6 +134,7 @@ impl InMemoryPort {
                 by_session: Mutex::new(HashMap::new()),
                 lsn: AtomicU64::new(1),
             }),
+            bridge_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -314,31 +328,39 @@ impl MemoryPort for InMemoryPort {
         // episodes at the given HLC. Task 4 will add conversation filtering.
         let matched: Vec<Episode> = {
             let eps = self.lock_episodes()?;
-            eps.values()
-                .filter(|e| e.hlc <= hlc)
-                .cloned()
-                .collect()
+            eps.values().filter(|e| e.hlc <= hlc).cloned().collect()
         };
         Ok(matched)
     }
 
     fn scratchpad_by_conversation(
         &self,
-        _conversation_id: ConversationId,
+        conversation_id: ConversationId,
     ) -> Arc<dyn ScratchpadPort> {
-        // Task 3 stub: return a scratchpad without session-scope (will be
-        // refined in Task 4 to index by conversation_id).
-        Arc::new(InMemoryScratchpadAdapter {
+        Arc::new(ConversationScratchpadAdapter {
             state: Arc::clone(&self.state),
-            session_id: SessionId::new(),
+            conversation_id,
         })
     }
 
-    fn bridge_conversation_id(
-        &self,
-        _session_id: SessionId,
-    ) -> ConversationId {
-        ConversationId::new_single_session()
+    fn bridge_conversation_id(&self, session_id: SessionId) -> ConversationId {
+        // Sync path — no .await, lock dropped before returning.
+        {
+            let cache = self
+                .bridge_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(cid) = cache.get(&session_id) {
+                return *cid;
+            }
+        }
+        let cid = ConversationId::new_single_session();
+        let mut cache = self
+            .bridge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Double-check after re-acquire (another thread may have inserted).
+        *cache.entry(session_id).or_insert(cid)
     }
 
     // ── Deprecated overrides (preserve original session-scoped behavior) ──
@@ -544,6 +566,130 @@ impl ScratchpadPort for InMemoryScratchpadAdapter {
             let set: std::collections::BTreeSet<String> = eps
                 .values()
                 .filter_map(|e| Self::path_from_source(&e.source, &sid).map(str::to_string))
+                .filter(|p| prefix.is_none_or(|pre| p.starts_with(pre)))
+                .collect();
+            set.into_iter().collect()
+        };
+        Ok(paths)
+    }
+}
+
+// ============================================================================
+// ConversationScratchpadAdapter — conversation-keyed (Phase 17a Task 5)
+// ============================================================================
+
+/// Conversation-scoped [`ScratchpadPort`] adapter. Unlike the session-scoped
+/// [`InMemoryScratchpadAdapter`], this adapter keys episodes on
+/// `helios:conv-fs/<conversation_id>/<path>` so that multiple sessions
+/// sharing the same [`ConversationId`] see identical scratchpad content.
+///
+/// This is the production-path adapter returned by
+/// [`InMemoryPort::scratchpad_by_conversation`].
+struct ConversationScratchpadAdapter {
+    state: Arc<InMemoryState>,
+    conversation_id: ConversationId,
+}
+
+impl ConversationScratchpadAdapter {
+    /// Build the `helios:conv-fs/<conversation_id>/<path>` source string.
+    fn source_for(&self, path: &str) -> String {
+        format!("helios:conv-fs/{}/{}", self.conversation_id, path)
+    }
+
+    /// Inverse of [`Self::source_for`] — strips the
+    /// `helios:conv-fs/<conversation_id>/` prefix.
+    fn path_from_source<'a>(source: &'a str, cid: &ConversationId) -> Option<&'a str> {
+        let prefix = format!("helios:conv-fs/{cid}/");
+        source.strip_prefix(prefix.as_str())
+    }
+
+    /// Latest content for `path` under this conversation, ordered by HLC
+    /// descending. Returns `None` when no episode exists.
+    fn latest_content(&self, path: &str) -> HeliosResult<Option<String>> {
+        let target = self.source_for(path);
+        let latest: Option<String> = {
+            let eps = self.state.lock_episodes()?;
+            let mut matching: Vec<&Episode> = eps.values().filter(|e| e.source == target).collect();
+            matching.sort_by(|a, b| b.hlc.cmp(&a.hlc));
+            matching.first().map(|e| e.content.clone())
+        };
+        Ok(latest)
+    }
+
+    /// Project content into the shared state using a synthetic `SessionId`.
+    /// The `SessionId` is not meaningful for conversation-scoped adapters;
+    /// it exists only to satisfy `project_with_source`'s signature.
+    fn project_content(&self, source: String, content: String) -> HeliosResult<Lsn> {
+        // Use a deterministic synthetic SessionId so the by_session index
+        // is populated (harmless; the conversation adapter never queries
+        // by_session).
+        let synthetic_sid = SessionId::new();
+        self.state
+            .project_with_source(synthetic_sid, source, content)
+    }
+}
+
+#[async_trait]
+impl ScratchpadPort for ConversationScratchpadAdapter {
+    async fn read(&self, path: &str) -> HeliosResult<Option<String>> {
+        self.latest_content(path)
+    }
+
+    async fn write(&self, path: &str, content: &str) -> HeliosResult<Lsn> {
+        self.project_content(self.source_for(path), content.to_string())
+    }
+
+    async fn edit(&self, path: &str, old: &str, new: &str, replace_all: bool) -> HeliosResult<Lsn> {
+        let current = self
+            .latest_content(path)?
+            .ok_or(HeliosError::Tool(ToolError::EditOldStringNotFound))?;
+        if !current.contains(old) {
+            return Err(HeliosError::Tool(ToolError::EditOldStringNotFound));
+        }
+        let replaced = if replace_all {
+            current.replace(old, new)
+        } else {
+            current.replacen(old, new, 1)
+        };
+        self.write(path, &replaced).await
+    }
+
+    async fn grep(&self, pattern: &str, k: usize) -> HeliosResult<Vec<ScratchpadHit>> {
+        let cid = self.conversation_id;
+        let mut out: Vec<ScratchpadHit> = {
+            let eps = self.state.lock_episodes()?;
+            let mut scored: Vec<(String, String, HlcStamp)> = eps
+                .values()
+                .filter_map(|e| {
+                    Self::path_from_source(&e.source, &cid)
+                        .map(|p| (p.to_string(), e.content.clone(), e.hlc))
+                })
+                .filter(|(_, content, _)| content.contains(pattern))
+                .collect();
+            scored.sort_by(|a, b| b.2.cmp(&a.2));
+            let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+            scored
+                .into_iter()
+                .filter(|(p, _, _)| seen.insert(p.clone()))
+                .map(|(path, content, _)| ScratchpadHit {
+                    path,
+                    score: 1.0,
+                    line: None,
+                    excerpt: content.chars().take(200).collect(),
+                })
+                .collect()
+        };
+        out.truncate(k);
+        Ok(out)
+    }
+
+    async fn ls(&self, prefix: Option<&str>) -> HeliosResult<Vec<String>> {
+        let cid = self.conversation_id;
+        let paths: Vec<String> = {
+            let eps = self.state.lock_episodes()?;
+            let set: std::collections::BTreeSet<String> = eps
+                .values()
+                .filter_map(|e| Self::path_from_source(&e.source, &cid).map(str::to_string))
                 .filter(|p| prefix.is_none_or(|pre| p.starts_with(pre)))
                 .collect();
             set.into_iter().collect()
@@ -905,5 +1051,58 @@ mod tests {
         assert_eq!(src.len(), 2);
         assert!(src.iter().all(|p| p.starts_with("src/")));
         assert!(!src.iter().any(|p| p == "notes.md"));
+    }
+
+    // ---- ADR-0003a Task 4: bridge_conversation_id memoization tests ----
+
+    #[test]
+    fn test_inmem_bridge_cache_memoizes() {
+        // Two calls with the same SessionId must return the same ConversationId.
+        let port = InMemoryPort::new();
+        let sid = SessionId::new();
+        #[allow(deprecated)]
+        let cid1 = port.bridge_conversation_id(sid);
+        #[allow(deprecated)]
+        let cid2 = port.bridge_conversation_id(sid);
+        assert_eq!(
+            cid1, cid2,
+            "bridge_conversation_id must memoize: same SessionId -> same ConversationId"
+        );
+    }
+
+    #[test]
+    fn test_inmem_bridge_cache_distinct_sessions() {
+        // Different SessionIds must produce different ConversationIds.
+        let port = InMemoryPort::new();
+        let sid_a = SessionId::new();
+        let sid_b = SessionId::new();
+        #[allow(deprecated)]
+        let cid_a = port.bridge_conversation_id(sid_a);
+        #[allow(deprecated)]
+        let cid_b = port.bridge_conversation_id(sid_b);
+        assert_ne!(
+            cid_a, cid_b,
+            "distinct SessionIds must map to distinct ConversationIds"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_inmem_scratchpad_by_conversation_returns_functioning_handle() {
+        // scratchpad_by_conversation must return an Arc<dyn ScratchpadPort>
+        // that compiles, dispatches, and round-trips write/read.
+        use helios_core::id::ConversationId;
+        let port = InMemoryPort::new();
+        let cid = ConversationId::new();
+        let pad = port.scratchpad_by_conversation(cid);
+        // Write via conversation-scoped pad.
+        pad.write("test.txt", "hello conv").await.expect("write");
+        let got = pad.read("test.txt").await.expect("read");
+        assert_eq!(got.as_deref(), Some("hello conv"));
+        // Unwritten path returns None.
+        let missing = pad.read("missing").await.expect("read missing");
+        assert!(
+            missing.is_none(),
+            "expected None for unwritten path; got {missing:?}"
+        );
     }
 }
