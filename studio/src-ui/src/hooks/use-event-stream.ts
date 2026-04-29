@@ -156,6 +156,11 @@ export function handleEvent(
         // Phase 10: wire phase lifecycle to agent-store phase groups.
         useAgentStore.getState().startPhase(event.phase);
         useAgentStore.getState().setAgentRunning(true);
+        // Phase 16: clear active skill at the start of each new plan phase
+        // so the SkillChip disappears when a new turn begins.
+        if (event.phase === "plan") {
+          useAgentStore.getState().setActiveSkill(null);
+        }
         break;
       }
 
@@ -354,6 +359,13 @@ export function handleEvent(
             { duration: 5000 },
           );
         }
+        break;
+      }
+
+      case "skill_activated": {
+        // Phase 16: a skill was activated for this turn — show SkillChip
+        // on the last assistant bubble via agent-store.
+        useAgentStore.getState().setActiveSkill(event.skill_name);
         break;
       }
 

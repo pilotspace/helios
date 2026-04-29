@@ -1480,7 +1480,20 @@ data: McpServerStatusPayload } |
  *  Emitted after startup env-var detection adds providers. Frontend should
  *  refetch `list_providers` to get the updated provider list.
  */
-{ type: "providers_changed" };
+{ type: "providers_changed" } | 
+/**
+ *  A skill was activated for the current agent turn (Phase 16).
+ * 
+ *  Emitted by the skill dispatcher when a `SkillManifest` is matched and
+ *  its system-prompt prefix is injected into the Plan phase. The frontend
+ *  renders a [`SkillChip`] badge below the last assistant bubble.
+ * 
+ *  Cleared on the next `PhaseStart { phase: "plan" }` event so the chip
+ *  disappears when a new turn begins.
+ */
+{ type: "skill_activated"; 
+// The skill name from `SkillManifest.name` (e.g., `"code-reviewer"`).
+skill_name: string };
 
 /**
  *  Result of a call to [`check_for_updates`].
