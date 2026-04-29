@@ -1,0 +1,90 @@
+[package]
+name        = "helios-treesitter"
+version.workspace     = true
+edition.workspace     = true
+rust-version.workspace = true
+license.workspace     = true
+authors.workspace     = true
+description = "Tree-sitter code intelligence facade for Helios (symbol outlines, semantic chunks, AST-aware diff)"
+
+# DECISION-1 Option A: all-10 grammars + Markdown enabled by default.
+# Distributors building size-sensitive CLI tooling may override with:
+#   --no-default-features --features lang-rust,lang-python
+# Binary delta: ~30 MB, cold build delta: ~60 s vs. no-grammar baseline.
+[features]
+default = [
+    "lang-rust",
+    "lang-typescript",
+    "lang-javascript",
+    "lang-python",
+    "lang-go",
+    "lang-java",
+    "lang-c",
+    "lang-cpp",
+    "lang-ruby",
+    "lang-swift",
+    "lang-kotlin",
+    "lang-markdown",
+]
+lang-rust       = ["dep:tree-sitter-rust"]
+lang-typescript = ["dep:tree-sitter-typescript"]
+lang-javascript = ["dep:tree-sitter-javascript"]
+lang-python     = ["dep:tree-sitter-python"]
+lang-go         = ["dep:tree-sitter-go"]
+lang-java       = ["dep:tree-sitter-java"]
+lang-c          = ["dep:tree-sitter-c"]
+lang-cpp        = ["dep:tree-sitter-cpp"]
+lang-ruby       = ["dep:tree-sitter-ruby"]
+# DECISION-2: tree-sitter-kotlin-ng 1.1.0 used instead of tree-sitter-kotlin 0.3.5
+# because 0.3.5 links against tree-sitter 0.20.x (ABI mismatch with 0.26).
+# kotlin-ng uses the modern tree-sitter-language LanguageFn API.
+lang-swift      = ["dep:tree-sitter-swift"]
+lang-kotlin     = ["dep:tree-sitter-kotlin-ng"]
+# tree-sitter-md-025 0.5.6 used instead of tree-sitter-markdown 0.7.1
+# because 0.7.1 links against tree-sitter 0.19.x (ABI mismatch with 0.26).
+lang-markdown   = ["dep:tree-sitter-md-025"]
+
+[dependencies]
+# Core tree-sitter runtime (0.26.x)
+tree-sitter = "0.26.8"
+
+# Grammar crates — feature-gated (see features above)
+tree-sitter-rust        = { version = "0.24.2", optional = true }
+tree-sitter-typescript  = { version = "0.23.2", optional = true }
+tree-sitter-javascript  = { version = "0.25.0", optional = true }
+tree-sitter-python      = { version = "0.25.0", optional = true }
+tree-sitter-go          = { version = "0.25.0", optional = true }
+tree-sitter-java        = { version = "0.23.5", optional = true }
+tree-sitter-c           = { version = "0.24.2", optional = true }
+tree-sitter-cpp         = { version = "0.23.4", optional = true }
+tree-sitter-ruby        = { version = "0.23.1", optional = true }
+tree-sitter-swift       = { version = "0.7.1",  optional = true }
+tree-sitter-kotlin-ng   = { version = "1.1.0",  optional = true }
+tree-sitter-md-025      = { version = "0.5.6",  optional = true }
+
+# Cache + hashing
+blake3      = "1.8.5"
+lru         = "0.18.0"
+
+# Serialization (cache + IPC)
+serde      = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Async (spawn_blocking for CPU-bound parse)
+tokio = { workspace = true, features = ["rt"] }
+
+# Logging
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile  = { workspace = true }
+tokio     = { workspace = true, features = ["macros", "rt-multi-thread"] }
+criterion = { workspace = true }
+proptest  = "1.6.0"
+
+[[bench]]
+name    = "outline"
+harness = false

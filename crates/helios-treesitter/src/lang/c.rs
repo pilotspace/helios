@@ -1,0 +1,152 @@
+//! C language plugin.
+
+use tree_sitter::{Language, Parser, Tree};
+
+use crate::{
+    LanguagePlugin,
+    error::TsResult,
+    lang::{build_symbol_path, node_name},
+    types::{AstDiff, Chunk, Definition, LanguageId, Outline, SymbolNode},
+};
+
+const OUTLINE_KINDS: &[&str] = &[
+    "function_definition",
+    "struct_specifier",
+    "typedef_declaration",
+    "enum_specifier",
+];
+
+/// C language plugin.
+pub struct CPlugin {
+    language: Language,
+}
+
+impl CPlugin {
+    /// Construct a new `CPlugin`.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            language: tree_sitter_c::LANGUAGE.into(),
+        }
+    }
+}
+
+impl Default for CPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LanguagePlugin for CPlugin {
+    fn id(&self) -> LanguageId {
+        LanguageId::new("c")
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["c", "h"]
+    }
+
+    fn parse(&self, src: &str) -> TsResult<Tree> {
+        let mut parser = Parser::new();
+        parser
+            .set_language(&self.language)
+            .map_err(|e| crate::error::TsError::ParseFailed {
+                path: None,
+                reason: e.to_string(),
+            })?;
+        parser
+            .parse(src, None)
+            .ok_or_else(|| crate::error::TsError::ParseFailed {
+                path: None,
+                reason: "c parser returned None".into(),
+            })
+    }
+
+    fn outline(&self, tree: &Tree, src: &str) -> Outline {
+        Outline {
+            language: self.id(),
+            symbols: collect_symbols(tree.root_node(), src, ""),
+        }
+    }
+
+    fn definitions_in_file(&self, tree: &Tree, src: &str) -> Vec<Definition> {
+        let mut defs = Vec::new();
+        collect_definitions(tree.root_node(), src, &mut defs);
+        defs
+    }
+
+    fn semantic_chunks(&self, tree: &Tree, src: &str, target_size: usize) -> Vec<Chunk> {
+        crate::lang::rust::semantic_chunks_from_outline(self, tree, src, target_size)
+    }
+
+    fn diff(&self, before: &Tree, after: &Tree, src_before: &str, src_after: &str) -> AstDiff {
+        crate::lang::rust::generic_diff(self, before, after, src_before, src_after)
+    }
+}
+
+fn collect_symbols(node: tree_sitter::Node<'_>, src: &str, parent_path: &str) -> Vec<SymbolNode> {
+    let mut out = Vec::new();
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        let kind = child.kind();
+        if OUTLINE_KINDS.contains(&kind) {
+            let name = node_name(&child, src);
+            let symbol_path = build_symbol_path(parent_path, name);
+            let children = collect_symbols(child, src, &symbol_path);
+            out.push(SymbolNode {
+                name: name.to_owned(),
+                kind: kind.to_owned(),
+                symbol_path,
+                start_byte: child.start_byte(),
+                end_byte: child.end_byte(),
+                start_line: child.start_position().row,
+                end_line: child.end_position().row,
+                children,
+            });
+        } else {
+            out.extend(collect_symbols(child, src, parent_path));
+        }
+    }
+    out
+}
+
+fn collect_definitions(node: tree_sitter::Node<'_>, src: &str, out: &mut Vec<Definition>) {
+    let kind = node.kind();
+    if OUTLINE_KINDS.contains(&kind) {
+        let name = node_name(&node, src);
+        out.push(Definition {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            byte_range: node.start_byte()..node.end_byte(),
+            start_line: node.start_position().row,
+        });
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect_definitions(child, src, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_c_outline_function() {
+        let p = CPlugin::new();
+        let src = "int add(int a, int b) { return a + b; }\n";
+        let tree = p.parse(src).expect("parse");
+        let outline = p.outline(&tree, src);
+        assert_eq!(outline.language.as_str(), "c");
+        assert!(!outline.symbols.is_empty(), "must outline function");
+    }
+
+    #[test]
+    fn test_c_chunks() {
+        let p = CPlugin::new();
+        let src = "void foo() { int x = 1; }\n";
+        let tree = p.parse(src).expect("parse");
+        let chunks = p.semantic_chunks(&tree, src, 10_000);
+        assert!(!chunks.is_empty(), "must produce at least one chunk");
+    }
+}
