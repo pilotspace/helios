@@ -177,7 +177,12 @@ impl Scheduler {
 
     /// List all tasks.
     pub async fn list_tasks(&self) -> Vec<ScheduledTaskResponse> {
-        self.tasks.read().await.iter().map(ScheduledTaskResponse::from).collect()
+        self.tasks
+            .read()
+            .await
+            .iter()
+            .map(ScheduledTaskResponse::from)
+            .collect()
     }
 
     /// Cancel (remove) a task by ID.
@@ -206,7 +211,12 @@ impl Scheduler {
     }
 
     /// Update a task's status and optional result.
-    pub async fn update_status(&self, task_id: &str, status: ScheduleStatus, result: Option<String>) {
+    pub async fn update_status(
+        &self,
+        task_id: &str,
+        status: ScheduleStatus,
+        result: Option<String>,
+    ) {
         let mut tasks = self.tasks.write().await;
         if let Some(task) = tasks.iter_mut().find(|t| t.id == task_id) {
             task.status = status;
@@ -219,7 +229,8 @@ impl Scheduler {
     /// Clear completed and failed tasks.
     pub async fn clear_completed(&self) {
         let mut tasks = self.tasks.write().await;
-        tasks.retain(|t| t.status == ScheduleStatus::Pending || t.status == ScheduleStatus::Running);
+        tasks
+            .retain(|t| t.status == ScheduleStatus::Pending || t.status == ScheduleStatus::Running);
         drop(tasks);
         let _ = self.persist().await;
     }
@@ -246,7 +257,9 @@ mod tests {
     #[tokio::test]
     async fn test_cancel_task() {
         let scheduler = Scheduler::new(None);
-        let resp = scheduler.add_task("to cancel".into(), 1000, None, None).await;
+        let resp = scheduler
+            .add_task("to cancel".into(), 1000, None, None)
+            .await;
         scheduler.cancel_task(&resp.id).await.unwrap();
         assert!(scheduler.list_tasks().await.is_empty());
     }
@@ -265,7 +278,9 @@ mod tests {
         let future = Utc::now().timestamp_millis() + 60_000;
 
         scheduler.add_task("due".into(), past, None, None).await;
-        scheduler.add_task("not due".into(), future, None, None).await;
+        scheduler
+            .add_task("not due".into(), future, None, None)
+            .await;
 
         let due = scheduler.get_due_tasks().await;
         assert_eq!(due.len(), 1);
@@ -293,7 +308,9 @@ mod tests {
         scheduler
             .update_status(&resp.id, ScheduleStatus::Completed, None)
             .await;
-        scheduler.add_task("pending".into(), 9999999999999, None, None).await;
+        scheduler
+            .add_task("pending".into(), 9999999999999, None, None)
+            .await;
 
         scheduler.clear_completed().await;
         let list = scheduler.list_tasks().await;

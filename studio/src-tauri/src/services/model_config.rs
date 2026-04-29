@@ -306,7 +306,11 @@ impl ProviderConfigStore {
         }
 
         self.default_model_id = persisted.default_model_id;
-        Ok(self.entries.iter().filter(|e| e.status == ProviderStatus::Active).count())
+        Ok(self
+            .entries
+            .iter()
+            .filter(|e| e.status == ProviderStatus::Active)
+            .count())
     }
 
     /// Persist provider config to disk atomically.
@@ -321,8 +325,7 @@ impl ProviderConfigStore {
         let json = serde_json::to_string_pretty(&config)
             .map_err(|e| format!("Failed to serialize provider config: {e}"))?;
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, &json)
-            .map_err(|e| format!("Failed to write provider config: {e}"))?;
+        std::fs::write(&tmp, &json).map_err(|e| format!("Failed to write provider config: {e}"))?;
         std::fs::rename(&tmp, path)
             .map_err(|e| format!("Failed to rename provider config: {e}"))?;
         Ok(())
@@ -1039,7 +1042,11 @@ mod tests {
             .filter(|e| e.kind == ProviderKind::Cloud)
             .collect();
 
-        assert_eq!(cloud_providers.len(), 6, "expected 6 cloud providers (5 direct + 1 aggregator)");
+        assert_eq!(
+            cloud_providers.len(),
+            6,
+            "expected 6 cloud providers (5 direct + 1 aggregator)"
+        );
         for entry in &cloud_providers {
             assert!(
                 !entry.models.is_empty(),

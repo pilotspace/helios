@@ -57,9 +57,7 @@ pub async fn schedule_cancel(
 /// Returns `Err(String)` on internal state error (should not happen).
 #[tauri::command]
 #[specta::specta]
-pub async fn schedule_clear_completed(
-    state: tauri::State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn schedule_clear_completed(state: tauri::State<'_, AppState>) -> Result<(), String> {
     state.scheduler.clear_completed().await;
     Ok(())
 }

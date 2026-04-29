@@ -177,8 +177,8 @@ impl InMemoryMemoryStore {
             .await
             .map_err(|e| format!("Failed to read memory store: {e}"))?;
         drop(guard);
-        let loaded: Vec<MemoryEntry> =
-            serde_json::from_str(&data).map_err(|e| format!("Failed to parse memory store: {e}"))?;
+        let loaded: Vec<MemoryEntry> = serde_json::from_str(&data)
+            .map_err(|e| format!("Failed to parse memory store: {e}"))?;
         let count = loaded.len();
         let mut entries = self.entries.write().await;
         for entry in loaded {
@@ -196,7 +196,9 @@ impl InMemoryMemoryStore {
 
         let entries = self.entries.read().await;
         let all: Vec<&MemoryEntry> = entries.values().collect();
-        let Ok(json) = serde_json::to_string_pretty(&all) else { return };
+        let Ok(json) = serde_json::to_string_pretty(&all) else {
+            return;
+        };
         drop(entries);
 
         let tmp = path.with_extension("tmp");
