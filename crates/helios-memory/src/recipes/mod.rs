@@ -27,3 +27,4 @@ pub mod conversation_digest;
 pub mod episodic_log;
 pub mod project_knowledge;
 pub mod semantic_facts;
+pub mod skill_memory;
