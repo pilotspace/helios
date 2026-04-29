@@ -25,6 +25,7 @@ use crate::services::model_config::ProviderConfigStore;
 use crate::services::persistence::SessionPersistence;
 use crate::services::project::ProjectService;
 use crate::services::scheduler::Scheduler;
+use crate::services::workspace::WorkspaceService;
 
 /// Message stored in a session for resume/fork (in-memory, Lunaris-shaped contract).
 /// Fields map 1:1 to Lunaris Episode attributes for drop-in Phase 9 replacement.
@@ -337,6 +338,11 @@ pub struct AppState {
     /// Backend task scheduler — fires scheduled tasks via tokio timer
     /// even when the webview is minimized (GAP-B2).
     pub scheduler: Arc<Scheduler>,
+    /// Workspace service for `.helios/` scaffold, recents, settings, HELIOS.md.
+    ///
+    /// Uses `Arc` (not `Arc<RwLock>`) because all methods are `&self` —
+    /// filesystem atomicity is handled internally via tmp-write-then-rename.
+    pub workspace: Arc<WorkspaceService>,
 }
 
 impl AppState {
@@ -366,6 +372,24 @@ impl AppState {
             persistence: Arc::new(OnceCell::new()),
             // Scheduler persist path set during setup() — None in unit tests.
             scheduler: Arc::new(Scheduler::new(None)),
+            // WorkspaceService uses real system dirs in production. Falls back
+            // to a degraded state if home/documents dirs cannot be resolved —
+            // recents and scratch creation will return errors, but open/scaffold
+            // still work when called with explicit paths.
+            workspace: Arc::new(
+                WorkspaceService::new().unwrap_or_else(|_| {
+                    tracing::warn!(
+                        target: "helios-studio::workspace",
+                        "failed to resolve system dirs, workspace service degraded"
+                    );
+                    // Fallback: use /tmp as both home and docs — only happens if
+                    // the OS cannot resolve home_dir/document_dir (extremely rare).
+                    WorkspaceService::with_roots(
+                        std::path::PathBuf::from("/tmp/helios-fallback-home"),
+                        std::path::PathBuf::from("/tmp/helios-fallback-docs"),
+                    )
+                }),
+            ),
         }
     }
 }

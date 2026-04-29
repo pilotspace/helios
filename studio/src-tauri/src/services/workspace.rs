@@ -82,6 +82,7 @@ pub struct RecentProject {
 /// Constructed with root directories for the user home and documents folder.
 /// In production, these resolve via `dirs::home_dir()` / `dirs::document_dir()`.
 /// Tests inject temp directories for isolation.
+#[derive(Debug)]
 pub struct WorkspaceService {
     /// User home directory (hosts `~/.helios/recents.json`).
     home_dir: PathBuf,

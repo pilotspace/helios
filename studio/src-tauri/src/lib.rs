@@ -1,4 +1,5 @@
 #![warn(missing_docs)]
+#![allow(deprecated)] // ADR-0003a: MemoryPort deprecated bridges — removed in v1.0-beta
 //! Helios Studio — Tauri 2 desktop application.
 //!
 //! This crate is the Tauri backend. It holds:
@@ -120,6 +121,17 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::schedule::schedule_list,
             ipc::schedule::schedule_cancel,
             ipc::schedule::schedule_clear_completed,
+            ipc::workspace::project_open,
+            ipc::workspace::project_create_workspace,
+            ipc::workspace::project_create_scratch,
+            ipc::workspace::project_list_recents,
+            ipc::workspace::project_pin_recent,
+            ipc::workspace::project_unpin_recent,
+            ipc::workspace::project_remove_recent,
+            ipc::workspace::project_read_helios_md,
+            ipc::workspace::project_write_helios_md,
+            ipc::workspace::project_read_local_setting,
+            ipc::workspace::project_write_local_setting,
             services::updater::check_for_updates,
             services::updater::install_update,
         ])
@@ -243,13 +255,13 @@ pub fn run() -> Result<(), tauri::Error> {
                                 count,
                                 "memory entries hydrated from disk"
                             );
-                        }
+                        },
                         Err(e) => {
                             tracing::warn!(
                                 target: "helios-studio::memory",
                                 "failed to load memory entries from disk: {e}"
                             );
-                        }
+                        },
                     }
                 }
             });
@@ -268,13 +280,13 @@ pub fn run() -> Result<(), tauri::Error> {
                                 count,
                                 "active providers hydrated from disk"
                             );
-                        }
+                        },
                         Err(e) => {
                             tracing::warn!(
                                 target: "helios-studio::models",
                                 "failed to load provider config from disk: {e}"
                             );
-                        }
+                        },
                     }
                 }
             });
@@ -415,10 +427,8 @@ pub fn run() -> Result<(), tauri::Error> {
                 }
                 // Notify frontend to refresh provider list
                 if any_configured {
-                    let _ = env_app_handle.emit(
-                        "studio-event",
-                        events::StudioEvent::ProvidersChanged,
-                    );
+                    let _ =
+                        env_app_handle.emit("studio-event", events::StudioEvent::ProvidersChanged);
                 }
             });
 
