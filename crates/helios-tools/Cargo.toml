@@ -33,6 +33,10 @@ tokio         = { version = "1.48", features = ["fs", "process", "time", "sync",
 reqwest       = { workspace = true }
 tracing       = { workspace = true }
 which         = "8.0"
+docx-rs = "0.4.20"
+calamine = "0.34.0"
+umya-spreadsheet = "2.3.3"
+pdf-extract = "0.10.0"
 
 [dev-dependencies]
 helios-core    = { path = "../helios-core", features = ["testing"] }
