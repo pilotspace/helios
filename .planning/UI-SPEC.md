@@ -1647,16 +1647,89 @@ Tabs are deep-linkable via `helios://settings/<tab>` (e.g. `helios://settings/pr
 
 ## 8. Reconciliation
 
-_FILL: numbered finding entries (≥6). Each: title / observation / impact / resolution. Topics: (1) shadcn doesn't fit MessageBubble/Composer/PhaseGroup/ArtifactTab → bespoke on Radix; (2) .pen-vs-blueprint conflict on PermissionMode default (.pen shows ask, blueprint says edit) → blueprint wins per conflict rule; (3) AAA-on-chat aspirational only in dark mode (cite §5.3); (4) elastic-flag rationale (WF-19 needs Lunaris as-of API; WF-23 destructive UX postponed; WF-27 cloud share dep; WF-28 mobile out-of-scope v1.0; WF-29 HUD nice-to-have); (5) WCAG upgrade 2.1→2.2 AA (delta: SC 2.4.11 focus-not-obscured, 2.5.8 target size, 3.3.7-8 redundant entry/auth); (6) fg-tertiary fails AA both modes — restricted to large-text/decoration only._
+### 8.1 shadcn primitives don't fit chat-loop semantics
+
+- **Observation**: `MessageBubble`, `Composer`, `PhaseGroup`, `ArtifactTab` carry too much streaming + state-machine semantics for shadcn's drop-in primitives. shadcn `<Card>`/`<Textarea>` don't model token-stream lifecycle, autosize-12-line caps, or per-phase active/passed/failed.
+- **Impact**: Forcing shadcn here would create either dead state (props ignored) or wrapper-on-wrapper indirection.
+- **Resolution**: CL-2/3/4/6 are bespoke on Radix primitives (ScrollArea, Tooltip, Popover, Tabs). CL-1/5/7 + composites WF-05/30 still use shadcn. Documented in §1 Locked decisions row 1 and §6 per-component "Primitive" annotations.
+
+### 8.2 `.pen` vs blueprint disagree on PermissionMode default
+
+- **Observation**: `.pen` source `[uJLRR]` shows the pill default state as `ask`; blueprint §15 specifies `edit` as the default for first-launch users.
+- **Impact**: Conflict between visual ground truth and behavioral ground truth.
+- **Resolution**: Per the conflict rule (§1 row 7) — blueprint wins behavioral. Default is `edit`. The `.pen` frame will be updated in a follow-up design pass; this spec records `edit` as authoritative in §6.20.
+
+### 8.3 AAA-on-chat is dark-mode-only — honest disclaimer
+
+- **Observation**: `accent` on `bg-deep` light measures 4.01:1 (§5.3). AAA at 7:1 is mathematically unreachable on this color pair without changing tokens.
+- **Impact**: Marketing material claiming "AAA chat surface" without qualification would be false.
+- **Resolution**: §5.2 explicitly scopes AAA aspiration to **chat surfaces in dark mode only**, citing dark-mode `fg-primary`/`fg-secondary` measurements (17.14:1, 7.62:1). Light-mode chat is AA. Surfaces outside chat are AA both modes.
+
+### 8.4 v1.1-elastic flag rationale per flow
+
+- **Observation**: Five flows carry `[v1.1-elastic]` (WF-19, WF-23, WF-27, WF-28, WF-29). Mixing aspirational and shipping items in one spec risks misreading scope.
+- **Impact**: Engineering could waste effort building deferred features; PMs could promise unshipped UX.
+- **Resolution**: Each elastic flow has a one-line note in §1 v1.0 vs `[v1.1-elastic]` table and a banner in its §7 entry. Reasons: WF-19 awaits Lunaris as-of resume API; WF-23 needs tombstone semantics under bi-temporal recall; WF-27 needs hosting/auth infra; WF-28 needs multi-window mobile UX work; WF-29 needs per-OS native popover code. None are critical path for v1.0 ship gate.
+
+### 8.5 WCAG 2.2 (not 2.1) is the enforced standard
+
+- **Observation**: The community standard upgraded from 2.1 to 2.2 in late 2024. Newer SCs apply.
+- **Impact**: Components that pass 2.1 AA can fail 2.2 AA on the new SCs.
+- **Resolution**: §5.1 explicitly references WCAG 2.2 SCs: 2.4.11 (focus not obscured — minimum), 2.5.8 (target size — 24×24 minimum, 44×44 recommended; we ship recommended), 3.3.7 (redundant entry — BYOK never re-asks for stored keys), 3.3.8 (accessible auth — keychain-backed, no cognitive challenge). CI's axe-core config is pinned to WCAG 2.2.
+
+### 8.6 `fg-tertiary` fails AA in both modes — restricted, not deprecated
+
+- **Observation**: `fg-tertiary` measures 3.55:1 dark, 3.36:1 light — both below AA's 4.5:1 threshold for normal text.
+- **Impact**: Naive use on body text would fail compliance for ~10 % of users.
+- **Resolution**: §5.3 enforcement note (a) restricts `fg-tertiary` to ≥18 pt large text or non-text decoration only. Lint rule blocks the token in selectors that don't satisfy this constraint. The token is retained because it's necessary for visual hierarchy on captions and metadata at large sizes (e.g. PhaseGroup duration text at 20 px).
+
+### 8.7 Tokens duplicated across CSS vars and Tailwind aliases — not a defect
+
+- **Observation**: `--helios-bg-panel` and `bg-bg-panel` (Tailwind alias) name the same color twice.
+- **Impact**: Could be mistaken for drift risk.
+- **Resolution**: Tailwind aliases resolve through `var(--helios-*)` (see §2.1). The CSS var is the single source of truth; Tailwind is a syntactic layer. Theme switching mutates only the CSS vars, so Tailwind classes stay correct without recompilation.
 
 ---
 
 ## 9. Appendix — Component Mega-Table
 
-_FILL: 20-row table; columns Component / CL-or-WF / Primitive / Key props / Key states / Key events / A11y class / Pen frame ID. Rows: CL-1 Button, CL-2 MessageBubble, CL-3 Composer, CL-4 PhaseGroup, CL-5 StatusPill, CL-5 SubagentPill, CL-6 ArtifactTab, CL-6 PaneToggle, CL-7 MemoryChip, CL-7 CitationChip, CL-8 Iconography, Cmd-K Palette, SlashMenu, MentionPicker, BranchTree, ArtifactTabStrip, VersionTimeline, ArtifactGallery, SettingsHome, ProviderGrid, ModelPicker, SubagentOverlay, PermissionModeCycle._
+| Component | CL/WF | Primitive | Key props | Key states | Key events | A11y class | Pen frame |
+|---|---|---|---|---|---|---|---|
+| Button | CL-1 | shadcn `<Button>` + CVA | variant, size, asChild, isLoading | default/hover/active/pressed/disabled/loading | onClick → ActionDispatch | role=button, focus-ring, aria-busy | `[w2SC9]` |
+| MessageBubble | CL-2 | bespoke / Radix ScrollArea | message, role, streaming, citations | streaming/finalized/edited/incognito | onCopy/onCite/onBranch/onFork → MessageInteract | role=article, aria-live polite while streaming | `[sw12S]` |
+| Composer | CL-3 | bespoke (textarea + Radix) | value, onSubmit, permissionMode, modelId | idle/typing/slash-open/mention-open/streaming-cancel-armed | onSubmit → PromptSubmit | role=textbox, aria-multiline, no Tab trap | `[PBOx8]` |
+| PhaseGroup | CL-4 | bespoke | phases[], variant | per-cell pending/active/passed/failed/skipped | onPhaseClick → PhaseFocus | role=region, roving-tabindex, aria-current=step | `[ZODsL]` |
+| StatusPill | CL-5 | shadcn `<Badge>` + CVA | variant, size, dot, icon, pulse | static/pulsing | (display only) | aria-label="Status: …", icon required | `[WAOir]` |
+| SubagentPill | CL-5 | shadcn `<Badge>` (variant=agent-*) | variant=agent-planner/executor | static/pulsing | (display only) | aria-label, icon required | `[WAOir]` |
+| ArtifactTab | CL-6 | bespoke / Radix Tabs | artifactId, kind, active, dirty | idle/active/dirty/error | onSelect → ArtifactFocus, onClose → ArtifactClose | role=tab, aria-selected, roving-tabindex | `[EouPq]` |
+| PaneToggle | CL-6 | bespoke segmented | value="chat\|artifact\|split" | idle/active | onChange | role=group, aria-pressed | `[EouPq]` |
+| MemoryChip | CL-7 | shadcn `<Badge>` + Radix `<HoverCard>` | recipeKind, episodeId, asOfHlc, preview | idle/preview/pinned/time-travel | onOpen → MemoryDrill, onTimeTravel → WF-19 | role=button, aria-haspopup=dialog, describedby chain | `[iZobC]` |
+| CitationChip | CL-7 | shadcn `<Badge>` + Radix `<HoverCard>` | kind="memory\|file\|url\|artifact" | idle/preview/pinned | onOpen | role=button, aria-haspopup=dialog | `[iZobC]` |
+| Iconography | CL-8 | lucide-react | name, size 14/16/20/24, strokeWidth | n/a | n/a | aria-hidden by default; sr-only label when semantic | `[CZMqZ]` |
+| Cmd-K Palette | WF-05 | shadcn `<Command>` + Radix `<Dialog>` | open, onOpenChange, initialQuery | hidden/open/filtering/dispatch | onSelect → PaletteAction | role=dialog modal, focus trap, aria-activedescendant | `[cVwPm]` |
+| SlashMenu | WF-03 | bespoke / Radix Popover | open, anchor, query | idle/open/filtering/selected/inserted | onSelect | role=listbox, aria-controls Composer | `[TWQUy]` |
+| MentionPicker | WF-04 | bespoke / Radix Popover | open, anchor, query | idle/open/section/resolve/insert | onSelect | role=listbox, type-ahead | `[t4ZDv]` |
+| BranchTree | WF-07 | bespoke (SVG edges) | sessions[], currentSessionId, variant | linear/forked/switch | onSelect → SessionSwitch, onFork → SessionFork | role=tree, aria-level, treeitem rows | `[2eqZZ]` |
+| ArtifactTabStrip | WF-08 | bespoke composing CL-6 | tabs[], activeId, onReorder | no-overflow/overflow/dragging | onReorder → ArtifactReorder | role=tablist horizontal, Home/End | `[wTVIh]` |
+| VersionTimeline | WF-11 | bespoke (gitoxide log) | artifactId, versions[], onCheckout | idle/comparing/historical | onCheckout → ArtifactCheckout, onCompare → WF-09 | role=feed, aria-busy on stream | `[bkdzx]` |
+| ArtifactGallery | WF-12 | bespoke grid of `<Card>` | artifacts[], filter, sort | idle/filtered/sorted | onOpen → ArtifactFocus, onPin | role=grid, 2-D arrow nav | `[wRpqS]` |
+| SettingsHome | WF-30 | shadcn `<Tabs>` vertical + `<Form>` | activeTab, onSave | clean/dirty/saving/saved/error | onSave → SettingsSaved | role=tablist vertical, aria-controls panel | `[KYqLz]` |
+| ProviderGrid | WF-24 | shadcn `<Card>` grid | providers[], onConfigure, onTest | missing-key/verifying/configured/error | onConfigure, onTest | role=region, row-major Tab order | `[uUiJE]` |
+| ModelPicker | WF-25 | shadcn `<Select>` custom rows | value, role=planner\|executor\|single | loading/empty/error/ready | onChange → ModelChanged | role=combobox, aria-describedby in two-tier | `[KAxQ4]` |
+| SubagentOverlay | CH-3 | bespoke fixed overlay | subagents[], onFocus, onCancel | running/complete/cancelling/failed | onFocus → SubagentFocus, onCancel | role=region, aria-live=polite | `[tyqB2]` |
+| PermissionModeCycle | WF-22 | bespoke pill | mode, onChange | ask/edit/agent/yolo | onChange → PermissionModeChanged | role=button, aria-pressed cycle | `[uJLRR]` |
 
 ---
 
 ## 10. Open Questions
 
-_FILL: bullet list (≥6) of parked items: PNG screenshot exports per WF (deferred — needs Pencil headless render); Storybook stories with all states (post-Phase 14); Playwright visual-regression baselines per breakpoint; performance budgets per surface (LCP/CLS/INP target table); RTL/locale layout audit; ARIA-2 audit by external auditor before v1.0 GA; v1.1 mobile redesign; printer/PDF stylesheet for shared transcripts._
+- **PNG screenshot exports per WF** — deferred. Requires headless Pencil render pipeline; binary churn in PRs is a regression risk. Track in §1 row 10.
+- **Storybook stories covering every component × state** — post-Phase 14. v1.0 ships unit + Playwright; full Storybook matrix follows once components stabilize.
+- **Playwright visual-regression baselines per breakpoint** — capture xl/lg/md (1440/1200/900) and dark/light, gated by Chromatic-style image diff. Owner TBD in Phase 17.
+- **Performance budgets per surface** — explicit LCP/CLS/INP targets per route (chat ≤ 1.0 s LCP, gallery ≤ 1.5 s LCP, settings ≤ 0.8 s LCP). Currently captured only as global "Lighthouse > 95"; needs surface-level table.
+- **RTL / locale layout audit** — v1.0 ships English-only LTR. Logical-property usage (`margin-inline-start`, etc.) is recommended but not enforced. RTL pass scheduled for v1.1.
+- **External a11y audit before v1.0 GA** — internal axe-core + manual keyboard pass is enforced; engaging an outside auditor (e.g. Deque, TPGi) is recommended but not budgeted.
+- **v1.1 mobile redesign** — captured in WF-28 banner; needs design refresh, not just code.
+- **Printer / PDF stylesheet for shared transcripts** — v1.0 share path produces an HTML snapshot only; print-optimized CSS (paged media, page breaks before phase boundaries) is deferred.
+- **Color-blindness simulation tests** — protanopia/deuteranopia/tritanopia automated checks beyond static contrast. Currently relies on the no-info-by-color-alone rule.
+- **Forced-colors mode polish** — §5.6 contract is documented but the actual high-contrast pass is not yet captured in CI; needs a fixture matrix.
