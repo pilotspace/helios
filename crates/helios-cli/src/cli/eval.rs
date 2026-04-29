@@ -90,7 +90,7 @@ pub async fn run_benchmark(
 }
 
 async fn run_suite_named<S: BenchmarkSuite>(
-    runner: &helios_eval::runner::MockEvalRunner,
+    runner: &crate::runner::EvalRunnerHandle,
     suite: &S,
     fixtures_root: &std::path::Path,
     subset: Option<u32>,

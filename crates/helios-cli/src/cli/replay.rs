@@ -50,8 +50,8 @@ pub async fn run_replay(session_id: String, as_of: String, flags: CliFlags) -> H
     let hlc = parse_hlc(&as_of)?;
 
     let fmt = flags.output_format.unwrap_or(OutputFormat::Json);
-    let (runner, _tracker) = CliRunnerBuilder::build_eval_context(flags).await?;
-    let report = runner
+    let (handle, _tracker) = CliRunnerBuilder::build_eval_context(flags).await?;
+    let report = handle
         .replay(&scorecard_path, sid, Some(hlc))
         .await
         .map_err(|e| HeliosError::Model(ModelError(format!("replay: {e}"))))?;

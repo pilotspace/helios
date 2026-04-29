@@ -37,7 +37,7 @@ pub use error::{EvalError, EvalResult};
 pub use perf_collector::{PerfCollector, PerfGateResults};
 pub use replay::{ReplayReport, from_scorecard};
 pub use repro::Reproducibility;
-pub use runner::EvalRunner;
+pub use runner::{EvalRunner, LiveModelMockStackEvalRunner};
 pub use scorecard::{AggregateScore, CostBreakdown, Scorecard};
 pub use session_scope::SessionScopedMemory;
 pub use suite::BenchmarkSuite;

@@ -374,6 +374,66 @@ impl MockEvalRunner {
     }
 }
 
+/// Type-alias for a runner that wires a **live model** (`Arc<dyn Model>`)
+/// but keeps all other slots as mock/noop. Used by Phase 9b to thread a
+/// real `OpenRouterModel` through the eval loop while deferring real
+/// dispatcher / verifier / sandbox wiring to Phase 9c+.
+///
+/// # Honest-measurement caveat
+///
+/// `MockVerifier::always_pass()` means every task will report `passed = true`
+/// regardless of model output. The resulting scorecard pass-rate is a
+/// **loop-wiring smoke signal only** — not a real benchmark measurement.
+/// Do not compare against the ≥50 % ship-gate.
+pub type LiveModelMockStackEvalRunner = EvalRunner<
+    Arc<dyn helios_core::traits::Model>,
+    helios_engine::testing::MockDispatcher,
+    helios_engine::testing::NoopPolicy,
+    helios_engine::testing::NoopHookEngine,
+    helios_engine::testing::NoopMemory,
+    helios_engine::testing::MockVerifier,
+    helios_engine::testing::NullSinkLocal,
+    helios_engine::testing::MockSandbox,
+>;
+
+impl LiveModelMockStackEvalRunner {
+    /// Construct a [`LiveModelMockStackEvalRunner`] with a live `model` in the
+    /// `M` slot and all other 7 deps wired to `helios-engine::testing` mocks.
+    ///
+    /// `model_spec` is the canonical spec stored in the runner and used to
+    /// build per-task `Session<Idle>` — must match `model.spec()`.
+    #[must_use]
+    pub fn with_live_model_mock_stack(
+        model: Arc<dyn helios_core::traits::Model>,
+        model_spec: ModelSpec,
+        seed: Option<u64>,
+        workspace_root: PathBuf,
+    ) -> Self {
+        use helios_engine::testing::{
+            MockDispatcher, MockDispatcherConfig, MockSandbox, MockVerifier, NoopHookEngine,
+            NoopMemory, NoopPolicy, NullSinkLocal,
+        };
+        // `EvalRunner::new` takes `Arc<M>` where `M = Arc<dyn Model>`, so
+        // the field type is `Arc<Arc<dyn Model>>`. The blanket
+        // `impl<M: Model + ?Sized> Model for Arc<M>` in helios-core makes
+        // `Arc<Arc<dyn Model>>` implement `Model` — the double-wrap is sound.
+        Self::new(
+            Arc::new(model),
+            Arc::new(MockDispatcher::new(MockDispatcherConfig::default())),
+            Arc::new(NoopPolicy),
+            Arc::new(NoopHookEngine),
+            Arc::new(NoopMemory),
+            Arc::new(MockVerifier::always_pass()),
+            Arc::new(NullSinkLocal),
+            Arc::new(MockSandbox::noop()),
+            CancellationToken::new(),
+            seed,
+            model_spec,
+            workspace_root,
+        )
+    }
+}
+
 /// Current wall-clock as an [`HlcStamp`] with `counter = node_id = 0`.
 /// Used for task start/end markers in scorecards. Not a full HLC — the
 /// loop itself produces real HLCs via Lunaris; this stamp is just a

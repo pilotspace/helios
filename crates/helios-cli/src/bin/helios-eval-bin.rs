@@ -138,7 +138,7 @@ async fn run(args: Vec<String>) -> Result<(), String> {
 }
 
 async fn run_suite<S: BenchmarkSuite>(
-    runner: &helios_eval::runner::MockEvalRunner,
+    runner: &helios_cli::runner::EvalRunnerHandle,
     suite: &S,
     fixtures_root: &std::path::Path,
     subset: Option<usize>,
@@ -208,10 +208,10 @@ async fn do_replay(args: &[String]) -> Result<(), String> {
         model: Some("mock:canned".to_owned()),
         ..CliFlags::default()
     };
-    let (runner, _tracker) = CliRunnerBuilder::build_eval_context(flags)
+    let (handle, _tracker) = CliRunnerBuilder::build_eval_context(flags)
         .await
         .map_err(|e| format!("build_eval_context: {e}"))?;
-    let report = runner
+    let report = handle
         .replay(&scorecard_path, sid, as_of_hlc)
         .await
         .map_err(|e| format!("replay: {e}"))?;
