@@ -7,6 +7,7 @@
 //! - [`model_config`]: BYOK provider configuration store with model catalogs.
 //! - [`persistence`]: JSON-file-backed session persistence (atomic writes + startup hydration).
 //! - [`project`]: Project CRUD service with in-memory store (Phase 12).
+//! - [`workspace`]: On-disk `.helios/` scaffold, recents, settings.toml, HELIOS.md.
 
 pub mod agent;
 pub mod export;
@@ -19,3 +20,4 @@ pub mod project;
 pub mod resilience;
 pub mod scheduler;
 pub mod updater;
+pub mod workspace;
