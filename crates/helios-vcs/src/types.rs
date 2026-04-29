@@ -120,6 +120,20 @@ pub struct DiffHunk {
     pub new_lines: usize,
     /// The textual content of the hunk in unified-diff format.
     pub content: String,
+    /// AST block tag populated by `fill_ast_tags` when the `ast-diff` feature
+    /// is enabled.
+    ///
+    /// `None` — not yet tagged (default after `compute_diff`).
+    /// `Some("mixed")` — hunk spans multiple AST declarations.
+    /// `Some("<node_kind> <symbol_path>")` — hunk falls inside a single AST
+    /// declaration; value is `"<tree-sitter node kind> <symbol_path>"` e.g.
+    /// `"fn_item alpha"` or `"function_declaration greet"`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub ast_block_tag: Option<String>,
+    /// When `ast_block_tag` is `"mixed"`, lists all AST symbols the hunk
+    /// touches; otherwise empty.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub containing_symbols: Vec<String>,
 }
 
 #[cfg(test)]
@@ -208,6 +222,8 @@ mod tests {
             new_start: 10,
             new_lines: 5,
             content: "-old line\n+new line\n+added line\n".into(),
+            ast_block_tag: None,
+            containing_symbols: vec![],
         };
         let json = serde_json::to_string(&hunk).expect("serialize hunk");
         let back: DiffHunk = serde_json::from_str(&json).expect("deserialize hunk");

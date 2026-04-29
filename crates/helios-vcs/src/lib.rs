@@ -29,6 +29,7 @@ pub mod log;
 pub mod restore;
 pub mod store;
 pub mod types;
+pub mod vcs_bridge;
 
 pub use blame::{BlameLine, blame_artifact};
 pub use branch::{create_branch, delete_branch, list_branches};
@@ -40,6 +41,7 @@ pub use log::artifact_log;
 pub use restore::{apply_hunks, restore_to_version};
 pub use store::ArtifactStore;
 pub use types::{DiffHunk, DiffPlan, VersionRef};
+pub use vcs_bridge::fill_ast_tags;
 
 #[cfg(test)]
 mod tests {

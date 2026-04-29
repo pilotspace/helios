@@ -56,6 +56,8 @@ pub fn compute_diff(old: &[u8], new: &[u8], from: VersionRef, to: VersionRef) ->
                 new_start,
                 new_lines: new_end - new_start,
                 content: hunk.to_string(),
+                ast_block_tag: None,
+                containing_symbols: vec![],
             }
         })
         .collect();

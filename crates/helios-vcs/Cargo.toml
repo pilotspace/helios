@@ -7,17 +7,23 @@ rust-version.workspace = true
 license.workspace      = true
 authors.workspace      = true
 
+[features]
+# Enable fill_ast_tags to annotate DiffHunk with AST block context.
+# Pulls in helios-treesitter (tree-sitter grammars, ~30 MB).
+ast-diff = ["dep:helios-treesitter"]
+
 [dependencies]
-async-trait  = { workspace = true }
-chrono.workspace = true
+async-trait       = { workspace = true }
+chrono.workspace  = true
 gix = { version = "0.83.0", default-features = false, features = ["max-performance-safe", "sha1", "tree-editor", "revision", "status"] }
-helios-core  = { path = "../helios-core" }
-serde        = { workspace = true }
-serde_json   = { workspace = true }
+helios-core       = { path = "../helios-core" }
+helios-treesitter = { path = "../helios-treesitter", optional = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
 similar = "3.1.0"
-thiserror    = { workspace = true }
-tokio        = { workspace = true }
-tracing      = { workspace = true }
+thiserror         = { workspace = true }
+tokio             = { workspace = true }
+tracing           = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
