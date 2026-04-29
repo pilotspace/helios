@@ -145,6 +145,28 @@ pub struct AssistantMessage {
     pub usage: Option<TokenUsage>,
 }
 
+/// Identifies a slot in the composed model prompt.
+///
+/// Emitted inside [`AgentEvent::PromptComposed`] to let audit consumers
+/// understand how the prompt was assembled without re-deriving it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PromptSource {
+    /// The static system-instruction block.
+    System,
+    /// A memory slice recalled from Lunaris for the given recipe name.
+    Memory {
+        /// Name of the Lunaris recipe that produced this slice.
+        recipe: String,
+    },
+    /// Prior conversation history (user + assistant turns).
+    History,
+    /// The current user prompt text.
+    UserPrompt,
+    /// Serialized tool schemas injected for tool-use routing.
+    Tools,
+}
+
 /// High-level loop events. Consumed by the TUI, SDK, and NDJSON sink.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -254,11 +276,26 @@ pub enum AgentEvent {
         /// Error description.
         error: String,
     },
+
+    /// Smart-prompt assembled — emitted once per phase before `model.stream`.
+    ///
+    /// Carries the ordered slot taxonomy and byte sizes so audit consumers
+    /// can verify what was in scope without replaying the whole conversation.
+    /// The taxonomy reflects the *current* prompt composition; richer slot
+    /// assembly (multi-recipe memory slices, HELIOS.md injection) lands in
+    /// v1.2 when the smart-prompt composer ships.
+    PromptComposed {
+        /// Ordered slots used to build the prompt (system → memory → history
+        /// → user → tools).
+        sources: Vec<PromptSource>,
+        /// Byte length of each slot's serialized content, in `sources` order.
+        sizes: Vec<usize>,
+    },
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AgentEvent, AssistantMessage, ContentBlockStart, StreamEvent};
+    use super::{AgentEvent, AssistantMessage, ContentBlockStart, PromptSource, StreamEvent};
     use crate::id::{HlcStamp, MessageId, PlanNodeId, ToolCallId};
     use crate::model::StopReason;
 
@@ -390,5 +427,100 @@ mod tests {
         let j = serde_json::to_string(&msg).expect("serialize AssistantMessage");
         let back: AssistantMessage = serde_json::from_str(&j).expect("deserialize");
         assert_eq!(msg, back);
+    }
+
+    // ── T11 PromptComposed tests ────────────────────────────────────────────
+
+    #[test]
+    fn test_prompt_composed_roundtrip() {
+        let ev = AgentEvent::PromptComposed {
+            sources: vec![
+                PromptSource::System,
+                PromptSource::Memory {
+                    recipe: "helios_scratchpad".into(),
+                },
+                PromptSource::History,
+                PromptSource::UserPrompt,
+                PromptSource::Tools,
+            ],
+            sizes: vec![512, 1024, 2048, 128, 4096],
+        };
+        let j = serde_json::to_string(&ev).expect("serialize PromptComposed");
+        assert!(j.contains("\"type\":\"prompt_composed\""), "missing type tag: {j}");
+        let back: AgentEvent = serde_json::from_str(&j).expect("deserialize PromptComposed");
+        assert_eq!(ev, back);
+    }
+
+    #[test]
+    fn test_prompt_composed_sources_match_slot_order() {
+        // Sources must be emitted in canonical order: System < Memory < History
+        // < UserPrompt < Tools (slot index order).
+        let sources = vec![
+            PromptSource::System,
+            PromptSource::Memory { recipe: "r1".into() },
+            PromptSource::History,
+            PromptSource::UserPrompt,
+            PromptSource::Tools,
+        ];
+        let sizes: Vec<usize> = vec![10, 20, 30, 40, 50];
+        let ev = AgentEvent::PromptComposed {
+            sources: sources.clone(),
+            sizes: sizes.clone(),
+        };
+        match &ev {
+            AgentEvent::PromptComposed {
+                sources: s,
+                sizes: z,
+            } => {
+                assert_eq!(s.len(), 5, "expected 5 slots");
+                assert!(matches!(s[0], PromptSource::System));
+                assert!(matches!(&s[1], PromptSource::Memory { recipe } if recipe == "r1"));
+                assert!(matches!(s[2], PromptSource::History));
+                assert!(matches!(s[3], PromptSource::UserPrompt));
+                assert!(matches!(s[4], PromptSource::Tools));
+                assert_eq!(z, &sizes);
+            },
+            _ => panic!("wrong variant"),
+        }
+    }
+
+    #[test]
+    fn test_prompt_composed_sizes_are_byte_lengths() {
+        // sizes[i] must equal the byte length of the corresponding slot content.
+        let system_text = "You are a helpful assistant.";
+        let user_text = "Hello!";
+        let tool_json = r#"[{"name":"Read"}]"#;
+        let ev = AgentEvent::PromptComposed {
+            sources: vec![
+                PromptSource::System,
+                PromptSource::UserPrompt,
+                PromptSource::Tools,
+            ],
+            sizes: vec![
+                system_text.len(),
+                user_text.len(),
+                tool_json.len(),
+            ],
+        };
+        match &ev {
+            AgentEvent::PromptComposed { sizes, .. } => {
+                assert_eq!(sizes[0], 28, "system byte length mismatch");
+                assert_eq!(sizes[1], 6, "user_prompt byte length mismatch");
+                assert_eq!(sizes[2], 17, "tools byte length mismatch");
+            },
+            _ => panic!("wrong variant"),
+        }
+    }
+
+    #[test]
+    fn test_prompt_source_memory_recipe_roundtrip() {
+        let src = PromptSource::Memory {
+            recipe: "episodic_log".into(),
+        };
+        let j = serde_json::to_string(&src).expect("serialize PromptSource::Memory");
+        assert!(j.contains("\"kind\":\"memory\""), "missing kind tag: {j}");
+        assert!(j.contains("\"episodic_log\""), "missing recipe: {j}");
+        let back: PromptSource = serde_json::from_str(&j).expect("deserialize PromptSource");
+        assert_eq!(src, back);
     }
 }

@@ -251,6 +251,9 @@ impl LunarisPort {
             AgentEvent::CompactionResumed { .. } => {
                 source::make(source::CONSOLIDATE, sid, "resumed")
             },
+            AgentEvent::PromptComposed { .. } => {
+                source::make(source::TRANSCRIPT, sid, "prompt-composed")
+            },
         }
     }
 }

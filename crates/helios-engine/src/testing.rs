@@ -229,6 +229,51 @@ impl EventSink for NullSinkLocal {
     }
 }
 
+/// Recording [`EventSink`] that appends every emitted [`AgentEvent`] to an
+/// `Arc<Mutex<Vec<AgentEvent>>>` for assertion in tests (T11).
+pub struct RecordingSink {
+    /// Accumulated events in emission order.
+    pub events: Arc<Mutex<Vec<AgentEvent>>>,
+}
+
+impl RecordingSink {
+    /// Construct a new recording sink with an empty buffer.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            events: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Snapshot the accumulated events (clones the inner vec).
+    pub fn snapshot(&self) -> Vec<AgentEvent> {
+        self.events
+            .lock()
+            .expect("RecordingSink mutex poisoned")
+            .clone()
+    }
+}
+
+impl Default for RecordingSink {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl EventSink for RecordingSink {
+    async fn emit(&self, ev: AgentEvent) {
+        self.events
+            .lock()
+            .expect("RecordingSink mutex poisoned")
+            .push(ev);
+    }
+
+    async fn ask_user(&self, _prompt: ApprovalPrompt<'_>) -> ApprovalResponse {
+        ApprovalResponse::Deny
+    }
+}
+
 // --- Mock model -----------------------------------------------------------
 
 /// Scripted `Model` for end-to-end engine tests (plan 05-06).

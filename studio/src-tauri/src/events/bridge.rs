@@ -238,7 +238,10 @@ pub fn to_studio_event(event: &AgentEvent) -> Option<StudioEvent> {
         | AgentEvent::CompactionResumed { .. }
         | AgentEvent::Consolidated(_)
         | AgentEvent::AsOfRead { .. }
-        | AgentEvent::HookFired { .. } => None,
+        | AgentEvent::HookFired { .. }
+        // PromptComposed is an engine-internal audit event; not forwarded to
+        // the frontend (no StudioEvent counterpart in Phase 18).
+        | AgentEvent::PromptComposed { .. } => None,
     }
 }
 

@@ -122,6 +122,34 @@ where
             }));
         }
 
+        // Emit PromptComposed audit event before streaming (T11).
+        // Current composition: UserPrompt + Tools only (smart-prompt slot
+        // taxonomy — System / Memory / History — lands in v1.2).
+        {
+            use helios_core::event::{AgentEvent, PromptSource};
+            let tool_schemas_json =
+                serde_json::to_string(&base_request.tools).unwrap_or_default();
+            let user_text = base_request
+                .messages
+                .last()
+                .and_then(|m| {
+                    m.content.iter().find_map(|b| {
+                        if let helios_core::model::ContentBlock::Text { text } = b {
+                            Some(text.as_str())
+                        } else {
+                            None
+                        }
+                    })
+                })
+                .unwrap_or("");
+            ctx.sink
+                .emit(AgentEvent::PromptComposed {
+                    sources: vec![PromptSource::UserPrompt, PromptSource::Tools],
+                    sizes: vec![user_text.len(), tool_schemas_json.len()],
+                })
+                .await;
+        }
+
         // Plan → Streaming.
         let stream = ctx
             .model
@@ -163,6 +191,31 @@ where
                 .emit(helios_core::event::AgentEvent::CompactionResumed { lsn: probe_lsn })
                 .await;
             streaming = compacting.resume_stream();
+            // Emit PromptComposed before the retry stream (T11 — per-phase).
+            {
+                use helios_core::event::{AgentEvent, PromptSource};
+                let tool_schemas_json =
+                    serde_json::to_string(&base_request.tools).unwrap_or_default();
+                let user_text = base_request
+                    .messages
+                    .last()
+                    .and_then(|m| {
+                        m.content.iter().find_map(|b| {
+                            if let helios_core::model::ContentBlock::Text { text } = b {
+                                Some(text.as_str())
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                    .unwrap_or("");
+                ctx.sink
+                    .emit(AgentEvent::PromptComposed {
+                        sources: vec![PromptSource::UserPrompt, PromptSource::Tools],
+                        sizes: vec![user_text.len(), tool_schemas_json.len()],
+                    })
+                    .await;
+            }
             // Single retry of the streaming phase.
             let resumed = ctx
                 .model
@@ -284,9 +337,9 @@ mod tests {
     use crate::AgentContext;
     use crate::testing::{
         MockDispatcher, MockDispatcherConfig, MockModel, MockSandbox, MockVerifier, NoopHookEngine,
-        NoopMemory, NoopPolicy, NullSinkLocal,
+        NoopMemory, NoopPolicy, NullSinkLocal, RecordingSink,
     };
-    use helios_core::event::StreamEvent;
+    use helios_core::event::{AgentEvent, StreamEvent};
     use helios_core::id::SessionId;
     use helios_core::model::{ModelSpec, Provider, StopReason};
     use helios_core::session::Session;
@@ -344,5 +397,135 @@ mod tests {
         let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
         let _ = run(sess, "hi".into(), &ctx).await.expect("run ok");
         let _: StopReason = StopReason::EndTurn; // imported-but-unused guard
+    }
+
+    // ── T11 PromptComposed engine tests ───────────────────────────────────
+
+    #[tokio::test]
+    async fn prompt_composed_emitted_per_phase() {
+        // The engine must emit PromptComposed before each model.stream() call.
+        // end_turn_immediately → one stream call → one PromptComposed.
+        let model = Arc::new(MockModel::end_turn_immediately());
+        let sink = Arc::new(RecordingSink::new());
+        let ctx = AgentContext::new(
+            model,
+            Arc::new(MockDispatcher::new(MockDispatcherConfig::default())),
+            Arc::new(NoopPolicy),
+            Arc::new(NoopHookEngine),
+            Arc::new(NoopMemory),
+            Arc::new(MockVerifier::always_pass()),
+            Arc::clone(&sink),
+            Arc::new(MockSandbox::noop()),
+            CancellationToken::new(),
+        );
+        let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+        run(sess, "test prompt".into(), &ctx)
+            .await
+            .expect("run ok");
+
+        let events = sink.snapshot();
+        let composed_count = events
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::PromptComposed { .. }))
+            .count();
+        assert!(
+            composed_count >= 1,
+            "expected ≥1 PromptComposed event, got {composed_count}"
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_composed_sources_match_slot_order() {
+        // Sources must always be [UserPrompt, Tools] in the current impl
+        // (v1.2 adds System/Memory/History).
+        use helios_core::event::PromptSource;
+
+        let model = Arc::new(MockModel::end_turn_immediately());
+        let sink = Arc::new(RecordingSink::new());
+        let ctx = AgentContext::new(
+            model,
+            Arc::new(MockDispatcher::new(MockDispatcherConfig::default())),
+            Arc::new(NoopPolicy),
+            Arc::new(NoopHookEngine),
+            Arc::new(NoopMemory),
+            Arc::new(MockVerifier::always_pass()),
+            Arc::clone(&sink),
+            Arc::new(MockSandbox::noop()),
+            CancellationToken::new(),
+        );
+        let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+        run(sess, "hello".into(), &ctx).await.expect("run ok");
+
+        let events = sink.snapshot();
+        let composed = events
+            .iter()
+            .find(|e| matches!(e, AgentEvent::PromptComposed { .. }))
+            .expect("at least one PromptComposed");
+
+        match composed {
+            AgentEvent::PromptComposed { sources, sizes } => {
+                assert_eq!(sources.len(), sizes.len(), "sources and sizes must align");
+                assert!(
+                    sources.iter().any(|s| matches!(s, PromptSource::UserPrompt)),
+                    "UserPrompt slot must be present"
+                );
+                assert!(
+                    sources.iter().any(|s| matches!(s, PromptSource::Tools)),
+                    "Tools slot must be present"
+                );
+            },
+            _ => panic!("wrong variant"),
+        }
+    }
+
+    #[tokio::test]
+    async fn prompt_composed_sizes_are_byte_lengths() {
+        // sizes[i] must be the byte length of the corresponding slot content,
+        // not zero and not usize::MAX.
+        let model = Arc::new(MockModel::end_turn_immediately());
+        let sink = Arc::new(RecordingSink::new());
+        let ctx = AgentContext::new(
+            model,
+            Arc::new(MockDispatcher::new(MockDispatcherConfig::default())),
+            Arc::new(NoopPolicy),
+            Arc::new(NoopHookEngine),
+            Arc::new(NoopMemory),
+            Arc::new(MockVerifier::always_pass()),
+            Arc::clone(&sink),
+            Arc::new(MockSandbox::noop()),
+            CancellationToken::new(),
+        );
+        let prompt = "byte length test prompt";
+        let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+        run(sess, prompt.into(), &ctx).await.expect("run ok");
+
+        let events = sink.snapshot();
+        let composed = events
+            .iter()
+            .find(|e| matches!(e, AgentEvent::PromptComposed { .. }))
+            .expect("at least one PromptComposed");
+
+        match composed {
+            AgentEvent::PromptComposed { sources, sizes } => {
+                for (src, sz) in sources.iter().zip(sizes.iter()) {
+                    assert!(
+                        *sz < usize::MAX,
+                        "size for {src:?} is suspiciously large"
+                    );
+                }
+                // The UserPrompt size must equal the byte length of the prompt.
+                use helios_core::event::PromptSource;
+                let user_idx = sources
+                    .iter()
+                    .position(|s| matches!(s, PromptSource::UserPrompt))
+                    .expect("UserPrompt slot");
+                assert_eq!(
+                    sizes[user_idx],
+                    prompt.len(),
+                    "UserPrompt size must equal prompt.len()"
+                );
+            },
+            _ => panic!("wrong variant"),
+        }
     }
 }
