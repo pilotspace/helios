@@ -41,6 +41,7 @@ pub mod openai;
 pub mod openrouter;
 pub mod pricing;
 pub mod registry;
+pub mod resilience;
 pub mod retry;
 pub mod two_tier;
 
@@ -51,5 +52,6 @@ pub use openai::{OpenAIConfig, OpenAIModel};
 pub use openrouter::OpenRouterModel;
 pub use pricing::{KNOWN_PRICING, PricingOverride, ProviderModelKey, free_override, is_known, lookup};
 pub use registry::{ProviderFactory, ProviderRegistry};
+pub use resilience::{CircuitBreaker, CircuitState, ResilienceConfig, ResilienceEvent, ResilientModelWrapper};
 pub use retry::RetryPolicy;
 pub use two_tier::TwoTierModel;

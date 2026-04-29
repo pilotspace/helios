@@ -186,10 +186,10 @@ impl ProviderRegistry {
         r
     }
 
-    /// Register the OpenRouter factory using an explicit `api_key`.
+    /// Register the `OpenRouter` factory using an explicit `api_key`.
     ///
     /// Separate from [`with_defaults`] so callers that do not have an
-    /// OpenRouter key do not need to supply one (avoids a nullable-key
+    /// `OpenRouter` key do not need to supply one (avoids a nullable-key
     /// explosion in `with_defaults`'s already-long signature).
     ///
     /// Per the `secrecy 0.10` no-`Clone` constraint, the key is wrapped in
