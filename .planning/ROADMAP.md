@@ -425,8 +425,8 @@ Plans:
 | Phase | Plans | Status | Rung | Completed |
 |-------|-------|--------|------|-----------|
 | 1. Engine Completion | 3/3 | **DONE** | v1.0-alpha | 2026-04-25 |
-| 2. Tauri Foundation & Shell | 2/3 | **In Progress** (1 plan left: design tokens 2-03) | v1.0-alpha | — |
-| 3. Chat Composer & Streaming | 4/7 | **In Progress** (3 plans left: slash, mention, attach) | v1.0-alpha | — |
+| 2. Tauri Foundation & Shell | 3/3 | **DONE** (design tokens landed in 12-03; AppearanceSection + tokens.css confirmed) | v1.0-alpha | 2026-04-29 |
+| 3. Chat Composer & Streaming | 7/7 | **DONE** (SlashMenu, MentionMenu, AttachmentPreview confirmed on disk) | v1.0-alpha | 2026-04-29 |
 | 4. Session Management | 7/7 | **DONE** | v1.0-alpha | 2026-04-26 |
 | 5. Model Providers (BYOK) | 7/7 | **DONE** | v1.0-alpha | 2026-04-26 |
 | 6. Artifact Tools | 5/5 | **DONE** (helios-tools-artifact crate exists) | v1.0-alpha | 2026-04-27 |
@@ -435,13 +435,13 @@ Plans:
 | 9. Memory Surface | 9/9 | **DONE** | v1.0-alpha | 2026-04-27 |
 | 10. Agent Surface | 12/12 | **DONE** | v1.0-alpha | 2026-04-28 |
 | 11. MCP Integration | 7/7 | **DONE** | v1.0-alpha | 2026-04-28 |
-| 12. Settings & System | 5/8 partial (plans 02-06 SUMMARY on disk; 01/07/08 still open) | **In Progress** | v1.0-alpha | — |
-| 13. Accessibility & Onboarding | 0/5 | Not started | v1.0-alpha | — |
-| 14a. Workspace Scaffold + Min Artifact VCS | 0/TBD | Not planned (`/gsd-discuss-phase 14a` next) | **v1.0-alpha** | — |
-| 14b. Full Artifact VCS + ProjectRepoIntel | 0/TBD | Not planned | v1.0-beta | — |
-| 16. Extensibility Surface | 0/TBD | Not planned | v1.0-beta | — |
-| 17a. ConversationId Newtype + Bridge | 0/TBD | Not planned | **v1.0-alpha** | — |
-| 17b. Recipes 2-5 + Compaction + Drop Bridges | 0/TBD | Not planned | v1.0-beta | — |
+| 12. Settings & System | 8/8 | **DONE** (all 8 plans: ProjectService, SessionExporter, theme, tray, settings panel, cmd palette, project UI, export dialog) | v1.0-alpha | 2026-04-29 |
+| 13. Accessibility & Onboarding | 5/5 | **DONE** (a11y primitives, auto-updater, onboarding, ARIA hardening, contextual tips) | v1.0-alpha | 2026-04-29 |
+| 14a. Workspace Scaffold + Min Artifact VCS | 8/8 | **DONE** (helios-vcs crate + gix backend + diff + WorkspaceService + IPC + ProjectPicker + sidebar toggle + integration) | **v1.0-alpha** | 2026-04-29 |
+| 17a. ConversationId Newtype + Bridge | 5/5 | **DONE** (newtype + Session fields + trait bridges + LunarisPort impl + migration tests) | **v1.0-alpha** | 2026-04-29 |
+| 14b. Full Artifact VCS + ProjectRepoIntel | 0/TBD | Not started — plan needed | v1.0-beta | — |
+| 16. Extensibility Surface | 0/TBD | **Planning** (plan in progress) | v1.0-beta | — |
+| 17b. Recipes 2-5 + Compaction + Drop Bridges | 0/TBD | **Planning** (plan in progress) | v1.0-beta | — |
 | 15. Code Intelligence | 0/TBD | Not planned | **v1.1 (demoted)** | — |
 | 18. Office Files & Streaming Polish | 0/TBD | Not planned | **v1.1 (demoted)** | — |
 | 19. Sidecar daemon + Schedules + Telegram | 0/TBD | Not planned (NEW v1.1) | v1.1 | — |
