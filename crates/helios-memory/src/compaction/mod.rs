@@ -19,8 +19,12 @@
 //! engine layer.  [`ConversationCompactor`] implements this trait.
 
 pub mod conversation;
+pub mod long_act;
+pub mod subagent;
 
 pub use conversation::{CompactionResult, ConversationCompactor, ConversationState, Decision};
+pub use long_act::LongActCompactor;
+pub use subagent::SubagentCompactor;
 
 use helios_core::error::HeliosResult;
 
