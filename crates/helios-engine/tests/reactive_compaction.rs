@@ -140,7 +140,7 @@ async fn test_reactive_compaction_preserves_plan_phase_output() {
         CancellationToken::new(),
     );
 
-    let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+    let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
     let outcome = run(sess, "hi".into(), &ctx).await.expect("run ok");
     let _ = outcome; // session finished; we care about the event trail below.
 
@@ -231,7 +231,7 @@ async fn test_reactive_compaction_retry_cap_is_one_per_turn() {
     );
     ctx.max_turns = 6;
 
-    let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+    let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
     // Must terminate (not hang in a recursive in-turn retry loop).
     let _ = run(sess, "hi".into(), &ctx).await.expect("run ok");
 

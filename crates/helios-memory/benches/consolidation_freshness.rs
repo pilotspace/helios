@@ -93,6 +93,7 @@ async fn wait_for_fact(
                 top_k: 1,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .unwrap_or_default();

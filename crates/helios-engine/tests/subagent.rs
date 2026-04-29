@@ -351,6 +351,7 @@ async fn test_subagent_lunaris_scope() {
             top_k: 10,
             filter: None,
             as_of: None,
+            conversation_id: None,
         })
         .await
         .expect("recall");

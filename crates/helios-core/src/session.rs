@@ -41,7 +41,7 @@
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-use crate::id::SessionId;
+use crate::id::{ConversationId, SessionId};
 use crate::model::ModelSpec;
 use crate::permission::PermissionMode;
 
@@ -131,9 +131,19 @@ impl<T: sealed::Sealed> SessionState for T {}
 ///
 /// The default state is [`state::Idle`] so `Session::new(...)` returns a
 /// `Session<state::Idle>` without naming the generic explicitly.
+///
+/// # Constructors
+///
+/// - [`Session::new`] — full constructor accepting an explicit
+///   [`ConversationId`]. Use when the caller already knows which
+///   conversation this session belongs to.
+/// - [`Session::new_solo`] — backward-compatible constructor that mints a
+///   fresh [`ConversationId`] automatically. Use for standalone sessions
+///   that are not part of a multi-session conversation.
 #[derive(Debug, Clone)]
 pub struct Session<S: SessionState = state::Idle> {
     id: SessionId,
+    conversation_id: ConversationId,
     cwd: PathBuf,
     model: ModelSpec,
     permission_mode: PermissionMode,
@@ -194,6 +204,14 @@ impl<S: SessionState> Session<S> {
         self.parent
     }
 
+    /// Conversation identifier. Groups one or more sessions that share a
+    /// logical conversation thread. Stable across state transitions.
+    #[inline]
+    #[must_use]
+    pub fn conversation_id(&self) -> ConversationId {
+        self.conversation_id
+    }
+
     /// Model spec backing this session. Borrowed; the string fields are owned.
     #[inline]
     #[must_use]
@@ -205,7 +223,11 @@ impl<S: SessionState> Session<S> {
 // --- Constructor ------------------------------------------------------------
 
 impl Session<state::Idle> {
-    /// Construct a fresh `Session<Idle>`.
+    /// Construct a fresh `Session<Idle>` with an explicit [`ConversationId`].
+    ///
+    /// Use this when the caller already knows which conversation thread this
+    /// session belongs to (e.g. resuming a conversation or joining an
+    /// existing multi-session thread).
     ///
     /// The session starts at `depth == 0`, `turn_idx == 0`, no parent, and
     /// [`PermissionMode::Default`]. Sub-agent spawning (which sets `parent`
@@ -213,9 +235,15 @@ impl Session<state::Idle> {
     /// module.
     #[inline]
     #[must_use]
-    pub fn new(id: SessionId, model: ModelSpec, cwd: PathBuf) -> Self {
+    pub fn new(
+        id: SessionId,
+        conversation_id: ConversationId,
+        model: ModelSpec,
+        cwd: PathBuf,
+    ) -> Self {
         Self {
             id,
+            conversation_id,
             cwd,
             model,
             permission_mode: PermissionMode::Default,
@@ -224,6 +252,18 @@ impl Session<state::Idle> {
             turn_idx: 0,
             _state: PhantomData,
         }
+    }
+
+    /// Backward-compatible constructor that mints a fresh
+    /// [`ConversationId`] automatically.
+    ///
+    /// Use for standalone sessions that are not part of a multi-session
+    /// conversation. Equivalent to
+    /// `Session::new(id, ConversationId::new_single_session(), model, cwd)`.
+    #[inline]
+    #[must_use]
+    pub fn new_solo(id: SessionId, model: ModelSpec, cwd: PathBuf) -> Self {
+        Self::new(id, ConversationId::new_single_session(), model, cwd)
     }
 
     /// Consume this `Session<Idle>` and yield a `Session<Planning>`.
@@ -374,6 +414,7 @@ impl Session<state::Compacting> {
 fn rebuild<A: SessionState, B: SessionState>(s: Session<A>) -> Session<B> {
     Session {
         id: s.id,
+        conversation_id: s.conversation_id,
         cwd: s.cwd,
         model: s.model,
         permission_mode: s.permission_mode,
@@ -403,7 +444,7 @@ mod tests {
             name: "test-model".into(),
             version: None,
         };
-        Session::new(SessionId::new(), spec, PathBuf::from("/tmp/helios"))
+        Session::new_solo(SessionId::new(), spec, PathBuf::from("/tmp/helios"))
     }
 
     #[test]
@@ -540,6 +581,58 @@ mod tests {
     fn test_default_generic_is_idle() {
         // `Session` without generic args defaults to `Session<Idle>`.
         let _: Session = mk_session();
+    }
+
+    // ── ConversationId integration tests (Task 2 — Phase 17a) ──
+
+    #[test]
+    fn test_session_carries_conversation_id() {
+        use crate::id::ConversationId;
+        let spec = ModelSpec::Single {
+            provider: Provider::Mock,
+            name: "test-model".into(),
+            version: None,
+        };
+        let cid = ConversationId::new();
+        let s = Session::new(SessionId::new(), cid, spec, PathBuf::from("/tmp"));
+        assert_eq!(s.conversation_id(), cid);
+    }
+
+    #[test]
+    fn test_session_new_solo_mints_conversation_id() {
+        let spec = ModelSpec::Single {
+            provider: Provider::Mock,
+            name: "test-model".into(),
+            version: None,
+        };
+        let s1 = Session::new_solo(SessionId::new(), spec.clone(), PathBuf::from("/a"));
+        let s2 = Session::new_solo(SessionId::new(), spec, PathBuf::from("/b"));
+        // Each call mints a distinct ConversationId.
+        assert_ne!(s1.conversation_id(), s2.conversation_id());
+    }
+
+    #[test]
+    fn test_session_conversation_id_stable_across_transitions() {
+        use crate::id::ConversationId;
+        let spec = ModelSpec::Single {
+            provider: Provider::Mock,
+            name: "test-model".into(),
+            version: None,
+        };
+        let cid = ConversationId::new();
+        let s = Session::new(SessionId::new(), cid, spec, PathBuf::from("/tmp"));
+        let s = s.begin_planning();
+        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Planning transition");
+        let s = s.begin_stream();
+        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Streaming transition");
+        let s = s.await_tools();
+        assert_eq!(s.conversation_id(), cid, "conversation_id must survive AwaitingTool transition");
+        let s = s.advance_to_verify();
+        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Verifying transition");
+        let s = s.reflect();
+        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Reflecting transition");
+        let s = s.finish();
+        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Finished transition");
     }
 
     #[test]

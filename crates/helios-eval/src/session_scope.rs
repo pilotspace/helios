@@ -138,6 +138,7 @@ mod tests {
             top_k: 5,
             filter: None,
             as_of: None,
+            conversation_id: None,
         };
         let hits = scoped.recall(q).await.expect("recall ok (empty port)");
         assert!(hits.is_empty(), "fresh InMemoryPort must return zero hits");

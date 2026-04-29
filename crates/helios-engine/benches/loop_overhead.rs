@@ -110,7 +110,7 @@ fn loop_overhead_bench(c: &mut Criterion) {
         b.to_async(&rt).iter_batched(
             build_harness,
             |ctx| async move {
-                let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+                let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
                 let _ = run(sess, "bench".into(), &ctx).await.expect("bench run ok");
             },
             BatchSize::SmallInput,

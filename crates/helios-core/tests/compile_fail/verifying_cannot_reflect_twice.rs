@@ -12,7 +12,7 @@ fn main() {
         name: "m".into(),
         version: None,
     };
-    let _ = Session::new(SessionId::new(), spec, PathBuf::from("/"))
+    let _ = Session::new_solo(SessionId::new(), spec, PathBuf::from("/"))
         .begin_planning()
         .begin_stream()
         .await_tools()

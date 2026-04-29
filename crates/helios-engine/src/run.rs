@@ -314,7 +314,7 @@ mod tests {
             Arc::new(MockSandbox::noop()),
             CancellationToken::new(),
         );
-        let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+        let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
         let _finished = run(sess, "hi".into(), &ctx).await.expect("run ok");
     }
 
@@ -339,7 +339,7 @@ mod tests {
         // the Ok(finish) path. Keep it as a smoke that stop_reason=None does
         // not spin.
         ctx.max_turns = 1;
-        let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+        let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
         let _ = run(sess, "hi".into(), &ctx).await.expect("run ok");
         let _: StopReason = StopReason::EndTurn; // imported-but-unused guard
     }

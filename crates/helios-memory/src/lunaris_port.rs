@@ -271,6 +271,7 @@ fn hit_to_episode(h: &lunaris::Hit) -> Episode {
         content: h.text.clone(),
         t_ref: None,
         hlc: lunaris_hlc_to_helios(h.valid_from),
+        conversation_id: None,
         metadata: serde_json::Map::new(),
     }
 }
@@ -999,6 +1000,7 @@ mod tests {
             top_k: 10,
             filter: None,
             as_of: None,
+            conversation_id: None,
         };
         let hits = port.recall(q).await.expect("recall");
         assert!(!hits.is_empty(), "expected at least one hit, got zero");
@@ -1044,6 +1046,7 @@ mod tests {
                 top_k: 10,
                 filter: Some("source LIKE 'helios:plan/%'".into()),
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall plan");
@@ -1060,6 +1063,7 @@ mod tests {
                 top_k: 10,
                 filter: Some("source LIKE 'helios:verify/%'".into()),
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall verify");
@@ -1084,6 +1088,7 @@ mod tests {
                 top_k: 10,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall");
@@ -1116,6 +1121,7 @@ mod tests {
                 top_k: 10,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall s2");
@@ -1154,6 +1160,7 @@ mod tests {
                 top_k: 10,
                 filter: Some("source LIKE 'helios:consolidate/%'".into()),
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall consolidate");
@@ -1266,6 +1273,7 @@ mod tests {
             top_k: 5,
             filter: None,
             as_of: None,
+            conversation_id: None,
         })
         .await
         .expect("recall");

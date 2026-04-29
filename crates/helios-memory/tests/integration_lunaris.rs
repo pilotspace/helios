@@ -157,6 +157,7 @@ async fn test_ingest_500_then_compact_trigger_delivery() {
                 top_k: 10,
                 filter: Some("source LIKE 'helios:consolidate/%'".into()),
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall consolidate trigger");
@@ -255,6 +256,7 @@ async fn test_as_of_replay_excludes_later_episodes() {
             top_k: 10,
             filter: None,
             as_of: None,
+            conversation_id: None,
         })
         .await
         .expect("recall all");

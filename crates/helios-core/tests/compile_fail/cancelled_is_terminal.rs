@@ -11,7 +11,7 @@ fn main() {
         name: "m".into(),
         version: None,
     };
-    let c = Session::new(SessionId::new(), spec, PathBuf::from("/"))
+    let c = Session::new_solo(SessionId::new(), spec, PathBuf::from("/"))
         .begin_planning()
         .begin_stream()
         .cancel();

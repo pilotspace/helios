@@ -11,7 +11,7 @@ fn main() {
         name: "m".into(),
         version: None,
     };
-    let s = Session::new(SessionId::new(), spec, PathBuf::from("/"));
+    let s = Session::new_solo(SessionId::new(), spec, PathBuf::from("/"));
     // ERROR: method `reflect` not found on `Session<state::Idle>`
     let _ = s.reflect();
 }

@@ -196,6 +196,7 @@ impl InMemoryState {
             content,
             t_ref: None,
             hlc: HlcStamp::from_parts(wall_ms, counter, 0),
+            conversation_id: None,
             metadata: serde_json::Map::new(),
         };
         {
@@ -491,6 +492,7 @@ mod tests {
                 top_k: 10,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall");
@@ -512,6 +514,7 @@ mod tests {
                 top_k: 10,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall s2");
@@ -524,6 +527,7 @@ mod tests {
                 top_k: 10,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall s1");
@@ -564,6 +568,7 @@ mod tests {
                 top_k: 10,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall all");
@@ -598,6 +603,7 @@ mod tests {
                 top_k: 10,
                 filter: None,
                 as_of: None,
+                conversation_id: None,
             })
             .await
             .expect("recall after compact");

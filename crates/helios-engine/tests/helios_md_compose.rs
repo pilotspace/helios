@@ -74,6 +74,7 @@ fn make_episode(source: &str, content: &str) -> Episode {
         content: content.to_owned(),
         t_ref: None,
         hlc: HlcStamp::from_parts(1, 0, 0),
+        conversation_id: None,
         metadata: serde_json::Map::new(),
     }
 }

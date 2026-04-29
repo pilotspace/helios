@@ -179,7 +179,7 @@ impl CliRunnerBuilder {
             ctx.permission_mode = m;
         }
 
-        let session = Session::<state::Idle>::new(SessionId::new(), model_spec, cwd);
+        let session = Session::<state::Idle>::new_solo(SessionId::new(), model_spec, cwd);
         // 08-5-00: engine now returns `SessionOutcome` bundling the
         // terminal session with the final `VerifyReport`. CLI path
         // does not consume signals today (Phase 9 wires them into the

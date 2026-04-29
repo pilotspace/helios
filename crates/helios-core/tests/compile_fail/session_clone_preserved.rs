@@ -12,7 +12,7 @@ fn main() {
         name: "m".into(),
         version: None,
     };
-    let s1: Session<state::Streaming> = Session::new(SessionId::new(), spec, PathBuf::from("/"))
+    let s1: Session<state::Streaming> = Session::new_solo(SessionId::new(), spec, PathBuf::from("/"))
         .begin_planning()
         .begin_stream();
     let s2 = s1.clone();

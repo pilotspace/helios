@@ -136,6 +136,7 @@ impl HeliosMd {
                 top_k: 50,
                 filter: Some("source LIKE 'helios:consolidate/%'".to_owned()),
                 as_of: None,
+                conversation_id: None,
             })
             .await?;
         if !episodes.is_empty() {

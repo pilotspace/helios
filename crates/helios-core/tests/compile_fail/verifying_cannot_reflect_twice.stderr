@@ -1,7 +1,7 @@
 error[E0599]: no method named `reflect` found for struct `Session<Reflecting>` in the current scope
   --> tests/compile_fail/verifying_cannot_reflect_twice.rs:21:10
    |
-15 |       let _ = Session::new(SessionId::new(), spec, PathBuf::from("/"))
+15 |       let _ = Session::new_solo(SessionId::new(), spec, PathBuf::from("/"))
    |  _____________-
 16 | |         .begin_planning()
 17 | |         .begin_stream()

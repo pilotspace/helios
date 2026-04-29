@@ -233,15 +233,15 @@ where
         let ctx = self.build_task_context(sid);
         let start_hlc = now_hlc();
 
-        // Per-task cwd — Phase 1 `Session<Idle>` signature is
-        //   Session::<state::Idle>::new(id, model, cwd)
-        // (crates/helios-core/src/session.rs:216). Per-task subdir keeps
+        // Per-task cwd — Phase 1 `Session<Idle>` backward-compat constructor is
+        //   Session::<state::Idle>::new_solo(id, model, cwd)
+        // (crates/helios-core/src/session.rs). Per-task subdir keeps
         // filesystem edits from crossing task boundaries.
         let cwd = self.workspace_root.join(format!("helios-eval-{sid}"));
         std::fs::create_dir_all(&cwd).map_err(EvalError::from)?;
 
         let prompt = task_prompt_of(task);
-        let session = Session::<state::Idle>::new(sid, self.model_spec.clone(), cwd);
+        let session = Session::<state::Idle>::new_solo(sid, self.model_spec.clone(), cwd);
         let outcome_engine = helios_engine::run(session, prompt, &ctx)
             .await
             .map_err(EvalError::from)?;

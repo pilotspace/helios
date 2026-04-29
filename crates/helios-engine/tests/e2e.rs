@@ -89,7 +89,7 @@ async fn test_end_to_end_bash() {
         Arc::new(MockSandbox::noop()),
         CancellationToken::new(),
     );
-    let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+    let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
     let outcome = run(sess, "echo hi".into(), &ctx)
         .await
         .expect("run succeeds");
@@ -152,7 +152,7 @@ async fn test_plan_act_verify_reflect_full_cycle() {
         Arc::new(MockSandbox::noop()),
         CancellationToken::new(),
     );
-    let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+    let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
     let outcome = run(sess, "do the thing".into(), &ctx)
         .await
         .expect("run succeeds");
@@ -249,7 +249,7 @@ async fn test_verify_failure_triggers_reflect() {
         Arc::new(MockSandbox::noop()),
         CancellationToken::new(),
     );
-    let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+    let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
     let outcome = run(sess, "investigate".into(), &ctx)
         .await
         .expect("run succeeds");
@@ -314,7 +314,7 @@ async fn test_verifier_timeout_error() {
         Arc::new(MockSandbox::noop()),
         CancellationToken::new(),
     );
-    let sess = Session::new(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
+    let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
     let err = run(sess, "will timeout".into(), &ctx)
         .await
         .expect_err("verifier error must bubble");

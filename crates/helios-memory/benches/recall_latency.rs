@@ -166,6 +166,7 @@ fn recall_benches(c: &mut Criterion) {
                     top_k: 5,
                     filter: None,
                     as_of: None,
+                    conversation_id: None,
                 })
                 .await;
         }
@@ -223,6 +224,7 @@ fn recall_benches(c: &mut Criterion) {
                             top_k: 5,
                             filter: None,
                             as_of: None,
+                            conversation_id: None,
                         })
                         .await
                         .expect("recall");

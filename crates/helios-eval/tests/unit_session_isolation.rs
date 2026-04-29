@@ -42,6 +42,7 @@ async fn test_session_isolation_in_eval() {
         top_k: 10,
         filter: None,
         as_of: None,
+        conversation_id: None,
     };
     let hits = scope_b.recall(q).await.expect("recall B");
     for h in &hits {

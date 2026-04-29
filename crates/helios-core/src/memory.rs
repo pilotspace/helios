@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{EpisodeId, HlcStamp, SessionId};
+use crate::id::{ConversationId, EpisodeId, HlcStamp, SessionId};
 
 /// Episode — the atomic memory unit. Mirrors `lunaris::Episode` shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -19,6 +19,10 @@ pub struct Episode {
     pub t_ref: Option<chrono::DateTime<chrono::Utc>>,
     /// Hybrid Logical Clock stamp at insertion.
     pub hlc: HlcStamp,
+    /// Conversation thread this episode belongs to. `None` for legacy
+    /// episodes ingested before the `ConversationId` migration.
+    #[serde(default)]
+    pub conversation_id: Option<ConversationId>,
     /// Free-form metadata (tags, trace IDs, confidence scores, etc.).
     #[serde(default)]
     pub metadata: serde_json::Map<String, serde_json::Value>,
@@ -69,6 +73,10 @@ pub struct RecallQuery {
     pub filter: Option<String>,
     /// If set, the retriever performs an as-of read at this HLC.
     pub as_of: Option<HlcStamp>,
+    /// Scope recall to a specific conversation thread. `None` means
+    /// session-scoped only (backward-compatible default).
+    #[serde(default)]
+    pub conversation_id: Option<ConversationId>,
 }
 
 /// Report produced by a consolidation / compaction run.
@@ -208,10 +216,52 @@ mod tests {
             top_k: 32,
             filter: Some("source LIKE 'helios:%'".into()),
             as_of: Some(HlcStamp::from_parts(100, 5, 0)),
+            conversation_id: None,
         };
         let j = serde_json::to_string(&q).expect("serialize RecallQuery");
         let back: RecallQuery = serde_json::from_str(&j).expect("deserialize RecallQuery");
         assert_eq!(q, back);
+    }
+
+    // ── ConversationId integration tests (Task 2 — Phase 17a) ──
+
+    #[test]
+    fn test_episode_conversation_id_serde_default() {
+        // Deserialize Episode JSON without conversation_id — must succeed
+        // with conversation_id defaulting to None.
+        let id = EpisodeId::new();
+        let j = format!(
+            r#"{{"id":"{}","source":"test","content":"hi","t_ref":null,"hlc":{{"wall_ms":1,"counter":0,"node_id":0}}}}"#,
+            id.into_inner()
+        );
+        let e: Episode = serde_json::from_str(&j).expect("deserialize Episode without conversation_id");
+        assert_eq!(e.conversation_id, None, "missing field must default to None");
+    }
+
+    #[test]
+    fn test_recall_query_conversation_id_filter() {
+        use crate::id::ConversationId;
+        let cid = ConversationId::new();
+        let q = RecallQuery {
+            session_id: SessionId::new(),
+            query: "test query".into(),
+            top_k: 10,
+            filter: None,
+            as_of: None,
+            conversation_id: Some(cid),
+        };
+        let j = serde_json::to_string(&q).expect("serialize RecallQuery with conversation_id");
+        let back: RecallQuery = serde_json::from_str(&j).expect("deserialize RecallQuery");
+        assert_eq!(back.conversation_id, Some(cid));
+
+        // Also verify omitting conversation_id defaults to None.
+        let sid = SessionId::new();
+        let q_json = format!(
+            r#"{{"session_id":"{}","query":"x","top_k":5,"filter":null,"as_of":null}}"#,
+            sid.into_inner()
+        );
+        let parsed: RecallQuery = serde_json::from_str(&q_json).expect("deserialize without conversation_id");
+        assert_eq!(parsed.conversation_id, None);
     }
 
     #[test]
