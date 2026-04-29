@@ -147,6 +147,23 @@ vi.mock("../../stores/model-store", () => ({
     s({ providers: [] }),
   ),
 }));
+vi.mock("../../stores/workspace-store", () => ({
+  useWorkspaceStore: Object.assign(
+    vi.fn((s: (x: object) => unknown) =>
+      s({
+        currentProject: { path: "/test/project", name: "test", has_helios: true, helios_md_exists: true },
+        recents: [],
+        isLoading: false,
+        sidebarMode: "agent",
+        toggleSidebarMode: vi.fn(),
+      }),
+    ),
+    { getState: vi.fn().mockReturnValue({ toggleSidebarMode: vi.fn() }) },
+  ),
+}));
+vi.mock("../../components/project/ProjectPicker", () => ({
+  ProjectPicker: () => <div data-testid="project-picker-mock" />,
+}));
 
 // SettingsPanel's heavy child panels
 vi.mock("../../components/settings/ModelProviders", () => ({

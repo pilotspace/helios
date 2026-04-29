@@ -100,6 +100,7 @@ describe("executeDueTasks", () => {
       null,
       null,
       expect.anything(),
+      expect.anything(),
     );
 
     const task = useScheduleStore.getState().tasks.find((t) => t.id === id);

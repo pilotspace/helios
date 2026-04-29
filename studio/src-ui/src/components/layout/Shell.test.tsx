@@ -103,6 +103,22 @@ vi.mock("../../stores/settings-store", () => ({
   ),
 }));
 
+// Mock workspace store so Shell renders the main layout, not ProjectPicker.
+vi.mock("../../stores/workspace-store", () => ({
+  useWorkspaceStore: Object.assign(
+    vi.fn((selector: (s: Record<string, unknown>) => unknown) =>
+      selector({
+        currentProject: { path: "/test/project", name: "test", has_helios: true, helios_md_exists: true },
+        recents: [],
+        isLoading: false,
+        sidebarMode: "agent",
+        toggleSidebarMode: vi.fn(),
+      })
+    ),
+    { getState: vi.fn().mockReturnValue({ toggleSidebarMode: vi.fn() }) }
+  ),
+}));
+
 // ---------------------------------------------------------------------------
 // Mock all child components to minimal semantic placeholders
 // ---------------------------------------------------------------------------
