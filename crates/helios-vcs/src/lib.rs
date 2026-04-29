@@ -18,14 +18,18 @@
 //! - [`types`] — [`VersionRef`], [`DiffPlan`], [`DiffHunk`].
 //! - [`store`] — [`ArtifactStore`] async trait (3 methods).
 
+pub mod branch;
 pub mod diff;
 pub mod error;
 pub mod gix_store;
+pub mod log;
 pub mod store;
 pub mod types;
 
+pub use branch::{create_branch, delete_branch, list_branches};
 pub use error::{VcsError, VcsResult};
 pub use gix_store::GixArtifactStore;
+pub use log::artifact_log;
 pub use store::ArtifactStore;
 pub use types::{DiffHunk, DiffPlan, VersionRef};
 

@@ -79,6 +79,22 @@ impl GixArtifactStore {
     pub fn workspace(&self) -> &Path {
         &self.workspace
     }
+
+    /// Return a reference to the underlying thread-safe repository handle.
+    ///
+    /// Used by sibling modules (`branch`, `log`, `restore`, `blame`, `intel`)
+    /// to pass the handle into their `spawn_blocking` tasks.
+    pub fn repo_handle(&self) -> &gix::ThreadSafeRepository {
+        &self.repo
+    }
+
+    /// Return a reference to the write-serialisation mutex.
+    ///
+    /// Used by sibling modules so all writes to the artifact repo share
+    /// the same serialisation point.
+    pub fn write_lock(&self) -> &Arc<Mutex<()>> {
+        &self.write_lock
+    }
 }
 
 /// Open an existing artifact repo or initialise a new one.
