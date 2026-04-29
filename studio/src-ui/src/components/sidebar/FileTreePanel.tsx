@@ -6,20 +6,29 @@
  * - "File tree coming in beta" message
  * - "Edit HELIOS.md" button — opens a simple textarea editor
  *
+ * Phase 14b Task 6 (Repo Intel):
+ * - "Repo" section showing branch badge, HEAD sha, dirty dot, recent commits
+ * - Calls repo_intel_get on mount when a project is open
+ * - has_project_repo=false → shows "No git repo" message
+ *
  * The HELIOS.md editor reads via projectReadHeliosMd and saves via
  * projectWriteHeliosMd. Handles missing file gracefully (empty textarea).
  */
 
 import { useState, useCallback, useEffect } from "react";
-import { FileText, FolderOpen, Save, X } from "lucide-react";
+import { FileText, FolderOpen, GitBranch, Save, X } from "lucide-react";
 import { useWorkspaceStore } from "../../stores/workspace-store";
-import { commands } from "../../ipc/bindings";
+import { commands, type ProjectRepoIntelResponse } from "../../ipc/bindings";
 
 export function FileTreePanel() {
   const currentProject = useWorkspaceStore((s) => s.currentProject);
   const [editing, setEditing] = useState(false);
   const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const [repoIntel, setRepoIntel] = useState<ProjectRepoIntelResponse | null>(
+    null
+  );
+  const [repoLoading, setRepoLoading] = useState(false);
 
   // Load HELIOS.md content when editor opens
   useEffect(() => {
@@ -38,6 +47,29 @@ export function FileTreePanel() {
       }
     })();
   }, [editing, currentProject]);
+
+  // Fetch repo intel on mount / when project changes
+  useEffect(() => {
+    if (!currentProject) {
+      setRepoIntel(null);
+      return;
+    }
+    setRepoLoading(true);
+    void (async () => {
+      try {
+        const result = await commands.repoIntelGet(currentProject.path);
+        if (result.status === "ok") {
+          setRepoIntel(result.data);
+        } else {
+          setRepoIntel(null);
+        }
+      } catch {
+        setRepoIntel(null);
+      } finally {
+        setRepoLoading(false);
+      }
+    })();
+  }, [currentProject]);
 
   const handleSave = useCallback(async () => {
     if (!currentProject) return;
@@ -59,7 +91,11 @@ export function FileTreePanel() {
         className="flex flex-col items-center justify-center flex-1 px-4 text-center"
         style={{ color: "var(--color-fg-tertiary)", fontSize: "13px" }}
       >
-        <FolderOpen size={24} strokeWidth={1.5} style={{ marginBottom: "8px", opacity: 0.5 }} />
+        <FolderOpen
+          size={24}
+          strokeWidth={1.5}
+          style={{ marginBottom: "8px", opacity: 0.5 }}
+        />
         <p>No project open</p>
       </div>
     );
@@ -70,10 +106,7 @@ export function FileTreePanel() {
   // ---------------------------------------------------------------------------
   if (editing) {
     return (
-      <div
-        data-testid="file-tree-panel"
-        className="flex flex-col flex-1 min-h-0"
-      >
+      <div data-testid="file-tree-panel" className="flex flex-col flex-1 min-h-0">
         {/* Editor header */}
         <div
           className="flex items-center justify-between shrink-0 px-3 border-b border-[var(--color-border-subtle)]"
@@ -155,14 +188,126 @@ export function FileTreePanel() {
         </span>
       </div>
 
+      {/* ── Repo Intel section ───────────────────────────────────────────── */}
+      <div
+        className="shrink-0 border-b border-[var(--color-border-subtle)]"
+        style={{ padding: "8px 12px" }}
+      >
+        {/* Section header */}
+        <div
+          className="flex items-center gap-1.5"
+          style={{ marginBottom: "6px" }}
+        >
+          <GitBranch
+            size={12}
+            strokeWidth={1.5}
+            style={{ color: "var(--color-fg-tertiary)" }}
+          />
+          <span
+            style={{
+              fontSize: "11px",
+              fontWeight: 500,
+              color: "var(--color-fg-tertiary)",
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+            }}
+          >
+            Repo
+          </span>
+        </div>
+
+        {/* Loading skeleton */}
+        {repoLoading && (
+          <div
+            data-testid="repo-intel-loading"
+            className="flex flex-col gap-1.5"
+          >
+            <div
+              className="rounded animate-pulse"
+              style={{
+                height: "16px",
+                width: "60%",
+                background: "var(--color-bg-raised)",
+              }}
+            />
+            <div
+              className="rounded animate-pulse"
+              style={{
+                height: "16px",
+                width: "40%",
+                background: "var(--color-bg-raised)",
+              }}
+            />
+          </div>
+        )}
+
+        {/* No git repo */}
+        {!repoLoading && repoIntel !== null && !repoIntel.has_project_repo && (
+          <p
+            data-testid="repo-intel-no-repo"
+            style={{ fontSize: "12px", color: "var(--color-fg-tertiary)" }}
+          >
+            No git repo
+          </p>
+        )}
+
+        {/* Repo intel data */}
+        {!repoLoading && repoIntel !== null && repoIntel.has_project_repo && (
+          <div className="flex flex-col gap-1">
+            {/* Branch badge + dirty dot */}
+            <div className="flex items-center gap-1.5">
+              {repoIntel.dirty && (
+                <span
+                  data-testid="repo-intel-dirty-dot"
+                  title="Uncommitted changes"
+                  style={{
+                    display: "inline-block",
+                    width: "6px",
+                    height: "6px",
+                    borderRadius: "50%",
+                    background: "var(--color-warning, #f59e0b)",
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              <span
+                data-testid="repo-intel-branch"
+                className="truncate"
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  color: "var(--color-fg-primary)",
+                  fontFamily: "var(--font-mono)",
+                }}
+              >
+                {repoIntel.branch}
+              </span>
+            </div>
+
+            {/* HEAD sha + commit count */}
+            <div
+              className="flex items-center gap-2"
+              style={{ fontSize: "11px", color: "var(--color-fg-tertiary)" }}
+            >
+              <span data-testid="repo-intel-head-sha" style={{ fontFamily: "var(--font-mono)" }}>
+                {repoIntel.head_sha}
+              </span>
+              {repoIntel.recent_commits > 0 && (
+                <span data-testid="repo-intel-commit-count">
+                  {repoIntel.recent_commits.toLocaleString()} commits
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Placeholder content */}
       <div
         className="flex flex-col items-center justify-center flex-1 px-4 text-center gap-3"
         style={{ color: "var(--color-fg-tertiary)", fontSize: "13px" }}
       >
-        <p style={{ lineHeight: "1.5" }}>
-          File tree coming in beta
-        </p>
+        <p style={{ lineHeight: "1.5" }}>File tree coming in beta</p>
 
         {/* Edit HELIOS.md button */}
         <button
