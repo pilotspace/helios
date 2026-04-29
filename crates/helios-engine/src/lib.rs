@@ -34,6 +34,6 @@ pub use helios_md::{HeliosMd, MAX_COMPOSED_BYTES};
 pub use policy::{CompiledGlob, Policy, Rule};
 pub use run::{SessionOutcome, run};
 pub use stream::consume_stream_with_watchdog;
-pub use subagent::{InProcessSpawner, NullSink};
+pub use subagent::{InProcessSpawner, NullSink, SubagentRuntime};
 pub use verify_phase::verify_phase;
 pub use watchdog::{DEFAULT_IDLE_BUDGET, StreamOutcome, ToolUseBlock};
