@@ -22,7 +22,7 @@ use serde_json::Value;
 use helios_core::error::HeliosResult;
 use helios_core::event::{AgentEvent, StreamEvent};
 use helios_core::hook::{HookEnvelope, HookEvent, HookOutcome};
-use helios_core::id::{ConversationId, HlcStamp, PlanNodeId, SessionId, VerifyReportId};
+use helios_core::id::{HlcStamp, PlanNodeId, SessionId, VerifyReportId};
 use helios_core::memory::{
     CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode, ScratchpadHit,
 };
