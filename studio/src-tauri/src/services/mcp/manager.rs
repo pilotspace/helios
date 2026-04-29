@@ -853,13 +853,32 @@ impl McpManager {
             let (client_t, server_t) = InProcessTransportPair::with_default_buffer().split();
 
             // Spawn server task (T-11-05-2: log errors; don't propagate).
+            // IMPORTANT: `serve_server` returns `Ok(RunningService)` after the
+            // initialize handshake completes.  If we do `if let Err(e) = …`
+            // and throw away the `Ok`, the `RunningService` is **dropped
+            // immediately**, closing the in-process transport before the client
+            // can send the `initialized` notification — a latent race that
+            // surfaces as "channel closed" under Tokio scheduler pressure.
+            // We must call `.waiting().await` to keep the service alive until
+            // the transport closes naturally (e.g. when the McpClient drops).
             tokio::spawn(async move {
-                if let Err(e) = serve_server(artifact_server, server_t).await {
-                    error!(
-                        target: "helios-studio::mcp",
-                        server = "helios-artifact",
-                        "in-process server error: {e}"
-                    );
+                match serve_server(artifact_server, server_t).await {
+                    Ok(running) => {
+                        if let Err(e) = running.waiting().await {
+                            error!(
+                                target: "helios-studio::mcp",
+                                server = "helios-artifact",
+                                "in-process server task join error: {e}"
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        error!(
+                            target: "helios-studio::mcp",
+                            server = "helios-artifact",
+                            "in-process server init error: {e}"
+                        );
+                    }
                 }
             });
 
@@ -883,12 +902,23 @@ impl McpManager {
             let (client_t, server_t) = InProcessTransportPair::with_default_buffer().split();
 
             tokio::spawn(async move {
-                if let Err(e) = serve_server(session_server, server_t).await {
-                    error!(
-                        target: "helios-studio::mcp",
-                        server = "helios-session",
-                        "in-process server error: {e}"
-                    );
+                match serve_server(session_server, server_t).await {
+                    Ok(running) => {
+                        if let Err(e) = running.waiting().await {
+                            error!(
+                                target: "helios-studio::mcp",
+                                server = "helios-session",
+                                "in-process server task join error: {e}"
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        error!(
+                            target: "helios-studio::mcp",
+                            server = "helios-session",
+                            "in-process server init error: {e}"
+                        );
+                    }
                 }
             });
 
@@ -912,12 +942,23 @@ impl McpManager {
             let (client_t, server_t) = InProcessTransportPair::with_default_buffer().split();
 
             tokio::spawn(async move {
-                if let Err(e) = serve_server(memory_server, server_t).await {
-                    error!(
-                        target: "helios-studio::mcp",
-                        server = "helios-memory",
-                        "in-process server error: {e}"
-                    );
+                match serve_server(memory_server, server_t).await {
+                    Ok(running) => {
+                        if let Err(e) = running.waiting().await {
+                            error!(
+                                target: "helios-studio::mcp",
+                                server = "helios-memory",
+                                "in-process server task join error: {e}"
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        error!(
+                            target: "helios-studio::mcp",
+                            server = "helios-memory",
+                            "in-process server init error: {e}"
+                        );
+                    }
                 }
             });
 
