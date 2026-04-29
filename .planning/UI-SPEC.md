@@ -1545,27 +1545,103 @@ The form writes via `tauri-plugin-keychain`, storing only an opaque reference (n
 
 ### 7.25 WF-25 Model picker dropdown
 
-_FILL: stateDiagram-v2. States Closed → Open(provider list) → ModelChoose → SingleOrTwoTier → Apply. Caption: 3 lines on TwoTierModel UX (two stacked rows), pricing/latency badges from a static catalog refreshed on Provider ping, default suggestion uses Opus 4.7 + Haiku 4.5. Source `[KAxQ4]`._
+**Source**: `[KAxQ4]`. **Trigger**: Composer model pill or Settings → Models. **Surface**: ModelPicker dropdown. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Closed
+  Closed --> Open: click pill
+  Open --> ModelChoose: highlight row
+  ModelChoose --> SingleOrTwoTier: pick mode
+  SingleOrTwoTier --> Apply: confirm
+  Apply --> Closed
+```
+
+In `single` mode the dropdown shows one Select; in `two-tier` mode two stacked Selects appear (Planner above Executor) per `TwoTierModel<P, E>`. Pricing ($/Mtok in/out) and latency badges come from a static catalog refreshed by ProviderPing every 5 min and on configuration. Default suggestion is Opus 4.7 (planner) + Haiku 4.5 (executor) — matches the canonical CLAUDE.md default.
 
 ### 7.26 WF-26 MCP integrations
 
-_FILL: sequenceDiagram. Actors User / Studio / Engine / MCPManager / MCPServer. Trace: install via Settings → spawn child process → handshake → tool list registered → first tool call → response. Caption: 3 lines on stdio MCP only in v1.0, http/sse deferred, server lifecycle owned by helios-engine MCPManager. Source `[OaACw]`._
+**Source**: `[OaACw]`. **Trigger**: Settings → Plugins → Install MCP. **Surface**: install dialog + tool registry update. **Status**: v1.0 (stdio only; http/sse `[v1.1-elastic]`).
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant S as Studio
+  participant E as Engine
+  participant M as MCPManager
+  participant SR as MCPServer
+  U->>S: Install MCP
+  S->>E: SettingsUpdate plugins
+  E->>M: spawn child process (stdio)
+  M->>SR: initialize handshake
+  SR-->>M: tool list
+  M-->>E: register tools
+  U->>S: prompt invoking tool
+  S->>E: dispatch
+  E->>M: tool call
+  M->>SR: stdio request
+  SR-->>M: response
+  M-->>E: result
+```
+
+v1.0 supports **stdio MCP only**; HTTP/SSE transports are `[v1.1-elastic]`. Server lifecycle is owned by `helios-engine`'s `MCPManager`: spawn on install, terminate on uninstall, restart on crash with backoff. Tool list is registered once at handshake and cached; servers re-handshake on Studio restart.
 
 ### 7.27 WF-27 Share read-only URL `[v1.1-elastic]`
 
-_FILL: flowchart LR. Nodes: ShareClick → SnapshotConversation → SignedUrl → ExternalReader. Caption: `[v1.1-elastic]` — local viewer shipped in v1.0; upload + cloud-hosted reader deferred to v1.1. Source `[CtExL]`._
+**Source**: `[CtExL]`. **Trigger**: Cmd-K → "Share Conversation" or chat header share button. **Surface**: share dialog. **Status**: `[v1.1-elastic]`.
+
+```mermaid
+flowchart LR
+  SC[Share click] --> SN[Snapshot Conversation]
+  SN --> LV[Local Viewer ships v1.0]
+  SN --> SU[Signed URL upload v1.1]
+  SU --> ER[External Reader v1.1]
+```
+
+`[v1.1-elastic]` — v1.0 ships **local viewer only**: snapshot the Conversation to a self-contained HTML file (with embedded artifacts up to a size cap) saved to disk. Upload + cloud-hosted reader is deferred to v1.1 because hosting service selection, signed-URL auth, and abuse prevention are out of scope for v1.0.
 
 ### 7.28 WF-28 Mobile (<768) Vaul sheet `[v1.1-elastic]`
 
-_FILL: flowchart LR. Nodes: NarrowViewport → SidebarHide → VaulSheet(swipe-up) → SectionPick → CloseRestore. Caption: `[v1.1-elastic]` — desktop-first in v1.0; mobile sheet implementation deferred. Sketch only for layout intent. Source `[DrmHx]`._
+**Source**: `[DrmHx]`. **Trigger**: viewport `<768 px`. **Surface**: Vaul mobile sheet replacing sidebar. **Status**: `[v1.1-elastic]`.
+
+```mermaid
+flowchart LR
+  NV[Narrow Viewport <768] --> SH[Sidebar Hide]
+  SH --> VS[Vaul Sheet swipe-up]
+  VS --> SP[Section Pick]
+  SP --> CR[Close + restore focus]
+```
+
+`[v1.1-elastic]` — Helios Studio is desktop-first in v1.0; the mobile sheet implementation is deferred. The diagram captures the layout intent only: the sidebar collapses below 768 px and a Vaul-driven swipe-up sheet exposes navigation. Active development of mobile UX awaits resolution of multi-window Tauri behavior on iPad/Surface form-factors and is not on the v1.0 critical path.
 
 ### 7.29 WF-29 Tauri tray HUD `[v1.1-elastic]`
 
-_FILL: flowchart LR. Nodes: TrayClick → MiniHUD(active sessions, last toast) → ClickRow → BringWindowToFront. Caption: `[v1.1-elastic]` — basic tray icon ships in v1.0; HUD popover deferred. Source `[fte0n]`._
+**Source**: `[fte0n]`. **Trigger**: macOS menu bar / Windows system tray click. **Surface**: tray icon (v1.0) + HUD popover (`[v1.1-elastic]`). **Status**: `[v1.1-elastic]`.
+
+```mermaid
+flowchart LR
+  TC[Tray click] --> H[Mini HUD: active Sessions + last toast]
+  H --> CR[Click row]
+  CR --> BF[Bring main window to front + focus row]
+```
+
+`[v1.1-elastic]` — the **tray icon ships in v1.0** (basic show/hide of main window). The mini-HUD popover (active Sessions, last 3 memory toasts, quick incognito spawn) is deferred to v1.1 because it requires per-OS native popover work (macOS NSStatusItem, Windows NotifyIcon) outside the v1.0 critical path.
 
 ### 7.30 WF-30 Settings home
 
-_FILL: flowchart LR. Nodes: SettingsOpen → TabPick → FormEdit → SaveValidate → CascadeWriteback. Caption: 3 lines on tab routing (deep-linkable via `helios://settings/<tab>`), validation gate before commit, writeback chooses cascade level (user vs project vs local) per field annotation. Source `[KYqLz]`._
+**Source**: `[KYqLz]`. **Trigger**: Cmd-K → "Settings" or `helios://settings/<tab>` deep link. **Surface**: SettingsHome modal/route. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  SO[Settings Open] --> TP[Tab Pick]
+  TP --> FE[Form Edit]
+  FE --> SV{Validate}
+  SV -->|fail| FE
+  SV -->|pass| CW[Cascade Writeback]
+  CW --> CD[settings_update IPC]
+```
+
+Tabs are deep-linkable via `helios://settings/<tab>` (e.g. `helios://settings/providers`). Each form runs zod validation before commit; failures highlight fields with `aria-invalid` + inline error. Writeback chooses cascade level — user / project / local / session — per field annotation in the schema; the cascade icon next to each field tells the user where their change will land before they save.
 
 ---
 
