@@ -23,7 +23,20 @@ walkdir     = "2.5.0"
 toml        = "0.8"
 # glob: hook matcher wildcard patterns (Bash:* pattern matching).
 glob        = { workspace = true }
+# reqwest (blocking): marketplace HTTP client. Blocking keeps the API consistent
+# with the existing sync loaders and avoids pulling tokio into install code paths.
+# rustls-tls avoids OpenSSL/macOS native-tls friction.
+reqwest     = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"] }
+# sha2: sha256 verification of downloaded plugin tarballs.
+sha2        = "0.10"
+# tar + flate2: extract .tar.gz plugin tarballs.
+tar         = "0.4"
+flate2      = "1"
 
 [dev-dependencies]
 tempfile    = { workspace = true }
 tokio       = { workspace = true }
+# flate2 + tar + sha2 needed in test helpers for test 6.
+flate2      = "1"
+tar         = "0.4"
+sha2        = "0.10"

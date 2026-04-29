@@ -11,7 +11,9 @@
 pub mod agent_loader;
 pub mod error;
 pub mod hook_registry;
+pub mod marketplace;
 pub mod output_style;
+pub mod plugin_manager;
 pub mod settings;
 pub mod slash_command;
 
