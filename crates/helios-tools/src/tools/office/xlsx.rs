@@ -1,12 +1,12 @@
 //! `XlsxReadTool` + `XlsxWriteTool` — XLSX read via `calamine`, write via
 //! `umya-spreadsheet`.
 //!
-//! # XlsxReadTool
+//! # `XlsxReadTool`
 //!
 //! Reads cell values, formulas, and basic formatting. Supports sheet
 //! selection via `sheet` parameter (defaults to first sheet). Size limit: 25 MB.
 //!
-//! # XlsxWriteTool
+//! # `XlsxWriteTool`
 //!
 //! Writes cell mutations to a spreadsheet. Accepts a list of `CellMutation`
 //! records specifying `{sheet, row, col, value}` and a target output path.
@@ -20,7 +20,6 @@ use async_trait::async_trait;
 use calamine::{Data, Reader, Xlsx, open_workbook_from_rs};
 use futures::stream::{self, BoxStream};
 use helios_core::error::{HeliosError, HeliosResult, ToolError};
-use helios_core::id::ToolCallId;
 use helios_core::tool::{ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::Tool;
 use serde::{Deserialize, Serialize};
@@ -144,7 +143,7 @@ impl Tool for XlsxReadTool {
     }
 
     async fn run(&self, input: Value, ctx: ToolCtx) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let finished = match xlsx_read_body(input, &ctx).await {
@@ -185,7 +184,7 @@ async fn xlsx_read_body(input: Value, ctx: &ToolCtx) -> HeliosResult<Vec<SheetDa
         .map_err(|e| HeliosError::Tool(ToolError::MemoryError(format!("spawn_blocking: {e}"))))?
 }
 
-/// Parse an XLSX file into sheet data. Sync, designed for spawn_blocking.
+/// Parse an XLSX file into sheet data. Sync, designed for `spawn_blocking`.
 pub(crate) fn parse_xlsx_file(
     path: &std::path::Path,
     sheet_filter: Option<&str>,
@@ -196,7 +195,7 @@ pub(crate) fn parse_xlsx_file(
     let mut workbook: Xlsx<_> = open_workbook_from_rs(cursor)
         .map_err(|e| HeliosError::Tool(ToolError::MemoryError(format!("xlsx open: {e}"))))?;
 
-    let sheet_names: Vec<String> = workbook.sheet_names().to_vec();
+    let sheet_names: Vec<String> = workbook.sheet_names().clone();
     let target_sheets: Vec<String> = if let Some(filter) = sheet_filter {
         sheet_names.into_iter().filter(|n| n == filter).collect()
     } else {
@@ -218,7 +217,9 @@ pub(crate) fn parse_xlsx_file(
                 }
                 let is_formula = matches!(cell, Data::String(s) if s.starts_with('='));
                 cells.push(CellValue {
+                    #[allow(clippy::cast_possible_truncation)]
                     row: (row_idx + 1) as u32,
+                    #[allow(clippy::cast_possible_truncation)]
                     col: (col_idx + 1) as u32,
                     value,
                     is_formula,
@@ -281,7 +282,7 @@ impl Tool for XlsxWriteTool {
     }
 
     async fn run(&self, input: Value, ctx: ToolCtx) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let finished = match xlsx_write_body(input, &ctx).await {
@@ -348,7 +349,7 @@ pub(crate) fn write_xlsx_file(
         };
 
         sheet
-            .get_cell_mut((m.col as u32, m.row as u32))
+            .get_cell_mut((m.col, m.row))
             .set_value(m.value.as_str());
     }
 

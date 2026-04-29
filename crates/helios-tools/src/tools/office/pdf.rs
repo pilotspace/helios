@@ -13,7 +13,6 @@
 use async_trait::async_trait;
 use futures::stream::{self, BoxStream};
 use helios_core::error::{HeliosError, HeliosResult, ToolError};
-use helios_core::id::ToolCallId;
 use helios_core::tool::{ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::Tool;
 use serde::Deserialize;
@@ -74,7 +73,7 @@ impl Tool for PdfReadTool {
     }
 
     async fn run(&self, input: Value, ctx: ToolCtx) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let finished = match pdf_read_body(input, &ctx).await {
@@ -125,12 +124,13 @@ async fn pdf_read_body(input: Value, ctx: &ToolCtx) -> HeliosResult<String> {
     match parse_result {
         Ok(result) => result,
         Err(_elapsed) => Err(HeliosError::Tool(ToolError::VerifyTimeout {
+            #[allow(clippy::cast_possible_truncation)]
             elapsed_ms: PARSE_TIMEOUT.as_millis() as u64,
         })),
     }
 }
 
-/// Extract text from a PDF file. Sync; designed for spawn_blocking.
+/// Extract text from a PDF file. Sync; designed for `spawn_blocking`.
 pub(crate) fn extract_pdf_text(
     path: &std::path::Path,
     page_from: u32,
@@ -147,21 +147,13 @@ pub(crate) fn extract_pdf_text(
     let pages: Vec<&str> = text.split('\x0C').collect();
 
     let from_idx = (page_from.saturating_sub(1)) as usize;
-    let to_idx = page_to
-        .map(|t| (t as usize).min(pages.len()))
-        .unwrap_or(pages.len());
+    let to_idx = page_to.map_or(pages.len(), |t| (t as usize).min(pages.len()));
 
-    let sliced = if from_idx >= pages.len() {
-        ""
-    } else {
-        // Join the selected page range back.
-        let _ = &pages[from_idx..to_idx]; // bounds check
-        &text // return full text if we can't easily slice (form-feed split is approximate)
-    };
-
-    // For now return full text; page filtering is a best-effort feature.
-    let _ = sliced;
-    Ok(text)
+    if from_idx >= pages.len() {
+        return Ok(String::new());
+    }
+    let to_idx = to_idx.min(pages.len());
+    Ok(pages[from_idx..to_idx].join("\x0C"))
 }
 
 // ---------------------------------------------------------------------------

@@ -30,6 +30,7 @@ fn default_max_chars() -> usize {
 /// `WebFetch` tool — HTTP GET a URL, return text content.
 pub struct WebFetch;
 
+#[allow(clippy::needless_pass_by_value)]
 fn make_result(call_id: ToolCallId, content: String, is_error: bool) -> ToolEvent {
     ToolEvent::Finished {
         call_id,
@@ -51,10 +52,9 @@ impl Tool for WebFetch {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: "WebFetch".into(),
-            description:
-                "Fetch a URL and return its text content. Supports HTTP/HTTPS. \
+            description: "Fetch a URL and return its text content. Supports HTTP/HTTPS. \
                  Returns the response body as text, truncated to max_length characters."
-                    .into(),
+                .into(),
             input_schema: serde_json::from_str(crate::schema::SCHEMA_WEB_FETCH_SRC)
                 .expect("SCHEMA_WEB_FETCH_SRC must be valid JSON"),
         }
@@ -73,7 +73,7 @@ impl Tool for WebFetch {
         input: serde_json::Value,
         ctx: ToolCtx,
     ) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let parsed: WebFetchInput = serde_json::from_value(input).map_err(|e| {
@@ -102,13 +102,10 @@ impl Tool for WebFetch {
         {
             Ok(c) => c,
             Err(e) => {
-                let finished = make_result(
-                    call_id,
-                    format!("Failed to create HTTP client: {e}"),
-                    true,
-                );
+                let finished =
+                    make_result(call_id, format!("Failed to create HTTP client: {e}"), true);
                 return Ok(Box::pin(stream::iter(vec![started, finished])));
-            }
+            },
         };
 
         let response = match client.get(&url).send().await {
@@ -123,7 +120,7 @@ impl Tool for WebFetch {
                 };
                 let finished = make_result(call_id, msg, true);
                 return Ok(Box::pin(stream::iter(vec![started, finished])));
-            }
+            },
         };
 
         let status = response.status();
@@ -143,13 +140,10 @@ impl Tool for WebFetch {
         let bytes = match response.bytes().await {
             Ok(b) => b,
             Err(e) => {
-                let finished = make_result(
-                    call_id,
-                    format!("Failed to read response body: {e}"),
-                    true,
-                );
+                let finished =
+                    make_result(call_id, format!("Failed to read response body: {e}"), true);
                 return Ok(Box::pin(stream::iter(vec![started, finished])));
-            }
+            },
         };
 
         let truncated_bytes = if bytes.len() > MAX_RESPONSE_BYTES {

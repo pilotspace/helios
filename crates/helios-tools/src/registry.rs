@@ -59,6 +59,13 @@ impl ToolRegistry {
         reg.register_builtin("WebFetch", Arc::new(crate::tools::WebFetch));
         // WebSearch always available — read-only web search.
         reg.register_builtin("WebSearch", Arc::new(crate::tools::WebSearch));
+        // Office format tools — read/write for DOCX, XLSX, PDF, and Jupyter notebooks.
+        reg.register_builtin("DocxRead", Arc::new(crate::tools::DocxReadTool));
+        reg.register_builtin("DocxWrite", Arc::new(crate::tools::DocxWriteTool));
+        reg.register_builtin("XlsxRead", Arc::new(crate::tools::XlsxReadTool));
+        reg.register_builtin("XlsxWrite", Arc::new(crate::tools::XlsxWriteTool));
+        reg.register_builtin("PdfRead", Arc::new(crate::tools::PdfReadTool));
+        reg.register_builtin("NbRead", Arc::new(crate::tools::NbReadTool));
         reg
     }
 
@@ -228,9 +235,10 @@ mod tests {
     }
 
     #[test]
-    fn test_registry_with_defaults_true_registers_all_eight() {
-        // scratchpad_required=true registers all 8 builtins:
-        // Read, Write, Edit, Grep, Bash, WebFetch, WebSearch.
+    fn test_registry_with_defaults_true_registers_all_thirteen() {
+        // scratchpad_required=true registers all 13 builtins:
+        // Read, Write, Edit, Grep, Bash, WebFetch, WebSearch,
+        // DocxRead, DocxWrite, XlsxRead, XlsxWrite, PdfRead, NbRead.
         let reg = ToolRegistry::with_defaults(true);
         assert!(reg.resolve("Read").is_some(), "Read must register");
         assert!(reg.resolve("Write").is_some(), "Write must register");
@@ -238,7 +246,22 @@ mod tests {
         assert!(reg.resolve("Grep").is_some(), "Grep must register");
         assert!(reg.resolve("Bash").is_some(), "Bash must register");
         assert!(reg.resolve("WebFetch").is_some(), "WebFetch must register");
-        assert!(reg.resolve("WebSearch").is_some(), "WebSearch must register");
+        assert!(
+            reg.resolve("WebSearch").is_some(),
+            "WebSearch must register"
+        );
+        assert!(reg.resolve("DocxRead").is_some(), "DocxRead must register");
+        assert!(
+            reg.resolve("DocxWrite").is_some(),
+            "DocxWrite must register"
+        );
+        assert!(reg.resolve("XlsxRead").is_some(), "XlsxRead must register");
+        assert!(
+            reg.resolve("XlsxWrite").is_some(),
+            "XlsxWrite must register"
+        );
+        assert!(reg.resolve("PdfRead").is_some(), "PdfRead must register");
+        assert!(reg.resolve("NbRead").is_some(), "NbRead must register");
     }
 
     #[test]

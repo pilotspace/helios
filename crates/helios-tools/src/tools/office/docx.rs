@@ -1,6 +1,6 @@
 //! `DocxReadTool` + `DocxWriteTool` — DOCX parse/write via `docx-rs`.
 //!
-//! # DocxReadTool
+//! # `DocxReadTool`
 //!
 //! Parses a DOCX file and extracts a typed JSON tree containing:
 //! - headings (level + text)
@@ -10,7 +10,7 @@
 //!
 //! Size limit: 10 MB (enforced by [`super::size_guard`]).
 //!
-//! # DocxWriteTool
+//! # `DocxWriteTool`
 //!
 //! Accepts the same JSON tree shape produced by `DocxReadTool` and emits a
 //! valid `.docx` file. The output path is written to the filesystem; the
@@ -26,7 +26,6 @@ use async_trait::async_trait;
 use docx_rs::{Docx, Paragraph, Run, Table, TableCell, TableRow, read_docx};
 use futures::stream::{self, BoxStream};
 use helios_core::error::{HeliosError, HeliosResult, ToolError};
-use helios_core::id::ToolCallId;
 use helios_core::tool::{ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::Tool;
 use serde::{Deserialize, Serialize};
@@ -137,7 +136,7 @@ impl Tool for DocxReadTool {
     }
 
     async fn run(&self, input: Value, ctx: ToolCtx) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let finished = match docx_read_body(input, &ctx).await {
@@ -253,10 +252,12 @@ fn detect_heading_level(p: &docx_rs::Paragraph) -> Option<u8> {
 }
 
 fn detect_list_level(p: &docx_rs::Paragraph) -> Option<u8> {
-    p.property
-        .numbering_property
-        .as_ref()
-        .map(|np| np.id.as_ref().map_or(0, |_| 0))
+    p.property.numbering_property.as_ref().map(|np| {
+        np.level
+            .as_ref()
+            .and_then(|lvl| lvl.val.try_into().ok())
+            .unwrap_or(0)
+    })
 }
 
 fn extract_table_row(row: &docx_rs::TableRow) -> Vec<String> {
@@ -318,7 +319,7 @@ impl Tool for DocxWriteTool {
     }
 
     async fn run(&self, input: Value, ctx: ToolCtx) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let finished = match docx_write_body(input, &ctx).await {

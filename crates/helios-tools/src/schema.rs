@@ -101,7 +101,7 @@ pub const SCHEMA_BASH_SRC: &str = r#"{
     }
 }"#;
 
-/// WebFetch — `{url, max_length?}` for HTTP content retrieval.
+/// `WebFetch` — `{url, max_length?}` for HTTP content retrieval.
 pub const SCHEMA_WEB_FETCH_SRC: &str = r#"{
     "$schema": "http://json-schema.org/draft-07/schema#",
     "type": "object",
@@ -113,7 +113,7 @@ pub const SCHEMA_WEB_FETCH_SRC: &str = r#"{
     }
 }"#;
 
-/// WebSearch — `{query, num_results?}` for web search.
+/// `WebSearch` — `{query, num_results?}` for web search.
 pub const SCHEMA_WEB_SEARCH_SRC: &str = r#"{
     "$schema": "http://json-schema.org/draft-07/schema#",
     "type": "object",

@@ -12,7 +12,6 @@
 use async_trait::async_trait;
 use futures::stream::{self, BoxStream};
 use helios_core::error::{HeliosError, HeliosResult, ToolError};
-use helios_core::id::ToolCallId;
 use helios_core::tool::{ToolCtx, ToolEvent, ToolResult, ToolSchema};
 use helios_core::traits::Tool;
 use serde::{Deserialize, Serialize};
@@ -57,7 +56,7 @@ pub struct NotebookCell {
 pub struct CellOutput {
     /// Output type: `"stream"`, `"execute_result"`, `"display_data"`, `"error"`.
     pub output_type: String,
-    /// Text content (for stream / execute_result outputs).
+    /// Text content (for stream / `execute_result` outputs).
     pub text: Option<String>,
 }
 
@@ -111,6 +110,7 @@ pub enum CellDiffOp {
 ///
 /// Uses a simple position-wise comparison (no LCS). For Phase 18 this is
 /// sufficient; a proper Myers diff is deferred to v1.2.
+#[must_use]
 pub fn nb_diff(old: &Notebook, new: &Notebook) -> Vec<CellDiffOp> {
     let mut ops = Vec::new();
     let old_len = old.cells.len();
@@ -152,15 +152,23 @@ pub fn nb_diff(old: &Notebook, new: &Notebook) -> Vec<CellDiffOp> {
 // ---------------------------------------------------------------------------
 
 /// Parse raw `.ipynb` JSON bytes into a `Notebook`. Sync.
+///
+/// # Errors
+///
+/// Returns `HeliosError::Tool(ToolError::MemoryError(_))` if the bytes are
+/// not valid JSON or if required fields (`nbformat`, `cells`) are missing or
+/// have an unexpected type.
 pub fn parse_notebook(bytes: &[u8]) -> HeliosResult<Notebook> {
     let raw: Value = serde_json::from_slice(bytes)
         .map_err(|e| HeliosError::Tool(ToolError::MemoryError(format!("ipynb JSON: {e}"))))?;
 
-    let nbformat = raw["nbformat"]
-        .as_u64()
-        .ok_or_else(|| HeliosError::Tool(ToolError::MemoryError("missing nbformat".into())))?
-        as u32;
-    let nbformat_minor = raw["nbformat_minor"].as_u64().unwrap_or(0) as u32;
+    let nbformat = u32::try_from(
+        raw["nbformat"]
+            .as_u64()
+            .ok_or_else(|| HeliosError::Tool(ToolError::MemoryError("missing nbformat".into())))?,
+    )
+    .unwrap_or(4);
+    let nbformat_minor = u32::try_from(raw["nbformat_minor"].as_u64().unwrap_or(0)).unwrap_or(0);
     let metadata = raw["metadata"].clone();
 
     let raw_cells = raw["cells"]
@@ -207,7 +215,9 @@ fn parse_cell(raw: &Value) -> HeliosResult<NotebookCell> {
         _ => String::new(),
     };
 
-    let execution_count = raw["execution_count"].as_u64().map(|n| n as u32);
+    let execution_count = raw["execution_count"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok());
     let metadata = raw["metadata"].clone();
 
     let outputs = if let Some(arr) = raw["outputs"].as_array() {
@@ -294,7 +304,7 @@ impl Tool for NbReadTool {
     }
 
     async fn run(&self, input: Value, ctx: ToolCtx) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let finished = match nb_read_body(input, &ctx).await {

@@ -2,7 +2,7 @@
 //!
 //! Matches Claude Code's `WebSearch` tool for competitive parity.
 //! Uses Tavily Search API (structured JSON results with relevance scoring)
-//! when `TAVILY_API_KEY` is set, falls back to DuckDuckGo HTML scraping.
+//! when `TAVILY_API_KEY` is set, falls back to `DuckDuckGo` HTML scraping.
 
 use async_trait::async_trait;
 use futures::stream::{self, BoxStream};
@@ -26,9 +26,10 @@ fn default_num_results() -> usize {
     DEFAULT_NUM_RESULTS
 }
 
-/// `WebSearch` tool — search the web via Tavily API or DuckDuckGo fallback.
+/// `WebSearch` tool — search the web via Tavily API or `DuckDuckGo` fallback.
 pub struct WebSearch;
 
+#[allow(clippy::needless_pass_by_value)]
 fn make_result(call_id: ToolCallId, content: String, is_error: bool) -> ToolEvent {
     ToolEvent::Finished {
         call_id,
@@ -101,9 +102,12 @@ async fn search_tavily(
 
     let mut output = format!("Search results for \"{query}\":\n\n");
 
+    #[allow(clippy::collapsible_if)]
     if let Some(answer) = &tavily.answer {
         if !answer.is_empty() {
-            output.push_str(&format!("**Summary:** {answer}\n\n"));
+            output.push_str("**Summary:** ");
+            output.push_str(answer);
+            output.push_str("\n\n");
         }
     }
 
@@ -111,14 +115,17 @@ async fn search_tavily(
         output.push_str("No results found.");
     } else {
         for (i, r) in tavily.results.iter().enumerate() {
-            output.push_str(&format!("{}. {}\n   {}\n", i + 1, r.title, r.url));
+            use std::fmt::Write as _;
+            let _ = write!(output, "{}. {}\n   {}\n", i + 1, r.title, r.url);
             if !r.content.is_empty() {
                 let snippet = if r.content.len() > 300 {
                     format!("{}...", &r.content[..297])
                 } else {
                     r.content.clone()
                 };
-                output.push_str(&format!("   {snippet}\n"));
+                output.push_str("   ");
+                output.push_str(&snippet);
+                output.push('\n');
             }
             output.push('\n');
         }
@@ -144,21 +151,21 @@ fn extract_ddg_results(html: &str, max_results: usize) -> Vec<(String, String, S
 
         let href_start = html[..link_start].rfind("href=\"").map(|i| i + 6);
         let href = if let Some(hs) = href_start {
-            let href_end = html[hs..].find('"').map(|i| hs + i).unwrap_or(hs);
+            let href_end = html[hs..].find('"').map_or(hs, |i| hs + i);
             html[hs..href_end].to_string()
         } else {
             String::new()
         };
 
-        let tag_end = html[link_start..].find('>').map(|i| link_start + i + 1).unwrap_or(link_start);
-        let close_a = html[tag_end..].find("</a>").map(|i| tag_end + i).unwrap_or(tag_end);
+        let tag_end = html[link_start..].find('>').map_or(link_start, |i| link_start + i + 1);
+        let close_a = html[tag_end..].find("</a>").map_or(tag_end, |i| tag_end + i);
         let title = strip_tags(&html[tag_end..close_a]);
 
         let snippet_marker = "class=\"result__snippet\"";
         let snippet = if let Some(snip_start) = html[close_a..].find(snippet_marker) {
             let snip_start = close_a + snip_start;
-            let snip_tag_end = html[snip_start..].find('>').map(|i| snip_start + i + 1).unwrap_or(snip_start);
-            let snip_close = html[snip_tag_end..].find("</").map(|i| snip_tag_end + i).unwrap_or(snip_tag_end);
+            let snip_tag_end = html[snip_start..].find('>').map_or(snip_start, |i| snip_start + i + 1);
+            let snip_close = html[snip_tag_end..].find("</").map_or(snip_tag_end, |i| snip_tag_end + i);
             strip_tags(&html[snip_tag_end..snip_close])
         } else {
             String::new()
@@ -212,10 +219,13 @@ async fn search_ddg(
     if results.is_empty() {
         output.push_str("No results found.");
     } else {
+        use std::fmt::Write as _;
         for (i, (title, url, snippet)) in results.iter().enumerate() {
-            output.push_str(&format!("{}. {}\n   {}\n", i + 1, title, url));
+            let _ = write!(output, "{}. {}\n   {}\n", i + 1, title, url);
             if !snippet.is_empty() {
-                output.push_str(&format!("   {snippet}\n"));
+                output.push_str("   ");
+                output.push_str(snippet);
+                output.push('\n');
             }
             output.push('\n');
         }
@@ -232,7 +242,7 @@ fn strip_tags(html: &str) -> String {
             '<' => in_tag = true,
             '>' => in_tag = false,
             _ if !in_tag => result.push(ch),
-            _ => {}
+            _ => {},
         }
     }
     result
@@ -258,11 +268,10 @@ impl Tool for WebSearch {
     fn schema(&self) -> ToolSchema {
         ToolSchema {
             name: "WebSearch".into(),
-            description:
-                "Search the web for information. Returns titles, URLs, and snippets \
+            description: "Search the web for information. Returns titles, URLs, and snippets \
                  from search results. Uses Tavily API when TAVILY_API_KEY is set, \
                  otherwise falls back to DuckDuckGo."
-                    .into(),
+                .into(),
             input_schema: serde_json::from_str(crate::schema::SCHEMA_WEB_SEARCH_SRC)
                 .expect("SCHEMA_WEB_SEARCH_SRC must be valid JSON"),
         }
@@ -281,7 +290,7 @@ impl Tool for WebSearch {
         input: serde_json::Value,
         ctx: ToolCtx,
     ) -> HeliosResult<BoxStream<'static, ToolEvent>> {
-        let call_id = ctx.call_id.unwrap_or_else(ToolCallId::new);
+        let call_id = ctx.call_id.unwrap_or_default();
         let started = ToolEvent::Started { call_id };
 
         let parsed: WebSearchInput = serde_json::from_value(input).map_err(|e| {
@@ -301,13 +310,10 @@ impl Tool for WebSearch {
         {
             Ok(c) => c,
             Err(e) => {
-                let finished = make_result(
-                    call_id,
-                    format!("Failed to create HTTP client: {e}"),
-                    true,
-                );
+                let finished =
+                    make_result(call_id, format!("Failed to create HTTP client: {e}"), true);
                 return Ok(Box::pin(stream::iter(vec![started, finished])));
-            }
+            },
         };
 
         // Try Tavily first if API key is available, fall back to DuckDuckGo
@@ -322,7 +328,7 @@ impl Tool for WebSearch {
                         "Tavily search failed, falling back to DuckDuckGo: {e}"
                     );
                     search_ddg(&client, &query, max_results).await
-                }
+                },
             }
         } else {
             search_ddg(&client, &query, max_results).await
