@@ -34,6 +34,7 @@ import { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 import { AboutSection } from "./AboutSection";
 import { SchedulePanel } from "./SchedulePanel";
 import { ExportSection } from "./ExportSection";
+import { ProjectsSection } from "./ProjectsSection";
 import { useContextualTip } from "@/hooks/use-contextual-tip";
 import { ContextualTip } from "@/components/onboarding/ContextualTip";
 import { useSessionStore } from "@/stores/session-store";
@@ -220,28 +221,6 @@ function DefaultModelPlaceholder() {
   );
 }
 
-function ProjectsPlaceholder() {
-  return (
-    <div className="flex flex-col gap-[24px]">
-      <h2
-        className="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em]"
-        style={{ color: "var(--fg-primary,#F5F1EB)" }}
-      >
-        Manage Projects
-      </h2>
-      <div
-        className="rounded-[12px] border border-[var(--border-subtle,#2A2724)] p-[16px] text-[14px]"
-        style={{
-          backgroundColor: "var(--bg-raised,#24211E)",
-          color: "var(--fg-secondary,#A8A29A)",
-        }}
-      >
-        Project management will be available in Plan 07.
-      </div>
-    </div>
-  );
-}
-
 function McpPlaceholder() {
   return (
     <div
@@ -375,7 +354,7 @@ const NAV_CONFIG = [
       {
         id: "projects",
         label: "Manage Projects",
-        component: <ProjectsPlaceholder />,
+        component: <ProjectsSection />,
       },
     ],
   },
