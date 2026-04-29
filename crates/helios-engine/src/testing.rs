@@ -246,6 +246,11 @@ impl RecordingSink {
     }
 
     /// Snapshot the accumulated events (clones the inner vec).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the inner mutex is poisoned.
+    #[must_use]
     pub fn snapshot(&self) -> Vec<AgentEvent> {
         self.events
             .lock()

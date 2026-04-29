@@ -337,6 +337,7 @@ impl SubagentRuntime {
     /// # Errors
     ///
     /// Returns [`HeliosError`] if the model or memory port returns an error.
+    #[allow(clippy::too_many_lines)]
     pub async fn spawn(
         &self,
         parent_session: SessionId,
@@ -352,7 +353,7 @@ impl SubagentRuntime {
         // the guard BEFORE the first .await.  The `await_holding_lock` lint
         // enforces this at compile time (lib.rs:3).
         let session_sema: Arc<Semaphore> = {
-            let mut map = self.per_session.lock().unwrap_or_else(|p| p.into_inner());
+            let mut map = self.per_session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             Arc::clone(
                 map.entry(parent_session)
                     .or_insert_with(|| Arc::new(Semaphore::new(Self::PER_SESSION_CAP))),
@@ -362,7 +363,7 @@ impl SubagentRuntime {
 
         let _per_permit = tokio::select! {
             biased;
-            _ = cancel.cancelled() => {
+            () = cancel.cancelled() => {
                 return Ok(cancelled_summary(&brief, started));
             }
             permit = session_sema.clone().acquire_owned() => {
@@ -377,7 +378,7 @@ impl SubagentRuntime {
         // ── 2. Acquire global permit ───────────────────────────────────────
         let _global_permit = tokio::select! {
             biased;
-            _ = cancel.cancelled() => {
+            () = cancel.cancelled() => {
                 return Ok(cancelled_summary(&brief, started));
             }
             permit = Arc::clone(&self.global_sema).acquire_owned() => {
@@ -403,7 +404,7 @@ impl SubagentRuntime {
 
         let stream_result = tokio::select! {
             biased;
-            _ = cancel.cancelled() => {
+            () = cancel.cancelled() => {
                 return Ok(cancelled_summary(&brief, started));
             }
             r = self.model.stream(req, child_cancel) => r
@@ -429,7 +430,7 @@ impl SubagentRuntime {
         loop {
             tokio::select! {
                 biased;
-                _ = cancel.cancelled() => {
+                () = cancel.cancelled() => {
                     return Ok(cancelled_summary(&brief, started));
                 }
                 item = stream.next() => {
@@ -458,7 +459,7 @@ impl SubagentRuntime {
 
         let lsn = tokio::select! {
             biased;
-            _ = cancel.cancelled() => {
+            () = cancel.cancelled() => {
                 return Ok(cancelled_summary(&brief, started));
             }
             r = self.memory.project_by_conversation(parent_session, child_conv, &tag_event) => r?
@@ -517,7 +518,7 @@ fn build_model_request(brief: &SubagentBrief) -> ModelRequest {
 /// - Task text (visible in memory recall).
 /// - `recipe_kind` (first allowed recipe, stringified).
 /// - `parent_conversation` (cross-reference for the parent Reflect phase).
-/// - `child_conversation` (the child's own ConversationId).
+/// - `child_conversation` (the child's own [`ConversationId`]).
 ///
 /// Using [`AgentEvent::UserPrompt`] is the lightest available variant that
 /// carries free-form text; a dedicated `SubagentEpisode` variant will follow
@@ -531,8 +532,7 @@ fn build_tag_event(
     let recipe_kind = brief
         .allowed_recipes
         .first()
-        .map(|r| format!("{r:?}"))
-        .unwrap_or_else(|| "None".into());
+        .map_or_else(|| "None".into(), |r| format!("{r:?}"));
 
     let payload = serde_json::json!({
         "subagent_name":        brief.name,

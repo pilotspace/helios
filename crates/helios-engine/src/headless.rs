@@ -158,11 +158,7 @@ impl HeadlessOutcome {
         });
         Self {
             task_id,
-            success: outcome
-                .final_verify
-                .as_ref()
-                .map(|r| r.passed)
-                .unwrap_or(true),
+            success: outcome.final_verify.as_ref().is_none_or(|r| r.passed),
             summary,
             turns: 0, // populated from session metadata if needed
         }

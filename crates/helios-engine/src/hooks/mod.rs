@@ -162,7 +162,7 @@ impl CommandHookEngine {
             let total = configs.len();
             for (cfg_idx, cfg) in configs.iter().enumerate() {
                 let matcher_str = cfg.matcher.clone();
-                let priority = (total - cfg_idx) as i32;
+                let priority = i32::try_from(total - cfg_idx).unwrap_or(i32::MAX);
                 for entry in &cfg.hooks {
                     if entry.kind != "command" {
                         // v1 only supports command handlers; skip others.
