@@ -33,7 +33,7 @@ pub fn compute_diff(old: &[u8], new: &[u8], from: VersionRef, to: VersionRef) ->
         match change.tag() {
             ChangeTag::Insert => lines_added += 1,
             ChangeTag::Delete => lines_removed += 1,
-            ChangeTag::Equal => {}
+            ChangeTag::Equal => {},
         }
     }
 
@@ -94,7 +94,10 @@ mod tests {
         let content = b"line1\nline2\nline3\n";
         let plan = compute_diff(content, content, from, to);
 
-        assert!(plan.hunks.is_empty(), "identical content should produce zero hunks");
+        assert!(
+            plan.hunks.is_empty(),
+            "identical content should produce zero hunks"
+        );
         assert_eq!(plan.lines_added, 0);
         assert_eq!(plan.lines_removed, 0);
         assert_eq!(plan.from, from);

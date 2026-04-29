@@ -92,8 +92,7 @@ fn open_or_init(repo_path: &Path) -> Result<gix::ThreadSafeRepository, VcsError>
             .map_err(|e| VcsError::GitError(format!("failed to open artifact repo: {e}")))
     } else {
         // New repo — create with worktree.
-        std::fs::create_dir_all(repo_path)
-            .map_err(VcsError::IoError)?;
+        std::fs::create_dir_all(repo_path).map_err(VcsError::IoError)?;
         gix::ThreadSafeRepository::init(
             repo_path,
             gix::create::Kind::WithWorktree,
@@ -140,8 +139,7 @@ impl ArtifactStore for GixArtifactStore {
             commit_artifact_sync(&repo_handle, &artifact_id, &content, &message)
         })
         .await
-        .map_err(|e| VcsError::GitError(format!("spawn_blocking join error: {e}")))?
-        ?;
+        .map_err(|e| VcsError::GitError(format!("spawn_blocking join error: {e}")))??;
 
         Ok(version)
     }
@@ -151,12 +149,10 @@ impl ArtifactStore for GixArtifactStore {
         let repo_handle = self.repo.clone();
         let artifact_id = artifact_id.to_owned();
 
-        let versions = tokio::task::spawn_blocking(move || {
-            list_versions_sync(&repo_handle, &artifact_id)
-        })
-        .await
-        .map_err(|e| VcsError::GitError(format!("spawn_blocking join error: {e}")))?
-        ?;
+        let versions =
+            tokio::task::spawn_blocking(move || list_versions_sync(&repo_handle, &artifact_id))
+                .await
+                .map_err(|e| VcsError::GitError(format!("spawn_blocking join error: {e}")))??;
 
         Ok(versions)
     }
@@ -171,12 +167,10 @@ impl ArtifactStore for GixArtifactStore {
         let repo_handle = self.repo.clone();
         let artifact_id = artifact_id.to_owned();
 
-        let plan = tokio::task::spawn_blocking(move || {
-            diff_sync(&repo_handle, &artifact_id, from, to)
-        })
-        .await
-        .map_err(|e| VcsError::GitError(format!("spawn_blocking join error: {e}")))?
-        ?;
+        let plan =
+            tokio::task::spawn_blocking(move || diff_sync(&repo_handle, &artifact_id, from, to))
+                .await
+                .map_err(|e| VcsError::GitError(format!("spawn_blocking join error: {e}")))??;
 
         Ok(plan)
     }
@@ -320,8 +314,7 @@ fn list_versions_sync(
         .map_err(|e| VcsError::GitError(format!("rev_walk: {e}")))?;
 
     for info_result in walk {
-        let info = info_result
-            .map_err(|e| VcsError::GitError(format!("rev_walk iter: {e}")))?;
+        let info = info_result.map_err(|e| VcsError::GitError(format!("rev_walk iter: {e}")))?;
 
         let commit_id = info.id;
         let commit_obj = repo
@@ -371,10 +364,7 @@ fn list_versions_sync(
 /// slash-separated path.
 fn tree_contains_path(_repo: &gix::Repository, tree: &gix::Tree<'_>, path: &str) -> bool {
     // Use the tree's lookup to find the entry by walking path components.
-    tree.lookup_entry_by_path(path)
-        .ok()
-        .flatten()
-        .is_some()
+    tree.lookup_entry_by_path(path).ok().flatten().is_some()
 }
 
 /// Read the blob content for an artifact at a specific commit version.
@@ -506,9 +496,7 @@ mod tests {
             .lookup_entry_by_path("rt/content")
             .expect("lookup ok")
             .expect("entry exists");
-        let blob = repo
-            .find_object(entry.object_id())
-            .expect("find blob");
+        let blob = repo.find_object(entry.object_id()).expect("find blob");
         assert_eq!(blob.data.as_slice(), content.as_slice());
     }
 
@@ -562,7 +550,11 @@ mod tests {
         let n = 5;
         for i in 0..n {
             store
-                .commit_artifact("counted", format!("v{i}").as_bytes(), &format!("commit {i}"))
+                .commit_artifact(
+                    "counted",
+                    format!("v{i}").as_bytes(),
+                    &format!("commit {i}"),
+                )
                 .await
                 .expect("commit");
         }

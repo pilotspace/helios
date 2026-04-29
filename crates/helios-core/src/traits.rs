@@ -271,9 +271,9 @@ pub trait MemoryPort: Send + Sync + 'static {
         conversation_id: ConversationId,
     ) -> std::sync::Arc<dyn ScratchpadPort>;
 
-    /// Convenience recall scoped to a conversation. Sets
-    /// [`RecallQuery::conversation_id`] before delegating to
-    /// [`MemoryPort::recall`].
+    /// Convenience recall scoped to a conversation. Implementors should
+    /// set [`RecallQuery::conversation_id`] before executing; Task 3 stubs
+    /// delegate to [`MemoryPort::recall`] without modification.
     async fn recall_by_conversation(
         &self,
         conversation_id: ConversationId,
