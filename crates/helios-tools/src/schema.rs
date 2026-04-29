@@ -113,6 +113,17 @@ pub const SCHEMA_WEB_FETCH_SRC: &str = r#"{
     }
 }"#;
 
+/// `FileOutline` — `{path}` — returns symbol outline for a source file.
+pub const SCHEMA_FILE_OUTLINE_SRC: &str = r#"{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["path"],
+    "properties": {
+        "path": { "type": "string", "minLength": 1 }
+    }
+}"#;
+
 /// `WebSearch` — `{query, num_results?}` for web search.
 pub const SCHEMA_WEB_SEARCH_SRC: &str = r#"{
     "$schema": "http://json-schema.org/draft-07/schema#",
@@ -145,6 +156,7 @@ static SCHEMA_GREP: OnceLock<Validator> = OnceLock::new();
 static SCHEMA_BASH: OnceLock<Validator> = OnceLock::new();
 static SCHEMA_WEB_FETCH: OnceLock<Validator> = OnceLock::new();
 static SCHEMA_WEB_SEARCH: OnceLock<Validator> = OnceLock::new();
+static SCHEMA_FILE_OUTLINE: OnceLock<Validator> = OnceLock::new();
 
 /// Return the compiled draft-07 [`Validator`] for the `Read` tool. Compiles
 /// once per process.
@@ -187,6 +199,12 @@ pub fn schema_web_fetch() -> &'static Validator {
 #[must_use]
 pub fn schema_web_search() -> &'static Validator {
     SCHEMA_WEB_SEARCH.get_or_init(|| compile(SCHEMA_WEB_SEARCH_SRC))
+}
+
+/// Return the compiled draft-07 [`Validator`] for the `FileOutline` tool.
+#[must_use]
+pub fn schema_file_outline() -> &'static Validator {
+    SCHEMA_FILE_OUTLINE.get_or_init(|| compile(SCHEMA_FILE_OUTLINE_SRC))
 }
 
 /// Validate `input` against `schema`. On failure returns

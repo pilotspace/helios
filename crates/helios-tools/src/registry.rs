@@ -66,6 +66,8 @@ impl ToolRegistry {
         reg.register_builtin("XlsxWrite", Arc::new(crate::tools::XlsxWriteTool));
         reg.register_builtin("PdfRead", Arc::new(crate::tools::PdfReadTool));
         reg.register_builtin("NbRead", Arc::new(crate::tools::NbReadTool));
+        // Phase 15 code-intelligence — symbol outline via tree-sitter.
+        reg.register_builtin("FileOutline", Arc::new(crate::tools::FileOutline));
         reg
     }
 
@@ -235,10 +237,10 @@ mod tests {
     }
 
     #[test]
-    fn test_registry_with_defaults_true_registers_all_thirteen() {
-        // scratchpad_required=true registers all 13 builtins:
+    fn test_registry_with_defaults_true_registers_all_fourteen() {
+        // scratchpad_required=true registers all 14 builtins:
         // Read, Write, Edit, Grep, Bash, WebFetch, WebSearch,
-        // DocxRead, DocxWrite, XlsxRead, XlsxWrite, PdfRead, NbRead.
+        // DocxRead, DocxWrite, XlsxRead, XlsxWrite, PdfRead, NbRead, FileOutline.
         let reg = ToolRegistry::with_defaults(true);
         assert!(reg.resolve("Read").is_some(), "Read must register");
         assert!(reg.resolve("Write").is_some(), "Write must register");
@@ -262,6 +264,10 @@ mod tests {
         );
         assert!(reg.resolve("PdfRead").is_some(), "PdfRead must register");
         assert!(reg.resolve("NbRead").is_some(), "NbRead must register");
+        assert!(
+            reg.resolve("FileOutline").is_some(),
+            "FileOutline must register"
+        );
     }
 
     #[test]

@@ -18,8 +18,9 @@ test-util = ["helios-core/testing"]
 mcp = ["dep:helios-mcp"]
 
 [dependencies]
-helios-core   = { path = "../helios-core" }
-helios-mcp    = { path = "../helios-mcp", optional = true }
+helios-core        = { path = "../helios-core" }
+helios-mcp         = { path = "../helios-mcp", optional = true }
+helios-treesitter  = { path = "../helios-treesitter" }
 async-stream  = { workspace = true }
 async-trait   = { workspace = true }
 futures       = { workspace = true }

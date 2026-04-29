@@ -8,6 +8,7 @@
 //! the plaintext fallback is used (line-window chunking, empty outline).
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -173,6 +174,61 @@ impl ParserRegistry {
             .into_iter()
             .find(|d| d.byte_range.contains(&byte_offset))
             .map(|d| d.byte_range))
+    }
+
+    /// Async wrapper for [`Self::outline`]. Spawns the CPU-bound parse on the
+    /// blocking thread pool via [`tokio::task::spawn_blocking`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::TsError::ParseFailed`] from the language plugin.
+    pub async fn outline_async(self: Arc<Self>, path: std::path::PathBuf, content: String) -> TsResult<Outline> {
+        tokio::task::spawn_blocking(move || self.outline(&path, &content))
+            .await
+            .map_err(|e| crate::error::TsError::ParseFailed {
+                path: None,
+                reason: format!("spawn_blocking join error: {e}"),
+            })?
+    }
+
+    /// Async wrapper for [`Self::chunks`]. Spawns the CPU-bound parse on the
+    /// blocking thread pool.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::TsError::ParseFailed`] from the language plugin.
+    pub async fn chunks_async(
+        self: Arc<Self>,
+        path: std::path::PathBuf,
+        content: String,
+        target_tokens: usize,
+    ) -> TsResult<Vec<Chunk>> {
+        tokio::task::spawn_blocking(move || self.chunks(&path, &content, target_tokens))
+            .await
+            .map_err(|e| crate::error::TsError::ParseFailed {
+                path: None,
+                reason: format!("spawn_blocking join error: {e}"),
+            })?
+    }
+
+    /// Async wrapper for [`Self::defn_at`]. Spawns the CPU-bound parse on the
+    /// blocking thread pool.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::TsError::ParseFailed`] from the language plugin.
+    pub async fn defn_at_async(
+        self: Arc<Self>,
+        path: std::path::PathBuf,
+        content: String,
+        byte_offset: usize,
+    ) -> TsResult<Option<Range<usize>>> {
+        tokio::task::spawn_blocking(move || self.defn_at(&path, &content, byte_offset))
+            .await
+            .map_err(|e| crate::error::TsError::ParseFailed {
+                path: None,
+                reason: format!("spawn_blocking join error: {e}"),
+            })?
     }
 
     /// Return the set of registered language ids.
