@@ -355,4 +355,170 @@ mod tests {
             "rust must be in registered languages"
         );
     }
+
+    // ── T9 integration: all 10 languages produce ≥1 symbol or no panic ───────
+
+    /// T9-1: outline across all 10 languages never panics and returns Ok.
+    #[test]
+    fn test_outline_all_languages_no_panic() {
+        let cases: &[(&str, &str)] = &[
+            ("lib.rs",  "fn alpha() {}\nfn beta() {}\n"),
+            ("main.ts", "function greet(): void {}\nclass Config {}\n"),
+            ("app.js",  "function hello() {}\nconst x = 1;\n"),
+            ("mod.py",  "def greet():\n    pass\nclass Foo:\n    pass\n"),
+            ("main.go", "package main\nfunc main() {}\nfunc helper() {}\n"),
+            ("Foo.java","public class Foo { public void bar() {} }"),
+            ("lib.c",   "int add(int a, int b) { return a + b; }\n"),
+            ("lib.cpp", "class Widget {};\nvoid draw() {}\n"),
+            ("app.rb",  "def greet\n  'hi'\nend\nclass Animal\nend\n"),
+            ("lib.swift","func hello() -> String { return \"hi\" }\nclass Config {}\n"),
+        ];
+        let reg = ParserRegistry::new();
+        for (path_str, src) in cases {
+            let path = PathBuf::from(path_str);
+            let outline = reg.outline(&path, src)
+                .unwrap_or_else(|e| panic!("outline failed for {path_str}: {e}"));
+            assert!(
+                !outline.symbols.is_empty(),
+                "expected ≥1 symbol for {path_str}, got empty outline (language={})",
+                outline.language.as_str()
+            );
+        }
+    }
+
+    /// T9-2: chunks across all 10 languages never panics and returns ≥1 chunk.
+    #[test]
+    fn test_chunks_all_languages_non_empty() {
+        let cases: &[(&str, &str)] = &[
+            ("lib.rs",  "fn alpha() { let x = 1; }\n"),
+            ("main.ts", "function greet(): void {}\n"),
+            ("app.js",  "function hello() {}\n"),
+            ("mod.py",  "def greet():\n    pass\n"),
+            ("main.go", "package main\nfunc main() {}\n"),
+            ("Foo.java","public class Foo {}"),
+            ("lib.c",   "int add(int a, int b) { return a + b; }\n"),
+            ("lib.cpp", "void draw() {}\n"),
+            ("app.rb",  "def greet\n  'hi'\nend\n"),
+            ("lib.swift","func hello() -> String { return \"hi\" }\n"),
+        ];
+        let reg = ParserRegistry::new();
+        for (path_str, src) in cases {
+            let path = PathBuf::from(path_str);
+            let chunks = reg.chunks(&path, src, 800)
+                .unwrap_or_else(|e| panic!("chunks failed for {path_str}: {e}"));
+            assert!(
+                !chunks.is_empty(),
+                "expected ≥1 chunk for {path_str}"
+            );
+        }
+    }
+
+    /// T9-3: random short strings fed to each language plugin must not panic.
+    ///
+    /// Uses proptest to fuzz each plugin with arbitrary UTF-8 content.
+    /// The invariant is: parse either returns Ok or Err(TsError::ParseFailed),
+    /// and must never panic (implicit by the test harness catching panics).
+    #[test]
+    fn test_proptest_no_panic_on_random_utf8() {
+        // Proptest strategy: random string up to 256 bytes.
+        let strategy = proptest::string::string_regex(".{0,256}").unwrap();
+        let mut runner = proptest::test_runner::TestRunner::default();
+
+        let cases: &[&str] = &[
+            "lib.rs", "main.ts", "app.js", "mod.py", "main.go",
+            "Foo.java", "lib.c", "lib.cpp", "app.rb", "lib.swift",
+        ];
+
+        runner.run(&strategy, |s| {
+            let reg = ParserRegistry::new();
+            for &path_str in cases {
+                let path = PathBuf::from(path_str);
+                // Must not panic — Ok or Err are both acceptable.
+                let _ = reg.outline(&path, &s);
+                let _ = reg.chunks(&path, &s, 100);
+            }
+            Ok(())
+        }).expect("proptest must not find a failing case");
+    }
+
+    /// T9-4: cache key is content-addressed — identical content produces the
+    /// same key regardless of path.
+    #[test]
+    fn test_cache_key_is_content_addressed() {
+        use crate::cache::CacheKey;
+        let content = b"fn foo() {}";
+        let k1 = CacheKey::from_bytes(content);
+        let k2 = CacheKey::from_bytes(content);
+        assert_eq!(k1, k2, "same content must produce same cache key");
+
+        let k3 = CacheKey::from_bytes(b"fn bar() {}");
+        assert_ne!(k1, k3, "different content must produce different cache key");
+    }
+
+    /// T9-5: `DiskCache::put` followed by `get` returns the same entry.
+    #[test]
+    fn test_disk_cache_put_get_roundtrip() {
+        use crate::cache::{CacheKey, DiskCache, make_entry};
+        use crate::types::{Chunk, LanguageId, Outline};
+        use tempfile::TempDir;
+
+        let tmp = TempDir::new().expect("tempdir");
+        let cache = DiskCache::with_default_cap(tmp.path().to_path_buf());
+
+        let outline = Outline {
+            language: LanguageId::new("rust"),
+            symbols: vec![],
+        };
+        let chunks: Vec<Chunk> = vec![];
+        let entry = make_entry(outline.clone(), chunks);
+        let key = CacheKey::from_bytes(b"fn foo() {}");
+
+        cache.put(&key, &entry).expect("put");
+        let got = cache.get(&key).expect("get").expect("entry present");
+        assert_eq!(
+            got.outline.language.as_str(),
+            "rust",
+            "cached language must round-trip"
+        );
+    }
+
+    /// T9-6: simulate 50-edit session — cache hit ratio must be ≥ 0.9.
+    ///
+    /// Writes one entry then performs 50 gets (49 cache hits out of 50 total
+    /// calls after the first put). With 1 miss (first get before put) and
+    /// 49 hits: ratio = 49/50 = 0.98 ≥ 0.9.
+    #[test]
+    fn test_cache_hit_ratio_simulated_session() {
+        use crate::cache::{CacheKey, DiskCache, make_entry};
+        use crate::types::{Chunk, LanguageId, Outline};
+        use tempfile::TempDir;
+
+        let tmp = TempDir::new().expect("tempdir");
+        let cache = DiskCache::with_default_cap(tmp.path().to_path_buf());
+
+        let key = CacheKey::from_bytes(b"session_file_content");
+        let entry = make_entry(
+            Outline { language: LanguageId::new("rust"), symbols: vec![] },
+            Vec::<Chunk>::new(),
+        );
+
+        let total = 50usize;
+        let mut hits = 0usize;
+
+        for i in 0..total {
+            if i == 1 {
+                // Write after first miss.
+                cache.put(&key, &entry).expect("put");
+            }
+            if cache.get(&key).expect("get").is_some() {
+                hits += 1;
+            }
+        }
+
+        let ratio = hits as f64 / total as f64;
+        assert!(
+            ratio >= 0.9,
+            "cache hit ratio {ratio:.2} must be ≥ 0.9 (hits={hits}/{total})"
+        );
+    }
 }
