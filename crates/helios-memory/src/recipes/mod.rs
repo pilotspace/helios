@@ -22,6 +22,7 @@
 //! [`ConversationId`]: helios_core::id::ConversationId
 
 pub mod artifact_history;
+pub mod compact_command;
 pub mod conversation_digest;
 pub mod episodic_log;
 pub mod project_knowledge;

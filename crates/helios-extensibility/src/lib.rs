@@ -9,6 +9,7 @@
 #![warn(missing_docs)]
 
 pub mod agent_loader;
+pub mod builtins;
 pub mod error;
 pub mod hook_dispatcher;
 pub mod hook_registry;

@@ -65,3 +65,11 @@ harness = false
 [[bench]]
 name    = "consolidation_freshness"
 harness = false
+
+# Phase 17b T8 — 10 k-episode recall perf gate (InMemoryPort sanity scaffold).
+# Requires --features dev-no-lunaris to compile and run.
+# The authoritative Lunaris/RRF gate (BENCH-03) is recall_latency.rs.
+[[bench]]
+name     = "recall_perf"
+harness  = false
+required-features = ["dev-no-lunaris"]

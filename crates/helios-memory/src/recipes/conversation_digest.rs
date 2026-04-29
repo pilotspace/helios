@@ -359,18 +359,30 @@ fn episode_contains_digest(content: &str) -> bool {
 /// holds the [`DigestPayload`] JSON.  We find the payload by extracting the
 /// inner JSON and parsing it.
 fn decode_source_ids(content: &str) -> Vec<EpisodeId> {
-    // The content written by InMemoryPort is the full AgentEvent serialised:
-    // {"UserPrompt":{"text":"<DigestPayload JSON>"}}
-    // Parse the outer, then the inner.
+    // `AgentEvent` uses `#[serde(tag = "type", rename_all = "snake_case")]`,
+    // so `AgentEvent::UserPrompt { text }` serialises as:
+    //   {"type":"user_prompt","text":"<DigestPayload JSON>"}
+    //
+    // We extract the `"text"` field at the top level of the outer object,
+    // then parse the inner string as `DigestPayload`.
+    //
+    // Fallback: if the outer object has no `"text"` key (e.g., a future adapter
+    // stores only the raw DigestPayload), attempt to parse `content` directly
+    // as a `DigestPayload`. This makes the function forward-compatible.
     let outer: serde_json::Value = match serde_json::from_str(content) {
         Ok(v) => v,
         Err(_) => return Vec::new(),
     };
-    let inner_text = outer
-        .get("UserPrompt")
-        .and_then(|v| v.get("text"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+
+    // Primary path: `{"type":"user_prompt","text":"<DigestPayload JSON>"}`.
+    let inner_text_owned;
+    let inner_text: &str = if let Some(t) = outer.get("text").and_then(|v| v.as_str()) {
+        t
+    } else {
+        // Fallback: maybe the content IS the DigestPayload JSON directly.
+        inner_text_owned = content.to_owned();
+        &inner_text_owned
+    };
 
     let payload: DigestPayload = match serde_json::from_str(inner_text) {
         Ok(p) => p,
