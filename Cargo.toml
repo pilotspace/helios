@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/helios-core",
+    "crates/helios-skill",
     "crates/helios-memory",
     "crates/helios-provider",
     "crates/helios-tools",
@@ -10,6 +11,7 @@ members = [
     "crates/helios-engine",
     "crates/helios-sandbox",
     "crates/helios-eval",
+    "crates/helios-extensibility",
     "crates/helios-cli",
     "crates/helios-tui",
     "crates/helios-sdk-py",
@@ -42,6 +44,13 @@ glob        = "0.3.3"
 lunaris     = { path = "../lunaris/crates/lunaris" }
 serde       = { version = "1.0.228", features = ["derive"] }
 serde_json  = "1.0.149"
+# Phase 16 helios-skill: YAML frontmatter parser for SKILL.md files.
+# serde_yaml 0.9 is deprecated upstream (dtolnay/serde-yaml); serde_yaml_neo is
+# the maintained community fork with a drop-in API. Per CLAUDE.md dependency
+# versioning — use latest stable, document the deprecation context.
+serde_yaml_neo = "0.11.0"
+# Phase 16 helios-skill: directory traversal for skill discovery.
+walkdir = "2.5.0"
 once_cell   = "1.21.4"
 # Phase 6 plan 06-02-06: DETECT_CACHE uses a parking_lot RwLock so the
 # test-only `reset_detect_cache()` can acquire a write lock without the

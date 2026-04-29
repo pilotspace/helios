@@ -1,0 +1,21 @@
+[package]
+name         = "helios-skill"
+description  = "Helios SKILL.md file loader, YAML frontmatter parser, and SkillManifest type."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+helios-core    = { path = "../helios-core" }
+serde          = { workspace = true }
+serde_yaml_neo = { workspace = true }
+thiserror      = { workspace = true }
+tracing        = { workspace = true }
+# walkdir intentionally omitted: skill dirs are one level deep (<base>/<name>/SKILL.md),
+# so std::fs::read_dir on the base is sufficient. walkdir remains a workspace dep
+# for helios-extensibility which may need recursive traversal.
+
+[dev-dependencies]
+tempfile = { workspace = true }
