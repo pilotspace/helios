@@ -24,6 +24,7 @@
 pub mod artifact_history;
 pub mod compact_command;
 pub mod conversation_digest;
+pub mod cross_session_recall;
 pub mod episodic_log;
 pub mod error_patterns;
 pub mod project_knowledge;
