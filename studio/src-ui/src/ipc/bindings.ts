@@ -636,6 +636,46 @@ export const commands = {
 	 *  is NOT relaunched on error — the frontend should surface a retry prompt.
 	 */
 	installUpdate: () => typedError<null, string>(__TAURI_INVOKE("install_update")),
+	/**
+	 *  List all non-deleted projects (Active + Archived).
+	 *
+	 *  # Errors
+	 *
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	projectList: () => typedError<Project[], string>(__TAURI_INVOKE("project_list")),
+	/**
+	 *  Create a new project with the given name and optional description.
+	 *
+	 *  # Errors
+	 *
+	 *  Returns `Err(String)` on internal state error (should not happen).
+	 */
+	projectCreate: (name: string, description: string | null) => typedError<Project, string>(__TAURI_INVOKE("project_create", { name, description })),
+	/**
+	 *  Rename an existing project.
+	 *
+	 *  # Errors
+	 *
+	 *  Returns `Err(String)` if the project does not exist.
+	 */
+	projectRename: (id: string, newName: string) => typedError<Project, string>(__TAURI_INVOKE("project_rename", { id, newName })),
+	/**
+	 *  Archive a project (hidden but recoverable).
+	 *
+	 *  # Errors
+	 *
+	 *  Returns `Err(String)` if the project does not exist.
+	 */
+	projectArchive: (id: string) => typedError<Project, string>(__TAURI_INVOKE("project_archive", { id })),
+	/**
+	 *  Permanently delete a project. Requires exact name confirmation.
+	 *
+	 *  # Errors
+	 *
+	 *  Returns `Err(String)` if the project does not exist or name does not match.
+	 */
+	projectDelete: (id: string, confirmName: string) => typedError<null, string>(__TAURI_INVOKE("project_delete", { id, confirmName })),
 };
 
 /** Events */
@@ -956,8 +996,38 @@ export type ProviderEntry = {
 	has_key: boolean,
 };
 
+// A project in Helios Studio.
+// Projects scope sessions, memory entries, and artifact storage.
+export type Project = {
+	// Project identifier (UUID v4).
+	id: string,
+	// Display name.
+	name: string,
+	// Optional description shown in project list.
+	description: string | null,
+	// Optional shared instructions injected into agent context for this project.
+	instructions: string | null,
+	// Paths to knowledge files loaded into the agent context.
+	knowledge_paths: string[],
+	// Lifecycle status.
+	status: ProjectStatus,
+	// Unix timestamp (ms) when this project was created.
+	created_at: number,
+	// Unix timestamp (ms) when this project was last used, or null if never.
+	last_used_at: number | null,
+};
+
+// Lifecycle status of a project.
+export type ProjectStatus =
+// Project is active and visible.
+"Active" |
+// Project is archived (hidden but recoverable).
+"Archived" |
+// Project is permanently deleted (irreversible).
+"Deleted";
+
 // Provider kind: cloud (API key required) or local (endpoint URL only).
-export type ProviderKind = 
+export type ProviderKind =
 // Cloud provider requiring an API key.
 "cloud" | 
 // Local inference server requiring only an endpoint URL.
