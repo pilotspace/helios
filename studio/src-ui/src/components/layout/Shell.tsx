@@ -32,6 +32,7 @@ import { useScheduleExecutor } from "../../hooks/use-schedule-executor";
 import { useActiveSessionSync } from "../../hooks/use-active-session-sync";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
+import { MemoryInspector } from "../inspector/MemoryInspector";
 
 /**
  * Bridges the persisted Zustand settings store theme preference to next-themes.
@@ -383,6 +384,9 @@ export function Shell() {
         <ErrorBoundary label="Side chat">
           <SideChat />
         </ErrorBoundary>
+
+        {/* MemoryInspector -- Phase 17b T7: opens on inline citation chip click */}
+        <MemoryInspector />
       </div>
     </TooltipProvider>
   );
