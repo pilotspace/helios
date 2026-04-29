@@ -743,6 +743,8 @@ mod tests {
                 new_start: 0,
                 new_lines: 2,
                 content: "-old\n+new\n+extra\n".into(),
+                ast_block_tag: None,
+                containing_symbols: Vec::new(),
             }],
             lines_added: 2,
             lines_removed: 1,
