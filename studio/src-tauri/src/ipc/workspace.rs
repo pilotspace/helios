@@ -109,6 +109,11 @@ pub(crate) fn open_project(svc: &WorkspaceService, path: &str) -> Result<Project
         return Err(format!("Path does not exist: {path}"));
     }
 
+    // Must be a directory, not a file.
+    if !raw_path.is_dir() {
+        return Err(format!("Path is not a directory: {path}"));
+    }
+
     let canonical = raw_path
         .canonicalize()
         .map_err(|e| format!("Failed to canonicalize path: {e}"))?;

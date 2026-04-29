@@ -341,7 +341,16 @@ pub struct AppState {
     /// Workspace service for `.helios/` scaffold, recents, settings, HELIOS.md.
     ///
     /// Uses `Arc` (not `Arc<RwLock>`) because all methods are `&self` —
-    /// filesystem atomicity is handled internally via tmp-write-then-rename.
+    /// filesystem writes use tmp-write-then-rename for crash safety.
+    ///
+    /// **Known risk (v0.1.0-alpha accepted):** `recents.json` mutations
+    /// (`add_recent`, `pin_recent`, `unpin_recent`, `remove_recent`) are
+    /// load→mutate→save sequences that are not serialized. Concurrent IPC
+    /// calls could cause last-writer-wins data loss on the recents list.
+    /// In practice the UI never fires concurrent recents mutations, so
+    /// this is accepted for alpha. v0.1.0-beta should wrap mutating ops
+    /// under a `tokio::sync::Mutex<()>` serialization key or move recents
+    /// into an append-only store.
     pub workspace: Arc<WorkspaceService>,
 }
 
