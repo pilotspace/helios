@@ -4361,6 +4361,8 @@ dependencies = [
  "chrono",
  "cron",
  "helios-engine",
+ "keyring",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tempfile",
@@ -4371,6 +4373,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
@@ -4625,6 +4628,7 @@ dependencies = [
  "helios-core",
  "helios-mcp",
  "helios-memory",
+ "helios-treesitter",
  "jsonschema",
  "lunaris",
  "path-clean",

@@ -29,6 +29,7 @@ pub mod proto;
 pub mod schedule_loop;
 pub mod scheduler;
 pub mod socket;
+pub mod telegram;
 
 pub use config::DaemonConfig;
 pub use daemon::Daemon;
@@ -36,3 +37,4 @@ pub use proto::{DaemonMessage, DaemonStatus};
 pub use schedule_loop::run_schedule_loop;
 pub use scheduler::{RecurringSchedule, ScheduleStore, SchedulerError, next_fire};
 pub use socket::socket_path;
+pub use telegram::{BotInfo, TelegramError, load_token, store_token, validate_token};

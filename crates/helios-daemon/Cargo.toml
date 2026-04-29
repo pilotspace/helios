@@ -19,6 +19,8 @@ path = "src/lib.rs"
 chrono      = { workspace = true }
 cron        = { workspace = true }
 helios-engine = { version = "0.1.0-alpha.0", path = "../helios-engine" }
+keyring = { version = "3.6", features = ["apple-native"] }
+reqwest = { workspace = true }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
 thiserror   = { workspace = true }
@@ -32,3 +34,4 @@ uuid        = { workspace = true }
 [dev-dependencies]
 tempfile    = { workspace = true }
 tokio       = { workspace = true, features = ["test-util"] }
+wiremock    = { workspace = true }
