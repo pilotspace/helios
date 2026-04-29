@@ -35,12 +35,14 @@
 //! While open (60 s), all poll iterations are skipped with a log warning.
 //! Resets automatically after the cooldown period.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::config::TelegramSettings;
+use crate::inbound_queue::{InboundQueue, is_allowed, make_task};
 use crate::telegram::{TelegramError, TelegramResult};
 
 // ---------------------------------------------------------------------------
@@ -397,6 +399,9 @@ async fn get_updates(
 // ---------------------------------------------------------------------------
 
 /// Route a single update: whitelist check, text dispatch, or callback ack.
+///
+/// Whitelisted text messages are enqueued into `queue`; the task ID from the
+/// queue entry is used in the reply so it matches what the consumer will run.
 async fn route_update(
     update: &TgUpdate,
     allowed_user_id: Option<i64>,
@@ -404,20 +409,21 @@ async fn route_update(
     client: &reqwest::Client,
     rate: &mut RateLimiter,
     base_url: &str,
+    queue: &InboundQueue,
 ) -> TelegramResult<()> {
     if let Some(cb) = &update.callback_query {
         // Always ACK callbacks regardless of whitelist — otherwise the button
         // spinner runs forever for any user.
-        let is_allowed = allowed_user_id.map(|id| cb.from.id == id).unwrap_or(true);
+        let sender_allowed = is_allowed(cb.from.id, allowed_user_id);
 
-        let ack_text = if is_allowed {
+        let ack_text = if sender_allowed {
             Some("Acknowledged")
         } else {
             Some("Not authorised")
         };
         answer_callback_query(&cb.id, ack_text, token, client, base_url).await?;
 
-        if is_allowed {
+        if sender_allowed {
             debug!("callback from {} data={:?}", cb.from.id, cb.data);
             if let Some(msg) = &cb.message {
                 let reply = match cb.data.as_deref() {
@@ -435,15 +441,15 @@ async fn route_update(
     }
 
     if let Some(msg) = &update.message {
-        // Whitelist check.
         let sender_id = msg.from.as_ref().map(|u| u.id);
-        let is_allowed = match (allowed_user_id, sender_id) {
-            (Some(allowed), Some(sender)) => sender == allowed,
-            (None, _) => true,        // no whitelist configured → allow all
-            (Some(_), None) => false, // no sender info → deny
+
+        // Whitelist check via inbound_queue::is_allowed.
+        let sender_allowed = match sender_id {
+            Some(id) => is_allowed(id, allowed_user_id),
+            None => allowed_user_id.is_none(), // no sender info: only allow when no whitelist
         };
 
-        if !is_allowed {
+        if !sender_allowed {
             debug!("dropped message from non-whitelisted sender {sender_id:?}");
             return Ok(());
         }
@@ -453,12 +459,29 @@ async fn route_update(
             return Ok(());
         }
 
-        // Queue as a headless task and reply with the task ID.
-        let task_id = uuid::Uuid::new_v7(uuid::Timestamp::now(uuid::NoContext)).to_string();
-        info!("queuing task {task_id} from Telegram: {text:.60}");
+        let sid = sender_id.unwrap_or(0);
+        let task = make_task(text, msg.chat.id, sid);
+        let task_id = task.task_id.clone();
 
-        let reply = format!("Task queued: `{task_id}`");
-        send_message(msg.chat.id, &reply, token, client, rate, base_url).await?;
+        match queue.try_enqueue(task) {
+            Ok(()) => {
+                info!("queued task {task_id} from Telegram ({sid}): {text:.60}");
+                let reply = format!("Task queued: `{task_id}`");
+                send_message(msg.chat.id, &reply, token, client, rate, base_url).await?;
+            },
+            Err(e) => {
+                warn!("queue full, dropping task from {sid}: {e}");
+                send_message(
+                    msg.chat.id,
+                    "Queue full — try again in a moment.",
+                    token,
+                    client,
+                    rate,
+                    base_url,
+                )
+                .await?;
+            },
+        }
     }
 
     Ok(())
@@ -473,17 +496,23 @@ async fn route_update(
 /// This function is intended to be spawned as a Tokio task. It returns when
 /// cancellation fires or when `token` is found to be invalid.
 ///
+/// Whitelisted inbound text messages are enqueued into `queue` so the
+/// `run_inbound_consumer` task can execute them as headless sessions.
+///
 /// # Parameters
 ///
 /// - `token` — the Telegram Bot API token retrieved from the keychain.
 /// - `config` — a snapshot of `TelegramSettings` from `DaemonConfig`.
 /// - `cancel` — child `CancellationToken`; cancelled when daemon shuts down.
 /// - `base_url` — override the Telegram API base URL (used in tests).
+/// - `queue` — shared inbound task queue produced by the polling worker and
+///   consumed by [`run_inbound_consumer`].
 pub async fn run_worker(
     token: String,
     config: TelegramSettings,
     cancel: CancellationToken,
     base_url: &str,
+    queue: Arc<InboundQueue>,
 ) {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(
@@ -561,6 +590,7 @@ pub async fn run_worker(
                 &client,
                 &mut rate,
                 base_url,
+                &queue,
             )
             .await;
 
@@ -572,6 +602,84 @@ pub async fn run_worker(
             if update.update_id >= offset {
                 offset = update.update_id + 1;
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Inbound task consumer
+// ---------------------------------------------------------------------------
+
+/// Drain the `InboundQueue`, run each task as a headless session, and send a
+/// Telegram reply with the outcome.
+///
+/// Intended to be spawned alongside `run_worker`. Exits when `cancel` fires
+/// or all queue senders are dropped.
+///
+/// # Parameters
+///
+/// - `queue` — shared queue produced by `run_worker`.
+/// - `token` — bot token for reply messages.
+/// - `cancel` — child `CancellationToken`.
+/// - `base_url` — Telegram API base URL override (tests).
+pub async fn run_inbound_consumer(
+    queue: Arc<InboundQueue>,
+    token: String,
+    cancel: CancellationToken,
+    base_url: &str,
+) {
+    let client = reqwest::Client::new();
+    let mut rate = RateLimiter::new(Duration::from_millis(1_000));
+
+    info!("Inbound task consumer started");
+
+    loop {
+        let task = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                info!("Inbound consumer cancelled");
+                return;
+            }
+            t = queue.recv() => match t {
+                Some(t) => t,
+                None => {
+                    info!("Inbound queue closed, consumer exiting");
+                    return;
+                }
+            }
+        };
+
+        let task_id = task.task_id.clone();
+        info!("running headless task {task_id}: {:.60}", task.prompt);
+
+        // run_headless returns HeadlessOutcome directly (not Result).
+        let outcome = helios_engine::run_headless(
+            helios_engine::HeadlessConfig::new(task.prompt.clone(), task_id.clone()),
+            cancel.child_token(),
+        )
+        .await;
+
+        let reply = format!(
+            "Task `{task_id}` {}\n{}",
+            if outcome.success {
+                "succeeded ✅"
+            } else {
+                "failed ❌"
+            },
+            outcome.summary.as_deref().unwrap_or("")
+        );
+
+        if let Err(e) = send_message(
+            task.reply_chat_id,
+            &reply,
+            &token,
+            &client,
+            &mut rate,
+            base_url,
+        )
+        .await
+        {
+            warn!("failed to send task result for {task_id}: {e}");
         }
     }
 }
@@ -713,6 +821,7 @@ mod tests {
             .unwrap();
         assert_eq!(updates.len(), 1);
 
+        let queue = InboundQueue::new();
         let result = route_update(
             &updates[0],
             Some(111), // whitelist: only 111 allowed
@@ -720,9 +829,14 @@ mod tests {
             &client,
             &mut rate,
             &server.uri(),
+            &queue,
         )
         .await;
         assert!(result.is_ok(), "drop should not error: {result:?}");
+        assert!(
+            queue.is_empty(),
+            "non-whitelisted sender must not be enqueued"
+        );
     }
 
     /// Whitelisted messages trigger a `sendMessage` reply.
@@ -756,6 +870,7 @@ mod tests {
         let updates = get_updates(0, 1, "TOKEN", &client, &server.uri())
             .await
             .unwrap();
+        let queue = InboundQueue::new();
         let result = route_update(
             &updates[0],
             Some(111),
@@ -763,9 +878,11 @@ mod tests {
             &client,
             &mut rate,
             &server.uri(),
+            &queue,
         )
         .await;
         assert!(result.is_ok(), "reply should succeed: {result:?}");
+        assert!(!queue.is_empty(), "whitelisted message must be enqueued");
     }
 
     /// Callback query from whitelisted user is ACKed and Approve/Deny handled.
@@ -800,6 +917,7 @@ mod tests {
             serde_json::from_value(fake_response["result"].clone()).unwrap();
         assert_eq!(updates.len(), 1);
 
+        let queue = InboundQueue::new();
         let result = route_update(
             &updates[0],
             Some(111),
@@ -807,6 +925,7 @@ mod tests {
             &client,
             &mut rate,
             &server.uri(),
+            &queue,
         )
         .await;
         assert!(
@@ -874,8 +993,16 @@ mod tests {
         let cancel_clone = cancel.clone();
         let base = server.uri();
 
+        let queue = InboundQueue::new();
         let handle = tokio::spawn(async move {
-            run_worker("TOKEN".to_string(), default_settings(), cancel_clone, &base).await;
+            run_worker(
+                "TOKEN".to_string(),
+                default_settings(),
+                cancel_clone,
+                &base,
+                queue,
+            )
+            .await;
         });
 
         // Cancel immediately after spawning.

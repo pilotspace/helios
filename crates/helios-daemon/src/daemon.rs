@@ -27,9 +27,12 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::config::DaemonConfig;
+use crate::inbound_queue::InboundQueue;
 use crate::login_item;
 use crate::schedule_loop::run_schedule_loop;
 use crate::socket::{ServerState, run_listener, socket_path};
+use crate::telegram::load_token;
+use crate::telegram_worker::{run_inbound_consumer, run_worker};
 
 /// Version string exported from the crate.
 pub const DAEMON_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -117,6 +120,49 @@ impl Daemon {
         // Start the cron scheduler loop.
         let scheduler_cancel = self.cancel.child_token();
         tokio::spawn(run_schedule_loop(scheduler_cancel));
+
+        // Start the Telegram worker + inbound consumer when enabled and token present.
+        if self.config.telegram.enabled {
+            match load_token() {
+                Ok(Some(token)) => {
+                    let queue = InboundQueue::new();
+                    let tg_config = self.config.telegram.clone();
+
+                    let worker_cancel = self.cancel.child_token();
+                    let worker_token = token.clone();
+                    let worker_queue = Arc::clone(&queue);
+                    tokio::spawn(async move {
+                        run_worker(
+                            worker_token,
+                            tg_config,
+                            worker_cancel,
+                            crate::telegram::TELEGRAM_API_BASE,
+                            worker_queue,
+                        )
+                        .await;
+                    });
+
+                    let consumer_cancel = self.cancel.child_token();
+                    tokio::spawn(async move {
+                        run_inbound_consumer(
+                            queue,
+                            token,
+                            consumer_cancel,
+                            crate::telegram::TELEGRAM_API_BASE,
+                        )
+                        .await;
+                    });
+
+                    info!("Telegram bridge started");
+                },
+                Ok(None) => {
+                    warn!("Telegram enabled in config but no token stored — bridge disabled");
+                },
+                Err(e) => {
+                    warn!("Telegram token load failed (bridge disabled): {e}");
+                },
+            }
+        }
 
         // Start the socket listener (blocks until cancelled).
         let listener_cancel = self.cancel.clone();
