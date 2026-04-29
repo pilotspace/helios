@@ -565,35 +565,268 @@ Every shipped component must pass these gates. CI runs `axe-core` on Storybook s
 
 ### 6.1 CL-1 Button
 
-_FILL: shadcn `<Button>` + CVA. Variants primary/secondary/ghost/destructive/outline/link. Sizes sm/md/lg/icon. States default/hover/active/pressed/disabled/loading. Anatomy `[icon?][label][badge?]`. Props variant/size/asChild/isLoading/leftIcon/rightIcon. Events onClick→optional StudioEvent. Tokens bg-accent for primary, bg-raised for secondary, transparent for ghost. Motion quick rung 150ms. A11y: focus-visible 2px accent ring, aria-busy on loading, 44px min touch on coarse pointer. Source `[w2SC9]`._
+**Source**: `[w2SC9]`. **Primitive**: shadcn `<Button>` + CVA. **Used in**: every WF (Composer submit/stop, Cmd-K row actions, Settings save, ProviderGrid configure).
+
+**Anatomy**:
+
+```
+┌────────────────────────────────────┐
+│ [icon?] label [badge?] [chevron?]  │
+└────────────────────────────────────┘
+```
+
+**Props**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `variant` | `"primary" \| "secondary" \| "ghost" \| "destructive" \| "outline" \| "link"` | `"secondary"` | CVA variants |
+| `size` | `"sm" \| "md" \| "lg" \| "icon"` | `"md"` | sm 32 / md 36 / lg 44; icon = square |
+| `asChild` | `boolean` | `false` | Radix Slot pattern |
+| `isLoading` | `boolean` | `false` | Replaces leftIcon with spinner; `aria-busy=true` |
+| `leftIcon` / `rightIcon` | `ReactNode` | — | lucide-react node |
+| `disabled` | `boolean` | `false` | also `aria-disabled` |
+
+**States**: default → hover → active → pressed → disabled → loading.
+
+**Events**: `onClick(e) → optional StudioEvent::ActionDispatch`. Server actions wrap with `useActionState`.
+
+**A11y**: `role=button`, `focus-visible` 2 px ring on `--helios-accent` with 2 px offset, `aria-busy` while loading, ≥ 44 × 44 px on coarse pointer (size `md`+ already meets; size `sm` adds invisible padding via `min-w-[44px]` on touch).
+
+**Tokens**: primary = `bg-accent` + `text-accent-fg`; secondary = `bg-raised` + `text-fg-primary`; ghost = transparent + `hover:bg-bg-hover`; destructive = `bg-error` + `text-accent-fg`. Radius `--helios-radius-md`. Motion quick rung (180 ms workhorse).
 
 ### 6.2 CL-2 MessageBubble
 
-_FILL: bespoke on Radix ScrollArea. Variants user/assistant/system/tool/error. States streaming/finalized/edited/citation-expanded/incognito. Anatomy `[avatar?][header role+timestamp][markdown body][tool-card?][citations row][actions hover]`. Props message/role/streaming/citations/onAction. Events onCite/onCopy/onBranch/onFork→StudioEvent::MessageInteract. Tokens bg-panel for assistant, accent-weak for user accent strip, mono for code blocks. A11y role=article, polite live region only while streaming. Source `[sw12S]`._
+**Source**: `[sw12S]`. **Primitive**: bespoke on Radix `ScrollArea` (parent) + Radix `HoverCard` (actions). **Used in**: WF-02, WF-07, WF-09, WF-16, WF-21.
+
+**Anatomy**:
+
+```
+┌────────────────────────────────────────────┐
+│ [avatar?] role · timestamp · model         │
+│                                            │
+│  markdown body (prose, max 72ch)           │
+│  ┌──────────────────────────────────┐      │
+│  │ [tool-card?]                     │      │
+│  └──────────────────────────────────┘      │
+│  [citation-chip] [memory-chip] …           │
+│              ↳ hover ↦ [copy][branch][cite]│
+└────────────────────────────────────────────┘
+```
+
+**Props**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `message` | `ChatMessage` | — | from `StudioEvent::MessageAppend` |
+| `role` | `"user" \| "assistant" \| "system" \| "tool" \| "error"` | — | drives variant |
+| `streaming` | `boolean` | `false` | enables polite live region |
+| `citations` | `CitationRef[]` | `[]` | renders chip row |
+| `onAction` | `(kind, msgId) => void` | — | maps to MessageInteract |
+
+**States**: streaming / finalized / edited / citation-expanded / incognito.
+
+**Events**: `onCopy` / `onCite` / `onBranch` / `onFork` → `StudioEvent::MessageInteract { kind, message_id }`.
+
+**A11y**: `role=article`, `aria-labelledby` → header. While `streaming=true`, container is `aria-live=polite` `aria-atomic=false` with 200 ms debounce; once finalized, live region is detached so re-rendering does not re-announce.
+
+**Tokens**: assistant = `bg-panel`; user = `bg-raised` + 2 px `accent-weak` left strip; system = `bg-deep` + dashed `border-subtle`; tool = `bg-raised` with mono header; error = 1 px `error` border + `bg-error/8%` tint; incognito = `agent-purple` left strip + `agent-purple/8%` background. Code blocks force `font-mono`. Motion quick 180 ms on append, instant on hover-actions reveal.
 
 ### 6.3 CL-3 Composer
 
-_FILL: bespoke (Radix Tooltip + own textarea). 4 states idle/typing/slash-open/mention-open + sub-states submitting/streaming-cancel-armed. Anatomy `[attach][textarea autosize 1-12 lines][slash trigger][mention trigger][model pill][submit/stop]`. Props value/onChange/onSubmit/permissionMode/modelId/disabled. Events onSubmit→StudioEvent::PromptSubmit; onSlashOpen→WF-03; onMentionOpen→WF-04. Tokens bg-panel + 1px border-subtle, focus-within → 1px accent. A11y textbox aria-multiline=true; placeholder rotates by suggestion chips. Motion resize-easing 200ms on row growth. Source `[PBOx8]`._
+**Source**: `[PBOx8]`. **Primitive**: bespoke (autosizing `<textarea>` + Radix `<Tooltip>` + Radix `<Popover>` for SlashMenu/MentionPicker). **Used in**: every Conversation surface; mounted in Shell.
+
+**Anatomy**:
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ [attach] [textarea — autosize 1..12 lines, max-72ch]     │
+│ [/]  [@]                              [model][⌘↵ Submit] │
+└──────────────────────────────────────────────────────────┘
+```
+
+**Props**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `value` | `string` | — | controlled |
+| `onChange` | `(v) => void` | — | — |
+| `onSubmit` | `(payload) => void` | — | maps to `PromptSubmit` |
+| `permissionMode` | `"ask" \| "edit" \| "agent" \| "yolo"` | from Session | shows lock icon |
+| `modelId` | `string \| TwoTierRef` | from Settings | renders model pill |
+| `disabled` | `boolean` | `false` | true while engine `Streaming` (becomes Stop) |
+
+**States**: idle → typing → slash-open → mention-open → submitting → streaming-cancel-armed.
+
+**Events**: `onSubmit` → `StudioEvent::PromptSubmit { text, attachments }`; `onSlashOpen` → opens WF-03; `onMentionOpen` → opens WF-04; `onCancel` → cooperative cancel token (WF-21).
+
+**A11y**: `role=textbox`, `aria-multiline=true`. Placeholder rotates between ProjectKnowledge suggestion chips on focus-loss; `aria-label` is stable ("Message Helios"). Tab does not trap — Tab from textarea moves focus to slash trigger; Shift-Tab returns to attach.
+
+**Tokens**: container `bg-panel` + 1 px `border-subtle`, focus-within ring → 1 px `accent` border + 2 px `accent-weak` halo. Submit button uses primary; Stop replaces it with `bg-warning` + `<Square>` icon. Motion: textarea row growth uses resize-easing at 200 ms.
 
 ### 6.4 CL-4 PhaseGroup
 
-_FILL: bespoke. Renders the four loop phases as a horizontal ribbon above the assistant message. Variants compact/expanded. States per-phase pending/active/passed/failed/skipped. Anatomy `[Plan][Act][Verify][Reflect]` each cell `[icon][label][duration][status]`. Props phases (PhaseSnapshot[]), onPhaseClick. Events onPhaseClick→StudioEvent::PhaseFocus; onArtifactDrill→opens VersionTimeline. Tokens accent strip on active phase, success/error border on outcome. A11y role=region aria-label, roving-tabindex across cells. Motion: phase-transition standard 250ms slide-fade. Source `[ZODsL]`._
+**Source**: `[ZODsL]`. **Primitive**: bespoke. **Used in**: every assistant turn; surfaces above the message body.
+
+**Anatomy**:
+
+```
+┌──────────┬──────────┬──────────┬───────────┐
+│ ⚙ Plan   │ ▷ Act    │ ✓ Verify │ ↻ Reflect │
+│ 0.4s ✓   │ 12.1s …  │ pending  │ pending   │
+└──────────┴──────────┴──────────┴───────────┘
+```
+
+**Props**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `phases` | `PhaseSnapshot[]` | — | length 4, ordered Plan→Reflect |
+| `variant` | `"compact" \| "expanded"` | `"compact"` | expanded reveals VersionTimeline preview |
+| `onPhaseClick` | `(phase) => void` | — | focuses phase artifact |
+| `onArtifactDrill` | `(artifactId) => void` | — | opens VersionTimeline (WF-11) |
+
+**States** (per cell): pending / active / passed / failed / skipped.
+
+**Events**: `onPhaseClick` → `StudioEvent::PhaseFocus { phase }`; `onArtifactDrill` → opens VersionTimeline pinned to phase output.
+
+**A11y**: container `role=region` `aria-label="Loop phases"`. Cells use roving-tabindex; `[` / `]` cycles; Enter on a cell triggers `onPhaseClick`. Active cell sets `aria-current="step"`.
+
+**Tokens**: active cell gets 2 px top `accent` strip; outcome borders — `success` on passed, `error` on failed, `border-subtle` on skipped. Cell label uses `text-sm`; duration uses `font-mono text-xs`. Motion: phase-transition standard 250 ms slide-fade between states; reduced-motion → opacity-only crossfade.
 
 ### 6.5 CL-5 Status & Subagent pills
 
-_FILL: shadcn `<Badge>` + CVA. Variants neutral/info/success/warning/error/agent (agent uses agent-blue/purple). Sizes sm 20px / md 24px. Anatomy `[dot|icon?][label][count?]`. Props variant/size/icon/dot/pulse. States static/pulsing (for "running"). Tokens accent-weak fill + accent-fg text for agent; success/error/warning solid. A11y aria-label="Status: <variant>", color always paired with icon (no info-by-color-alone). Motion: pulse rung quick 150ms (opacity 0.6→1 loop on running). Source `[WAOir]`._
+**Source**: `[WAOir]`. **Primitive**: shadcn `<Badge>` + CVA. **Used in**: PhaseGroup, SubagentOverlay, MessageBubble header, ProviderGrid, ModelPicker.
+
+**Anatomy**:
+
+```
+┌──────────────────────┐
+│ • icon? label count? │
+└──────────────────────┘
+```
+
+**Props**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `variant` | `"neutral" \| "info" \| "success" \| "warning" \| "error" \| "agent-planner" \| "agent-executor"` | `"neutral"` | agent-planner=`agent-purple`, agent-executor=`agent-blue` |
+| `size` | `"sm" \| "md"` | `"sm"` | sm 20 px / md 24 px tall |
+| `dot` | `boolean` | `false` | leading dot indicator |
+| `icon` | `ReactNode` | — | lucide icon |
+| `pulse` | `boolean` | `false` | running animation |
+| `count` | `number` | — | trailing tabular number |
+
+**States**: static / pulsing.
+
+**Events**: none (display only); parent owns interaction.
+
+**A11y**: `aria-label="Status: <variant>"`. Color is **always** paired with icon (per §5.1 no-info-by-color-alone). Pulse animation respects `prefers-reduced-motion`.
+
+**Tokens**: agent variants use `bg-accent-weak` + `text-fg-primary` + 1 px `agent-blue|purple` border; success / warning / error variants are solid (`bg-success` + `text-accent-fg`, etc.). Radius `--helios-radius-sm`. Motion: pulse opacity 0.6 ↔ 1.0 at 1.6 s loop while `pulse=true`.
 
 ### 6.6 CL-6 ArtifactTab + Toggle
 
-_FILL: bespoke on Radix Tabs. ArtifactTab variants md/code/diagram/svg/sheet/slides/pdf/notebook (matches 9 Artifact kinds). Toggle variants chat-only/artifact-only/split. States idle/active/dirty/error. Anatomy `[icon][title truncate][dirty dot?][version chip][close x]`. Props artifactId/kind/active/dirty/onSelect/onClose. Events onSelect→StudioEvent::ArtifactFocus; onClose→ArtifactClose. Tokens border-subtle bottom for inactive, accent for active, error border for failed render. A11y role=tab + aria-selected, Tab strip uses roving-tabindex; Toggle is segmented-control with aria-pressed. Motion: tab-activate quick 180ms underline slide. Source `[EouPq]`._
+**Source**: `[EouPq]`. **Primitive**: bespoke on Radix `<Tabs>`. **Used in**: ArtifactTabStrip (WF-08), Shell PaneToggle.
+
+**Anatomy** (ArtifactTab):
+
+```
+┌────────────────────────────────────────────┐
+│ [kind-icon] title…                  • v3 × │
+└────────────────────────────────────────────┘
+```
+
+**Props (ArtifactTab)**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `artifactId` | `ArtifactId` | — | — |
+| `kind` | `"md" \| "code" \| "diagram" \| "svg" \| "sheet" \| "slides" \| "pdf" \| "notebook" \| "mermaid"` | — | drives icon |
+| `active` | `boolean` | `false` | sets `aria-selected` |
+| `dirty` | `boolean` | `false` | shows dot |
+| `onSelect` / `onClose` | handlers | — | — |
+
+**Props (PaneToggle)**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `value` | `"chat" \| "artifact" \| "split"` | `"split"` | segmented control |
+| `onChange` | `(v) => void` | — | — |
+
+**States**: idle → active → dirty → error.
+
+**Events**: `onSelect` → `StudioEvent::ArtifactFocus { artifactId }`; `onClose` → `StudioEvent::ArtifactClose`.
+
+**A11y**: ArtifactTab `role=tab` + `aria-selected`; tablist uses roving-tabindex; Home/End jump to ends. PaneToggle is a segmented control with `role=group` and three `<button>`s using `aria-pressed`.
+
+**Tokens**: inactive tab `border-subtle` bottom hairline; active tab gets 2 px `accent` underline (replacing the hairline so layout doesn't shift); error border = 1 px `error`. Dirty dot uses `bg-warning`. Radius `--helios-radius-md` top-corners only. Motion: underline slide quick 180 ms workhorse on activate; tab close fade quick 150 ms.
 
 ### 6.7 CL-7 MemoryChip + CitationChip
 
-_FILL: shadcn `<Badge>` + Radix `<HoverCard>`. MemoryChip variants scratchpad/episodic/digest/artifact-history/project-knowledge (5 v1.0 Recipes). CitationChip variants memory/file/url/artifact. Anatomy chip `[icon][label][HLC timestamp]` → on hover/focus opens HoverCard with `[recipe name][as-of HLC][episode preview 8 lines][open in time-travel]`. Props recipeKind/episodeId/asOfHlc/preview. Events onOpen→StudioEvent::MemoryDrill; onTimeTravel→WF-19. Tokens accent-weak fill, agent-purple for memory, agent-blue for citation. A11y role=button aria-haspopup=dialog, popover has aria-describedby chain. Source `[iZobC]`._
+**Source**: `[iZobC]`. **Primitive**: shadcn `<Badge>` + Radix `<HoverCard>`. **Used in**: MessageBubble citation row (WF-16), MentionPicker memory rows (WF-04), VersionTimeline entries (WF-11).
+
+**MemoryChip variants** (one per v1.0 Recipe): `scratchpad` / `episodic` / `digest` / `artifact-history` / `project-knowledge`.
+**CitationChip variants**: `memory` / `file` / `url` / `artifact`.
+
+**Anatomy** (chip + popover):
+
+```
+chip: [icon] label  · 14:02 (HLC)
+
+hover/focus opens HoverCard:
+┌──────────────────────────────────────┐
+│ Recipe: Episodic                     │
+│ As of: 2026-04-29T14:02:11Z (HLC …)  │
+│ ────────────────────────────────     │
+│ episode preview, 8 lines max …       │
+│ ────────────────────────────────     │
+│ [Open in time-travel]   [Pin]        │
+└──────────────────────────────────────┘
+```
+
+**Props**:
+
+| name | type | default | notes |
+|---|---|---|---|
+| `recipeKind` | one of 5 | — | maps to icon/color |
+| `episodeId` | `EpisodeId` | — | — |
+| `asOfHlc` | `HLC` | — | rendered in popover |
+| `preview` | `string` | — | 8-line truncate |
+| `onOpen` / `onTimeTravel` | handlers | — | — |
+
+**Events**: `onOpen` → `StudioEvent::MemoryDrill { episodeId }`; `onTimeTravel` → opens WF-19 with the chip's HLC pre-selected.
+
+**A11y**: `role=button`, `aria-haspopup="dialog"`, `aria-expanded` mirrors HoverCard state. While open, chip sets `aria-describedby` → popover content `id` (chain detached on close).
+
+**Tokens**: chip background `accent-weak`; MemoryChip uses 1 px `agent-purple` border; CitationChip uses 1 px `agent-blue` border. Icon color = currentColor matching the border. Radius `--helios-radius-sm`. Motion: HoverCard open quick 150 ms slide-up 4 px + fade.
 
 ### 6.8 CL-8 Iconography
 
-_FILL: lucide-react palette. Strict size scale 14/16/20/24 px tied to space scale, stroke-width 1.75 default + 2.0 on emphasis. Allowed icons whitelist (folder, folder-open, plus, search, file-text, code, git-branch, activity, square, x, chevrons-up-down, sparkles, history, settings, terminal, cog, user, bot, brain, layers, eye, eye-off, lock, unlock, shield, alert-triangle, check, info, copy, share, trash, edit, play, pause, stop). Color rule: currentColor only — never colored fills; emphasis via accent text color. A11y: decorative icons aria-hidden=true, semantic icons paired with sr-only label. Source `[CZMqZ]`._
+**Source**: `[CZMqZ]`. **Primitive**: `lucide-react`. **Used in**: every component.
+
+**Size scale** (tied to `--helios-space`): 14 / 16 / 20 / 24 px. No 18 / 22 / 28 / etc. Stroke width `1.75` default; `2.0` on emphasis (active tab, primary button).
+
+**Allowed-icon whitelist** (engineering enforces via type union):
+
+```
+folder, folder-open, plus, search, file-text, code, git-branch,
+activity, square, x, chevrons-up-down, sparkles, history, settings,
+terminal, cog, user, bot, brain, layers, eye, eye-off, lock, unlock,
+shield, alert-triangle, check, info, copy, share, trash, edit,
+play, pause, stop
+```
+
+Adding a new icon requires a design-review entry plus an update to the union type and this whitelist.
+
+**Color rule**: `currentColor` only. **Never** colored fills, **never** SVG-baked palettes. Emphasis is achieved via the parent's `text-*` class (e.g. `text-accent` on active tab icon).
+
+**A11y**:
+
+- Decorative icons: `aria-hidden="true"`, no label.
+- Semantic icons (icon-only buttons, status icons): paired with `<span className="sr-only">{label}</span>` and `aria-label` on the parent control.
+- Status icons must accompany a label (per §5.1 no-info-by-color-alone). Icon-only status surfaces are forbidden in v1.0.
+
+**Tokens**: color always inherits; size is `width: <Nem>` matching the size scale.
 
 ### 6.9 Composite: Cmd-K palette (WF-05)
 
