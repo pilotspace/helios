@@ -481,7 +481,6 @@ impl MockMemoryPort {
     }
 }
 
-#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for MockMemoryPort {
     async fn project_by_conversation(
@@ -532,9 +531,6 @@ impl MemoryPort for MockMemoryPort {
         _lsn: Lsn,
     ) -> HeliosResult<()> {
         Ok(())
-    }
-    fn bridge_conversation_id(&self, _session_id: SessionId) -> ConversationId {
-        ConversationId::new_single_session()
     }
     async fn recall(&self, _query: RecallQuery) -> HeliosResult<Vec<Episode>> {
         Ok(vec![])
@@ -754,7 +750,7 @@ mod tests {
 
     use super::{MockMemoryPort, MockScratchpadPort};
     use crate::error::{HeliosError, ToolError};
-    use crate::id::SessionId;
+    use crate::id::{ConversationId, SessionId};
     use crate::memory::Lsn;
     use crate::traits::{MemoryPort, ScratchpadPort};
 
@@ -825,8 +821,8 @@ mod tests {
             .build();
         mp.replace_scratchpad(scripted);
 
-        #[allow(deprecated)]
-        let sp = mp.scratchpad(SessionId::new());
+        let cid = ConversationId::new_single_session();
+        let sp = mp.scratchpad_by_conversation(cid);
         let got = sp.read("any").await.expect("read via Arc<dyn>");
         assert_eq!(got, Some("fixture".into()));
 

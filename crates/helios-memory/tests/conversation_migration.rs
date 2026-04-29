@@ -1,14 +1,11 @@
-//! Phase 17a Task 5 — ConversationId migration + bridge invariant tests.
+//! Phase 17b Task 1 — ConversationId migration tests.
 //!
-//! These tests exercise the NEW conversation-scoped API introduced by
-//! ADR-0003a. They prove:
+//! These tests exercise the conversation-scoped API introduced by ADR-0003a.
+//! They prove:
 //!
 //! 1. **Success Criterion 3:** scratchpad data persists across sessions
 //!    that share the same `ConversationId`.
-//! 2. **Success Criterion 4:** `bridge_conversation_id` returns a stable
-//!    `ConversationId` for the same `SessionId` (memoization invariant).
-//! 3. Different `SessionId`s produce different `ConversationId`s via bridge.
-//! 4. The new API works without invoking the bridge at all.
+//! 2. The new API works without invoking any bridge.
 //!
 //! Gated behind `dev-no-lunaris` because `InMemoryPort` is the test-friendly
 //! impl and it requires that feature.
@@ -106,53 +103,6 @@ async fn test_different_conversations_are_isolated() {
     assert_eq!(
         got, None,
         "conversation B must not see conversation A's scratchpad data"
-    );
-}
-
-// ── Success Criterion 4: bridge invariant (memoization) ─────────────────
-
-#[allow(deprecated)]
-#[test]
-fn test_bridge_invariant_same_session_returns_same_conversation_id() {
-    let port = InMemoryPort::new();
-    let sid = SessionId::new();
-
-    let cid_1 = port.bridge_conversation_id(sid);
-    let cid_2 = port.bridge_conversation_id(sid);
-
-    assert_eq!(
-        cid_1, cid_2,
-        "bridge_conversation_id must return the same ConversationId for the same SessionId"
-    );
-}
-
-#[allow(deprecated)]
-#[test]
-fn test_bridge_different_sessions_produce_different_conversations() {
-    let port = InMemoryPort::new();
-    let sid_a = SessionId::new();
-    let sid_b = SessionId::new();
-
-    let cid_a = port.bridge_conversation_id(sid_a);
-    let cid_b = port.bridge_conversation_id(sid_b);
-
-    assert_ne!(
-        cid_a, cid_b,
-        "different SessionIds must produce different ConversationIds"
-    );
-}
-
-#[allow(deprecated)]
-#[test]
-fn test_bridge_returns_valid_conversation_id_format() {
-    let port = InMemoryPort::new();
-    let sid = SessionId::new();
-
-    let cid = port.bridge_conversation_id(sid);
-    let rendered = cid.to_string();
-    assert!(
-        rendered.starts_with("conv_"),
-        "bridged ConversationId must have 'conv_' prefix: {rendered}"
     );
 }
 

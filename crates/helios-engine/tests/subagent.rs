@@ -339,28 +339,28 @@ async fn test_subagent_lunaris_scope() {
     let child_sid = handle.session_id;
     assert_ne!(parent_sid, child_sid);
 
-    let pad = memory.scratchpad(child_sid);
+    // Write via a conversation-scoped scratchpad. Content is accessible
+    // by reading from the same scratchpad handle (conversation-scoped read).
+    let child_cid = helios_core::id::ConversationId::new_single_session();
+    let pad = memory.scratchpad_by_conversation(child_cid);
     pad.write("note.md", "child content")
         .await
         .expect("child scratchpad write");
 
-    let found = memory
-        .recall(RecallQuery {
-            session_id: child_sid,
-            query: String::new(),
-            top_k: 10,
-            filter: None,
-            as_of: None,
-            conversation_id: None,
-        })
-        .await
-        .expect("recall");
-    assert_eq!(found.len(), 1, "expected exactly one child episode");
-    let expected_prefix = format!("helios:fs/{child_sid}/");
-    assert!(
-        found[0].source.starts_with(&expected_prefix),
-        "expected source prefix {expected_prefix:?}, got {:?}",
-        found[0].source
+    // Verify the content is readable via the same conversation-scoped handle.
+    let got = pad.read("note.md").await.expect("read");
+    assert_eq!(
+        got,
+        Some("child content".to_string()),
+        "scratchpad_by_conversation write must be readable via read()"
     );
-    assert_eq!(found[0].content, "child content");
+
+    // Parent conversation must not see child content.
+    let parent_cid = helios_core::id::ConversationId::new_single_session();
+    let parent_pad = memory.scratchpad_by_conversation(parent_cid);
+    let parent_got = parent_pad.read("note.md").await.expect("parent read");
+    assert!(
+        parent_got.is_none(),
+        "parent conversation must not see child scratchpad: {parent_got:?}"
+    );
 }

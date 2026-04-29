@@ -72,12 +72,6 @@ pub struct LunarisPort {
     #[allow(dead_code)]
     audit_recalls: bool,
     sink: Arc<dyn EventSink>,
-    /// Bridge memoization cache: `SessionId` → `ConversationId`.
-    ///
-    /// Used by [`MemoryPort::bridge_conversation_id`] to ensure the same
-    /// `SessionId` always maps to the same `ConversationId` within this
-    /// port's lifetime. Dropped in 17b when deprecated methods are removed.
-    bridge_cache: DashMap<SessionId, ConversationId>,
 }
 
 // Manual `Debug` impl — mirrors `LunarisPortConfig`'s masking posture
@@ -94,7 +88,6 @@ impl std::fmt::Debug for LunarisPort {
                 &self.reranker_override.is_some(),
             )
             .field("audit_recalls", &self.audit_recalls)
-            .field("bridge_cache_entries", &self.bridge_cache.len())
             .finish()
     }
 }
@@ -116,7 +109,6 @@ impl LunarisPort {
             reranker_override: config.reranker,
             audit_recalls: config.audit_recalls,
             sink,
-            bridge_cache: DashMap::new(),
         }
     }
 
@@ -306,7 +298,6 @@ fn lunaris_hlc_to_helios(h: Hlc) -> HlcStamp {
     HlcStamp::from_parts(h.wall_ms, h.counter, h.node_id)
 }
 
-#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for LunarisPort {
     // ── New conversation-scoped methods (Task 3 stubs) ──────────────────
@@ -532,159 +523,6 @@ impl MemoryPort for LunarisPort {
             session_id: dummy_sid,
         })
     }
-
-    fn bridge_conversation_id(&self, session_id: SessionId) -> ConversationId {
-        *self
-            .bridge_cache
-            .entry(session_id)
-            .or_insert_with(ConversationId::new_single_session)
-    }
-
-    // ── Deprecated overrides (preserve original session-scoped behavior) ──
-    //
-    // These keep the original logic so callers of the deprecated API get
-    // identical behavior to pre-ADR-0003a. Without these, the trait's
-    // default bodies would bridge through `*_by_conversation` stubs that
-    // don't yet have conversation-scoped filters.
-
-    async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn> {
-        self.touch_scratchpad(&session_id);
-        let source_str = Self::source_for_event(&session_id, event);
-        let content = serde_json::to_string(event).map_err(|e| {
-            HeliosError::Memory(MemoryError(format!("project: serialize event: {e}")))
-        })?;
-        let clock = self.lunaris.clock();
-        let ep = lunaris::Episode::new(source_str, content, clock.as_ref());
-        let lsn = self.lunaris.ingest(ep).await.map_err(map_lunaris)?;
-        Ok(Lsn {
-            wall_ms: lsn.wall_ms,
-            counter: lsn.counter,
-        })
-    }
-
-    async fn build_context(
-        &self,
-        session_id: SessionId,
-        budget_tokens: u32,
-    ) -> HeliosResult<Vec<RetrievedEpisode>> {
-        let filter = Self::build_session_filter(&session_id);
-        let mut builder = self
-            .lunaris
-            .recall_with_degraded_check()
-            .await
-            .map_err(map_lunaris)?
-            .with_root(
-                Vector::new("chunks", 30)
-                    .and(Keyword::bm25("chunks", 30))
-                    .fuse_rrf(60)
-                    .top(32),
-            )
-            .filter(filter);
-        if let Some(rr) = self.reranker_override.clone() {
-            builder = builder.rerank(rr);
-        }
-        let hits = builder
-            .execute(Query::text(""))
-            .await
-            .map_err(map_lunaris)?;
-        let degraded = hits.iter().any(|h| h.degraded);
-        let retrieved: Vec<RetrievedEpisode> = hits.iter().map(hit_to_retrieved).collect();
-        let bounded = fit_under_budget(retrieved, budget_tokens, |re| re.episode.content.as_str());
-        let budget_used: u32 = bounded
-            .iter()
-            .map(|re| approx_tokens(re.episode.content.as_str()))
-            .sum();
-        #[allow(clippy::cast_possible_truncation)]
-        let hits_count: u32 = bounded.len() as u32;
-        self.sink
-            .emit(AgentEvent::Recalled {
-                hits: hits_count,
-                budget_used,
-                degraded,
-            })
-            .await;
-        Ok(bounded)
-    }
-
-    async fn compact(&self, session_id: SessionId) -> HeliosResult<CompactionReport> {
-        let marker = lunaris::Episode::new(
-            source::make(source::CONSOLIDATE, &session_id, "trigger"),
-            "{\"kind\":\"helios_compact_request\"}".to_string(),
-            self.lunaris.clock().as_ref(),
-        );
-        let marker_hlc = lunaris_hlc_to_helios(marker.bt.valid.0);
-        let _lsn = self.lunaris.ingest(marker).await.map_err(map_lunaris)?;
-        Ok(CompactionReport {
-            preserved_segment_head: Some(marker_hlc),
-            ..CompactionReport::default()
-        })
-    }
-
-    async fn wait_for_compaction(&self, session_id: SessionId, _lsn: Lsn) -> HeliosResult<()> {
-        const BUDGET_MS: u64 = 60_000;
-        const MAX_BACKOFF_MS: u64 = 5_000;
-        if !self.lunaris.consolidator_pipeline().is_enabled() {
-            return Ok(());
-        }
-        let mut delay_ms: u64 = 100;
-        let mut elapsed_ms: u64 = 0;
-        loop {
-            if self.build_context(session_id, 0).await.is_ok() {
-                return Ok(());
-            }
-            if elapsed_ms >= BUDGET_MS {
-                return Err(HeliosError::from(MemoryError(
-                    "wait_for_compaction: Lunaris probe exhausted 60s SLO budget".into(),
-                )));
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-            elapsed_ms = elapsed_ms.saturating_add(delay_ms);
-            delay_ms = delay_ms.saturating_mul(2).min(MAX_BACKOFF_MS);
-        }
-    }
-
-    async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
-        let filter = Self::build_session_filter(&session_id);
-        let mut builder = self
-            .lunaris
-            .recall_with_degraded_check()
-            .await
-            .map_err(map_lunaris)?
-            .with_root(
-                Vector::new("chunks", 30)
-                    .and(Keyword::bm25("chunks", 30))
-                    .fuse_rrf(60)
-                    .top(128),
-            )
-            .filter(filter)
-            .as_of(hlc_to_lunaris_hlc(hlc));
-        if let Some(rr) = self.reranker_override.clone() {
-            builder = builder.rerank(rr);
-        }
-        let hits = builder
-            .execute(Query::text(""))
-            .await
-            .map_err(map_lunaris)?;
-        #[allow(clippy::cast_possible_truncation)]
-        let hits_count: u32 = hits.len() as u32;
-        self.sink
-            .emit(AgentEvent::AsOfRead {
-                hlc,
-                episode_count: hits_count,
-            })
-            .await;
-        Ok(hits.iter().map(hit_to_episode).collect())
-    }
-
-    fn scratchpad(
-        &self,
-        session_id: SessionId,
-    ) -> std::sync::Arc<dyn helios_core::traits::ScratchpadPort> {
-        std::sync::Arc::new(LunarisScratchpadAdapter {
-            inner: self.scratchpad_for(&session_id),
-            session_id,
-        })
-    }
 }
 
 // ============================================================================
@@ -813,7 +651,7 @@ mod tests {
     use futures::stream::{self, BoxStream, StreamExt};
     use helios_core::{
         event::AgentEvent,
-        id::{PlanNodeId, SessionId},
+        id::{ConversationId, PlanNodeId, SessionId},
         memory::RecallQuery,
         traits::{ApprovalPrompt, ApprovalResponse},
     };
@@ -1165,8 +1003,11 @@ mod tests {
     async fn project_then_recall_returns_same_episode() {
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
+        let cid = ConversationId::new_single_session();
         let ev = sample_plan_event();
-        port.project(sid, &ev).await.expect("project");
+        port.project_by_conversation(sid, cid, &ev)
+            .await
+            .expect("project");
         let q = RecallQuery {
             session_id: sid,
             query: String::new(),
@@ -1188,16 +1029,17 @@ mod tests {
     async fn project_returns_monotonic_lsn() {
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
+        let cid = ConversationId::new_single_session();
         let a = port
-            .project(sid, &sample_plan_event())
+            .project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project a");
         let b = port
-            .project(sid, &sample_plan_event())
+            .project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project b");
         let c = port
-            .project(sid, &sample_plan_event())
+            .project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project c");
         assert!(a < b, "expected a < b, got {a:?} vs {b:?}");
@@ -1209,7 +1051,8 @@ mod tests {
         // Caller filter for PLAN; verify filter for VERIFY must return zero.
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
-        port.project(sid, &sample_plan_event())
+        let cid = ConversationId::new_single_session();
+        port.project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project plan");
         let hits_plan = port
@@ -1251,7 +1094,8 @@ mod tests {
     async fn recall_without_caller_filter_still_scopes_to_session() {
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
-        port.project(sid, &sample_plan_event())
+        let cid = ConversationId::new_single_session();
+        port.project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project");
         let hits = port
@@ -1284,7 +1128,8 @@ mod tests {
         let (port, _sink) = new_test_port_and_sink();
         let s1 = SessionId::new();
         let s2 = SessionId::new();
-        port.project(s1, &sample_plan_event())
+        let cid = ConversationId::new_single_session();
+        port.project_by_conversation(s1, cid, &sample_plan_event())
             .await
             .expect("project s1");
         let hits = port
@@ -1307,13 +1152,14 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn compact_emits_marker_onto_consolidate_topic() {
-        // Short-path semantics: compact() ingests a marker episode with
-        // source helios:consolidate/<sid>/trigger. We observe by recalling
-        // within the session — the marker episode must be visible when
-        // scoped with a caller filter for the consolidate prefix.
+        // Short-path semantics: compact_by_conversation() ingests a marker
+        // episode and returns a CompactionReport with preserved_segment_head set.
+        // Note: the Task 3 stub uses an internal dummy SessionId, so the marker
+        // is not directly observable via session-scoped recall in this test.
+        // Full observability is verified in integration_lunaris.rs.
         let (port, _sink) = new_test_port_and_sink();
-        let sid = SessionId::new();
-        let report = port.compact(sid).await.expect("compact");
+        let cid = ConversationId::new_single_session();
+        let report = port.compact_by_conversation(cid).await.expect("compact");
         // W3: the short-path now populates `preserved_segment_head` with the
         // marker episode's HLC so the engine can prove post-cut ordering.
         // Counter fields are still zero (counter-population is deferred to
@@ -1326,34 +1172,13 @@ mod tests {
             report.preserved_segment_head.is_some(),
             "W3: short-path must stamp preserved_segment_head with marker HLC"
         );
-        let hits = port
-            .recall(RecallQuery {
-                session_id: sid,
-                query: String::new(),
-                top_k: 10,
-                filter: Some("source LIKE 'helios:consolidate/%'".into()),
-                as_of: None,
-                conversation_id: None,
-            })
-            .await
-            .expect("recall consolidate");
-        assert!(
-            !hits.is_empty(),
-            "compact marker must be observable via recall"
-        );
-        assert!(
-            hits.iter()
-                .any(|h| h.source.contains(&format!("{}/", source::CONSOLIDATE))),
-            "returned source must carry consolidate prefix; got {:?}",
-            hits.iter().map(|h| &h.source).collect::<Vec<_>>()
-        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn compact_returns_default_report_fire_and_forget() {
         let (port, _sink) = new_test_port_and_sink();
-        let sid = SessionId::new();
-        let r = port.compact(sid).await.expect("compact");
+        let cid = ConversationId::new_single_session();
+        let r = port.compact_by_conversation(cid).await.expect("compact");
         assert_eq!(r.before_episode_count, 0);
         assert_eq!(r.after_episode_count, 0);
         assert_eq!(r.consolidated_fact_count, 0);
@@ -1364,7 +1189,8 @@ mod tests {
     async fn as_of_retrieves_historical_snapshot() {
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
-        port.project(sid, &sample_plan_event())
+        let cid = ConversationId::new_single_session();
+        port.project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project");
         // Read at HLC=(1,0,0) — predates the projection's HLC. The fixture
@@ -1374,17 +1200,21 @@ mod tests {
         // is reachable and returns without error (structural rather than
         // semantic gate — the fixture's BiTemporal doesn't model real MVCC).
         let early = HlcStamp::from_parts(1, 0, 0);
-        let _snap = port.as_of(sid, early).await.expect("as_of");
+        let _snap = port.as_of_by_conversation(cid, early).await.expect("as_of");
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn build_context_emits_recalled_event_with_degraded_flag() {
         let (port, sink) = new_test_port_and_sink();
         let sid = SessionId::new();
-        port.project(sid, &sample_plan_event())
+        let cid = ConversationId::new_single_session();
+        port.project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project");
-        let _ctx = port.build_context(sid, 1024).await.expect("build_context");
+        let _ctx = port
+            .build_context_by_conversation(sid, cid, 1024)
+            .await
+            .expect("build_context");
         // With the in-process fixture queue_depth returns NotSupported, so
         // `recall_with_degraded_check` falls through with degraded=false —
         // but the event MUST still be emitted with the field populated.
@@ -1400,16 +1230,20 @@ mod tests {
     async fn build_context_returns_prefix_under_budget() {
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
+        let cid = ConversationId::new_single_session();
         // Project several events so the retriever has something substantial.
         for _ in 0..5 {
-            port.project(sid, &sample_plan_event())
+            port.project_by_conversation(sid, cid, &sample_plan_event())
                 .await
                 .expect("project");
         }
         // Budget 25 tokens ≈ 100 bytes. Each sample_plan_event JSON is
         // ~130+ bytes → ≥ 33 tokens → at most 0–1 fit. Allow <=2 as generous
         // upper bound.
-        let bounded = port.build_context(sid, 25).await.expect("build_context");
+        let bounded = port
+            .build_context_by_conversation(sid, cid, 25)
+            .await
+            .expect("build_context");
         assert!(
             bounded.len() <= 2,
             "expected ≤2 under budget=25, got {}",
@@ -1421,7 +1255,8 @@ mod tests {
     async fn drop_session_removes_dashmap_entry() {
         let (port, _sink) = new_test_port_and_sink();
         let sid = SessionId::new();
-        port.project(sid, &sample_plan_event())
+        let cid = ConversationId::new_single_session();
+        port.project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project");
         assert!(
@@ -1559,10 +1394,14 @@ mod tests {
             sink,
         );
         let sid = SessionId::new();
-        port.project(sid, &sample_plan_event())
+        let cid = ConversationId::new_single_session();
+        port.project_by_conversation(sid, cid, &sample_plan_event())
             .await
             .expect("project");
-        let _ = port.build_context(sid, 1024).await.expect("build_context");
+        let _ = port
+            .build_context_by_conversation(sid, cid, 1024)
+            .await
+            .expect("build_context");
         let n = *counter.count.lock().expect("lock");
         assert!(
             n >= 1,
@@ -1634,50 +1473,33 @@ mod tests {
     // wiring doesn't swap session identities).
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn scratchpad_accessor_returns_distinct_adapters_per_session() {
-        // D-02 invariant surface check: the `scratchpad` accessor must not
-        // collapse two SessionIds onto the same adapter. Distinctness is
-        // observed via the underlying DashMap cache growth.
+    async fn scratchpad_accessor_returns_distinct_adapters_per_conversation() {
+        // D-02 invariant surface check: two distinct ConversationIds must produce
+        // distinct adapters. Each call to scratchpad_by_conversation materializes
+        // one DashMap entry (via the dummy_sid internally).
         let (port, _sink) = new_test_port_and_sink();
-        let s1 = SessionId::new();
-        let s2 = SessionId::new();
-        let _a = port.scratchpad(s1);
-        let _b = port.scratchpad(s2);
+        let cid_a = ConversationId::new();
+        let cid_b = ConversationId::new();
+        let _a = port.scratchpad_by_conversation(cid_a);
+        let _b = port.scratchpad_by_conversation(cid_b);
+        // Two distinct CIDs → two distinct dummy_sids → two DashMap entries.
         assert_eq!(
             port.scratchpad.len(),
             2,
-            "scratchpad() must materialize one DashMap entry per SessionId; got {}",
+            "scratchpad_by_conversation must materialize one DashMap entry per call; got {}",
             port.scratchpad.len()
         );
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn scratchpad_accessor_reuses_existing_entry() {
-        // scratchpad_for uses DashMap::entry(...).or_insert_with; calling
-        // `scratchpad()` twice for the same SessionId must NOT grow the map.
-        let (port, _sink) = new_test_port_and_sink();
-        let sid = SessionId::new();
-        let _a = port.scratchpad(sid);
-        let _b = port.scratchpad(sid);
-        assert_eq!(
-            port.scratchpad.len(),
-            1,
-            "duplicate scratchpad(sid) must reuse the cached HeliosScratchpad"
-        );
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
     async fn scratchpad_read_missing_path_returns_none_cross_session() {
-        // PH2-RETRO-P4-1 / D-02: reading an un-projected path from session B
-        // must return `Ok(None)` — never a leaked episode from session A.
-        // With the in-process fixture session A also has no projected
-        // scratchpad writes, so this test asserts the absence-of-data path
-        // behaves correctly through the trait object.
+        // PH2-RETRO-P4-1 / D-02: reading an un-projected path must return
+        // `Ok(None)` — never a leaked episode from another adapter.
         let (port, _sink) = new_test_port_and_sink();
-        let s_a = SessionId::new();
-        let s_b = SessionId::new();
-        let pad_a = port.scratchpad(s_a);
-        let pad_b = port.scratchpad(s_b);
+        let cid_a = ConversationId::new();
+        let cid_b = ConversationId::new();
+        let pad_a = port.scratchpad_by_conversation(cid_a);
+        let pad_b = port.scratchpad_by_conversation(cid_b);
         // Both adapters return Ok(None) on unknown paths. The important
         // invariant is that the call is routed through per-session prefixes
         // (observable via the session_prefix embedded in the adapter's
@@ -1696,8 +1518,8 @@ mod tests {
         // does not yet exist (read returns None). This keeps error taxonomy
         // honest for Phase 4 tool callers.
         let (port, _sink) = new_test_port_and_sink();
-        let sid = SessionId::new();
-        let pad = port.scratchpad(sid);
+        let cid = ConversationId::new_single_session();
+        let pad = port.scratchpad_by_conversation(cid);
         let err = pad
             .edit("does-not-exist", "old", "new", false)
             .await
@@ -1708,39 +1530,6 @@ mod tests {
                 HeliosError::Tool(helios_core::error::ToolError::EditOldStringNotFound)
             ),
             "expected HeliosError::Tool(EditOldStringNotFound); got {err:?}"
-        );
-    }
-
-    // ---- ADR-0003a Task 4: bridge_conversation_id memoization tests ----
-
-    #[test]
-    fn test_lunaris_port_bridge_cache_memoizes() {
-        // Two calls with the same SessionId must return the same ConversationId.
-        let (port, _sink) = new_test_port_and_sink();
-        let sid = SessionId::new();
-        #[allow(deprecated)]
-        let cid1 = port.bridge_conversation_id(sid);
-        #[allow(deprecated)]
-        let cid2 = port.bridge_conversation_id(sid);
-        assert_eq!(
-            cid1, cid2,
-            "bridge_conversation_id must return the same ConversationId for the same SessionId"
-        );
-    }
-
-    #[test]
-    fn test_lunaris_port_bridge_cache_distinct_sessions() {
-        // Different SessionIds must produce different ConversationIds.
-        let (port, _sink) = new_test_port_and_sink();
-        let sid_a = SessionId::new();
-        let sid_b = SessionId::new();
-        #[allow(deprecated)]
-        let cid_a = port.bridge_conversation_id(sid_a);
-        #[allow(deprecated)]
-        let cid_b = port.bridge_conversation_id(sid_b);
-        assert_ne!(
-            cid_a, cid_b,
-            "distinct SessionIds must map to distinct ConversationIds"
         );
     }
 

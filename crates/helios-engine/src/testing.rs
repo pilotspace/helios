@@ -182,9 +182,6 @@ impl MemoryPort for NoopMemory {
     ) -> HeliosResult<()> {
         Ok(())
     }
-    fn bridge_conversation_id(&self, _session_id: SessionId) -> ConversationId {
-        ConversationId::new_single_session()
-    }
     async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
         Ok(Vec::new())
     }

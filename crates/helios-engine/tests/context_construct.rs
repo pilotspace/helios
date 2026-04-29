@@ -134,7 +134,6 @@ impl ScratchpadPort for NoopScratchpad {
 }
 
 struct NoopMemory;
-#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for NoopMemory {
     async fn project_by_conversation(
@@ -185,12 +184,6 @@ impl MemoryPort for NoopMemory {
         _lsn: Lsn,
     ) -> HeliosResult<()> {
         Ok(())
-    }
-    fn bridge_conversation_id(
-        &self,
-        _sid: SessionId,
-    ) -> helios_core::id::ConversationId {
-        helios_core::id::ConversationId::new_single_session()
     }
     async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
         Ok(Vec::new())

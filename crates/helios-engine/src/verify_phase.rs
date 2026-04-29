@@ -7,7 +7,7 @@
 
 use helios_core::error::HeliosResult;
 use helios_core::event::AgentEvent;
-use helios_core::id::SessionId;
+use helios_core::id::{ConversationId, SessionId};
 use helios_core::plan::PlanStep;
 use helios_core::traits::{MemoryPort, Verifier};
 use helios_core::verify::{VerifyArtifacts, VerifyOutcome};
@@ -18,11 +18,12 @@ use helios_core::verify::{VerifyArtifacts, VerifyOutcome};
 /// # Errors
 ///
 /// - Any error surfaced by [`Verifier::verify`].
-/// - Any error surfaced by [`MemoryPort::project`].
+/// - Any error surfaced by [`MemoryPort::project_by_conversation`].
 pub async fn verify_phase<V, Mem>(
     verifier: &V,
     memory: &Mem,
     session_id: SessionId,
+    conversation_id: ConversationId,
     step: &PlanStep,
     artifacts: &VerifyArtifacts,
 ) -> HeliosResult<VerifyOutcome>
@@ -39,7 +40,11 @@ where
         VerifyOutcome::Error { .. } => None,
     } {
         memory
-            .project(session_id, &AgentEvent::VerifyResult(report))
+            .project_by_conversation(
+                session_id,
+                conversation_id,
+                &AgentEvent::VerifyResult(report),
+            )
             .await?;
     }
     Ok(outcome)
@@ -49,7 +54,7 @@ where
 mod tests {
     use super::verify_phase;
     use crate::testing::{MockVerifier, NoopMemory};
-    use helios_core::id::{HlcStamp, PlanNodeId, SessionId, VerifyReportId};
+    use helios_core::id::{ConversationId, HlcStamp, PlanNodeId, SessionId, VerifyReportId};
     use helios_core::plan::{PlanStep, PlanStepStatus};
     use helios_core::verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 
@@ -71,6 +76,7 @@ mod tests {
             &v,
             &mem,
             SessionId::new(),
+            ConversationId::new_single_session(),
             &sample_step(),
             &VerifyArtifacts::default(),
         )
@@ -89,6 +95,7 @@ mod tests {
             &v,
             &mem,
             SessionId::new(),
+            ConversationId::new_single_session(),
             &sample_step(),
             &VerifyArtifacts::default(),
         )
@@ -117,6 +124,7 @@ mod tests {
             &v,
             &mem,
             SessionId::new(),
+            ConversationId::new_single_session(),
             &sample_step(),
             &VerifyArtifacts::default(),
         )

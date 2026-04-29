@@ -60,7 +60,6 @@ impl<M: MemoryPort> SessionScopedMemory<M> {
     }
 }
 
-#[allow(deprecated)]
 #[async_trait]
 impl<M: MemoryPort> MemoryPort for SessionScopedMemory<M> {
     async fn project_by_conversation(
@@ -124,9 +123,7 @@ impl<M: MemoryPort> MemoryPort for SessionScopedMemory<M> {
         conversation_id: ConversationId,
         hlc: HlcStamp,
     ) -> HeliosResult<Vec<Episode>> {
-        self.inner
-            .as_of_by_conversation(conversation_id, hlc)
-            .await
+        self.inner.as_of_by_conversation(conversation_id, hlc).await
     }
 
     fn scratchpad_by_conversation(
@@ -144,56 +141,6 @@ impl<M: MemoryPort> MemoryPort for SessionScopedMemory<M> {
         self.inner
             .wait_for_compaction_by_conversation(conversation_id, lsn)
             .await
-    }
-
-    fn bridge_conversation_id(&self, session_id: SessionId) -> ConversationId {
-        self.inner.bridge_conversation_id(session_id)
-    }
-
-    // ── Deprecated overrides (preserve session-pinning behavior) ──
-
-    async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn> {
-        debug_assert_eq!(
-            session_id, self.sid,
-            "SessionScopedMemory foreign sid on project — eval/engine contract violated"
-        );
-        self.inner.project(self.sid, event).await
-    }
-
-    async fn build_context(
-        &self,
-        session_id: SessionId,
-        budget_tokens: u32,
-    ) -> HeliosResult<Vec<RetrievedEpisode>> {
-        debug_assert_eq!(
-            session_id, self.sid,
-            "SessionScopedMemory foreign sid on build_context"
-        );
-        self.inner.build_context(self.sid, budget_tokens).await
-    }
-
-    async fn compact(&self, session_id: SessionId) -> HeliosResult<CompactionReport> {
-        debug_assert_eq!(
-            session_id, self.sid,
-            "SessionScopedMemory foreign sid on compact"
-        );
-        self.inner.compact(self.sid).await
-    }
-
-    async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
-        debug_assert_eq!(
-            session_id, self.sid,
-            "SessionScopedMemory foreign sid on as_of"
-        );
-        self.inner.as_of(self.sid, hlc).await
-    }
-
-    fn scratchpad(&self, session_id: SessionId) -> Arc<dyn ScratchpadPort> {
-        debug_assert_eq!(
-            session_id, self.sid,
-            "SessionScopedMemory foreign sid on scratchpad"
-        );
-        self.inner.scratchpad(self.sid)
     }
 }
 
@@ -227,17 +174,17 @@ mod tests {
     }
 
     #[tokio::test]
-    #[should_panic(expected = "foreign sid on project")]
+    #[should_panic(expected = "foreign sid on project_by_conversation")]
     async fn session_scoped_memory_sid_drift_asserts() {
         let inner = Arc::new(InMemoryPort::new());
         let bound = SessionId::new();
         let scoped = SessionScopedMemory::new(inner, bound);
         // Threading a foreign sid must trip the debug_assert_eq trip-wire.
         let foreign = SessionId::new();
+        let cid = helios_core::id::ConversationId::new_single_session();
         let ev = AgentEvent::UserPrompt {
             text: "probe".into(),
         };
-        #[allow(deprecated)]
-        let _ = scoped.project(foreign, &ev).await;
+        let _ = scoped.project_by_conversation(foreign, cid, &ev).await;
     }
 }

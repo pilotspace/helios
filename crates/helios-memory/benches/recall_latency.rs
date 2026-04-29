@@ -43,7 +43,7 @@ use async_trait::async_trait;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use helios_core::{
     event::AgentEvent,
-    id::{PlanNodeId, SessionId},
+    id::{ConversationId, PlanNodeId, SessionId},
     memory::RecallQuery,
     traits::{ApprovalPrompt, ApprovalResponse, EventSink, MemoryPort},
 };
@@ -114,6 +114,7 @@ async fn build_corpus(port: &LunarisPort) -> Vec<SessionId> {
     let mut sids = Vec::with_capacity(SESSIONS);
     for s in 0..SESSIONS {
         let sid = SessionId::new();
+        let cid = ConversationId::new_single_session();
         for i in 0..EPISODES_PER_SESSION {
             let content = synthesize_content(&mut rng, s * EPISODES_PER_SESSION + i);
             let ev = AgentEvent::PlanStep {
@@ -121,7 +122,9 @@ async fn build_corpus(port: &LunarisPort) -> Vec<SessionId> {
                 summary: content,
                 parent: None,
             };
-            port.project(sid, &ev).await.expect("project");
+            port.project_by_conversation(sid, cid, &ev)
+                .await
+                .expect("project");
         }
         sids.push(sid);
     }
@@ -199,7 +202,11 @@ fn recall_benches(c: &mut Criterion) {
                 async move {
                     let i = counter.fetch_add(1, Ordering::Relaxed);
                     let sid = sids[i % sids.len()];
-                    let _ = port.build_context(sid, 4096).await.expect("build_context");
+                    let cid = ConversationId::new_single_session();
+                    let _ = port
+                        .build_context_by_conversation(sid, cid, 4096)
+                        .await
+                        .expect("build_context");
                 }
             });
         });

@@ -33,7 +33,7 @@ use async_trait::async_trait;
 use criterion::{Criterion, criterion_group, criterion_main};
 use helios_core::{
     event::AgentEvent,
-    id::{PlanNodeId, SessionId},
+    id::{ConversationId, PlanNodeId, SessionId},
     memory::RecallQuery,
     traits::{ApprovalPrompt, ApprovalResponse, EventSink, MemoryPort},
 };
@@ -158,8 +158,11 @@ fn consolidation_freshness_bench(c: &mut Criterion) {
                             summary: marker.clone(),
                             parent: None,
                         };
-                        port.project(sid, &ev).await.expect("project");
-                        let _ = port.compact(sid).await.expect("compact");
+                        let cid = ConversationId::new_single_session();
+                        port.project_by_conversation(sid, cid, &ev)
+                            .await
+                            .expect("project");
+                        let _ = port.compact_by_conversation(cid).await.expect("compact");
                         let elapsed =
                             wait_for_fact(&port, sid, &marker, Duration::from_secs(60)).await;
                         total += elapsed;

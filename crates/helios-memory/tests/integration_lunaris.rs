@@ -31,7 +31,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use helios_core::{
     event::AgentEvent,
-    id::{PlanNodeId, SessionId},
+    id::{ConversationId, PlanNodeId, SessionId},
     memory::RecallQuery,
     traits::{ApprovalPrompt, ApprovalResponse, EventSink, MemoryPort},
 };
@@ -133,12 +133,13 @@ async fn test_ingest_500_then_compact_trigger_delivery() {
         return;
     };
     let sid = SessionId::new();
+    let cid = ConversationId::new_single_session();
     for i in 0..500 {
-        port.project(sid, &plan_event(&format!("step {i}")))
+        port.project_by_conversation(sid, cid, &plan_event(&format!("step {i}")))
             .await
             .expect("project");
     }
-    port.compact(sid).await.expect("compact");
+    port.compact_by_conversation(cid).await.expect("compact");
     // Poll for any consolidate-scoped episode for THIS session. In v1 only
     // `helios:consolidate/<sid>/trigger` (ingested by `LunarisPort::compact()`)
     // exists — `NoopConsolidator` produces no facts. The session-scope filter
@@ -191,9 +192,11 @@ async fn test_build_context_returns_reranked_hits() {
         return;
     };
     let sid = SessionId::new();
+    let cid = ConversationId::new_single_session();
     for i in 0..100 {
-        port.project(
+        port.project_by_conversation(
             sid,
+            cid,
             &plan_event(&format!(
                 "the quick brown fox jumps over the lazy dog — iteration {i}"
             )),
@@ -201,7 +204,10 @@ async fn test_build_context_returns_reranked_hits() {
         .await
         .expect("project");
     }
-    let ctx = port.build_context(sid, 4096).await.expect("build_context");
+    let ctx = port
+        .build_context_by_conversation(sid, cid, 4096)
+        .await
+        .expect("build_context");
     assert!(
         !ctx.is_empty(),
         "build_context must return >=1 episode after projecting 100"
@@ -236,8 +242,9 @@ async fn test_as_of_replay_excludes_later_episodes() {
         return;
     };
     let sid = SessionId::new();
+    let cid = ConversationId::new_single_session();
     let _lsn1 = port
-        .project(sid, &plan_event("first"))
+        .project_by_conversation(sid, cid, &plan_event("first"))
         .await
         .expect("project 1");
     // Wall-clock separation so the second episode's HLC strictly exceeds the
@@ -246,7 +253,7 @@ async fn test_as_of_replay_excludes_later_episodes() {
     // belt-and-braces against a clock skew on slow CI.
     tokio::time::sleep(Duration::from_millis(50)).await;
     let _lsn2 = port
-        .project(sid, &plan_event("second"))
+        .project_by_conversation(sid, cid, &plan_event("second"))
         .await
         .expect("project 2");
     let all = port
@@ -265,7 +272,10 @@ async fn test_as_of_replay_excludes_later_episodes() {
     // `as_of(min_hlc)` returns a subset — strictly fewer if there are
     // strictly-later episodes in `all`.
     let first_hlc = all.iter().map(|e| e.hlc).min().expect("min hlc exists");
-    let prior = port.as_of(sid, first_hlc).await.expect("as_of first_hlc");
+    let prior = port
+        .as_of_by_conversation(cid, first_hlc)
+        .await
+        .expect("as_of first_hlc");
     assert!(
         prior.len() <= all.len(),
         "as_of(min_hlc) must return <= total ({} vs {})",

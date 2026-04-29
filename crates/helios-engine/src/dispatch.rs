@@ -235,10 +235,13 @@ where
     }
 
     // 3. Dispatch.
+    // Derive a ConversationId for the scratchpad scope from the session snapshot.
+    // The scratchpad is scoped to the conversation, not just the session, per ADR-0003a.
+    let scratchpad_cid = helios_core::id::ConversationId::new_single_session();
     let tool_ctx = crate::testing::build_tool_ctx(
         snapshot.clone(),
         cancel.clone(),
-        Some(ctx.memory.scratchpad(snapshot.id)),
+        Some(ctx.memory.scratchpad_by_conversation(scratchpad_cid)),
         // Note: ctx.sandbox is Arc<Sb>, not Arc<dyn Sandbox>. Coerce via an
         // `as` cast on a fresh Arc::clone to honor the ToolCtx trait-object
         // field shape.

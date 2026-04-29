@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use helios_core::id::{HlcStamp, SessionId};
+use helios_core::id::{ConversationId, HlcStamp, SessionId};
 use helios_core::memory::Episode;
 use helios_core::model::ModelSpec;
 use helios_core::traits::{
@@ -76,11 +76,11 @@ where
     E: EventSink,
     Sb: Sandbox,
 {
-    /// Read-only historical diff via [`MemoryPort::as_of`] (EVAL-04).
+    /// Read-only historical diff via [`MemoryPort::as_of_by_conversation`] (EVAL-04).
     ///
     /// Reads the scorecard from `scorecard_path`, finds the row whose `sid`
-    /// matches `sid`, calls `memory.as_of(sid, hlc)` where `hlc` is either
-    /// the caller-supplied `as_of` or — when `None` — the row's `end_hlc`,
+    /// matches `sid`, calls `memory.as_of_by_conversation(cid, hlc)` where `hlc` is
+    /// either the caller-supplied `as_of` or — when `None` — the row's `end_hlc`,
     /// and emits a [`ReplayReport`].
     ///
     /// # Errors
@@ -104,9 +104,12 @@ where
             .find(|t| t.sid == sid)
             .ok_or(EvalError::SessionNotInScorecard(sid))?;
         let hlc = as_of.unwrap_or(task.end_hlc);
+        // Use a single-session ConversationId derived from the SessionId for
+        // replay reads — this is a read-only historical query.
+        let cid = ConversationId::new_single_session();
         let episodes = self
             .memory_arc()
-            .as_of(sid, hlc)
+            .as_of_by_conversation(cid, hlc)
             .await
             .map_err(EvalError::from)?;
         Ok(ReplayReport::from_episodes(&episodes, &scorecard, sid, hlc))
@@ -206,8 +209,11 @@ mod tests {
         let sid = SessionId::new();
 
         // Ingest 5 episodes at monotonic HLCs (counter advances per project).
+        let cid = helios_core::id::ConversationId::new_single_session();
         for _ in 0..5 {
-            port.project(sid, &plan_event()).await.expect("project");
+            port.project_by_conversation(sid, cid, &plan_event())
+                .await
+                .expect("project");
         }
         // Recall to discover the stamps — sorted descending so all[2] is the
         // 3rd-most-recent (index-from-end of 3).

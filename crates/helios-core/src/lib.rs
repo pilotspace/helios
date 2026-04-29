@@ -56,7 +56,6 @@ pub use id::{
     AgentId, ArtifactId, ConversationId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId,
     TaskId, ToolCallId, VerifyReportId,
 };
-pub use subagent::{RecipeKind, SubagentBrief, SubagentOutcome, SubagentSummary};
 pub use memory::ScratchpadHit;
 pub use model::{
     ContentBlock, Message, ModelRequest, ModelSpec, Phase, Pricing, Provider, Role, StopReason,
@@ -64,6 +63,7 @@ pub use model::{
 };
 pub use permission::{Decision, DenyReason, PermissionMode, Rule, RuleSet};
 pub use plan::{PlanStep, PlanStepStatus};
+pub use subagent::{RecipeKind, SubagentBrief, SubagentOutcome, SubagentSummary};
 pub use traits::ScratchpadPort;
 pub use verify::{VerifyArtifacts, VerifyOutcome, VerifyReport};
 

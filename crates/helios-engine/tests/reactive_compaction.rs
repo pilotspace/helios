@@ -39,7 +39,6 @@ struct PinnedMemory {
     pinned_head: HlcStamp,
 }
 
-#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for PinnedMemory {
     async fn project_by_conversation(
@@ -98,17 +97,9 @@ impl MemoryPort for PinnedMemory {
         // Weak fallback: single probe. This exercises the default bridge path.
         Ok(())
     }
-    fn bridge_conversation_id(
-        &self,
-        _sid: SessionId,
-    ) -> helios_core::id::ConversationId {
-        helios_core::id::ConversationId::new_single_session()
-    }
     async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
         Ok(Vec::new())
     }
-    // Uses the deprecated default `wait_for_compaction` bridge —
-    // that's the weak-fallback path we want to exercise.
 }
 
 /// Event sink that records every emitted event for ordering assertions.

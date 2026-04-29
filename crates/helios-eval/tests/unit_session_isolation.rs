@@ -25,14 +25,22 @@ async fn test_session_isolation_in_eval() {
     let ev_a = AgentEvent::UserPrompt {
         text: "TASK_A_MARKER".into(),
     };
-    scope_a.project(sid_a, &ev_a).await.expect("project A");
+    let cid_a = helios_core::id::ConversationId::new_single_session();
+    scope_a
+        .project_by_conversation(sid_a, cid_a, &ev_a)
+        .await
+        .expect("project A");
 
     // Task B: project its own marker.
     let scope_b = SessionScopedMemory::new(inner.clone(), sid_b);
     let ev_b = AgentEvent::UserPrompt {
         text: "TASK_B_MARKER".into(),
     };
-    scope_b.project(sid_b, &ev_b).await.expect("project B");
+    let cid_b = helios_core::id::ConversationId::new_single_session();
+    scope_b
+        .project_by_conversation(sid_b, cid_b, &ev_b)
+        .await
+        .expect("project B");
 
     // Task B recall for task A's marker string must return zero hits that
     // render the A marker — session scope prevents cross-task leakage.

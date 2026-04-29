@@ -218,15 +218,8 @@ pub trait HookEngine: Send + Sync + 'static {
 ///
 /// # Conversation-scoped API (ADR-0003a)
 ///
-/// The `*_by_conversation` methods are the forward-looking API that scopes
-/// operations to a [`ConversationId`]. The original session-scoped methods
-/// (`project`, `build_context`, `compact`, `as_of`, `scratchpad`,
-/// `wait_for_compaction`) are deprecated and delegate through
-/// [`MemoryPort::bridge_conversation_id`] to the new methods.
-///
-/// Implementors MUST provide all `*_by_conversation` methods and
-/// `bridge_conversation_id`. The deprecated methods have default bodies
-/// that bridge automatically — existing callers continue to compile.
+/// All operations are scoped to a [`ConversationId`]. Implementors MUST
+/// provide all `*_by_conversation` methods and `recall`.
 #[async_trait]
 pub trait MemoryPort: Send + Sync + 'static {
     // ── New conversation-scoped API (abstract) ──────────────────────────
@@ -288,105 +281,10 @@ pub trait MemoryPort: Send + Sync + 'static {
         lsn: Lsn,
     ) -> HeliosResult<()>;
 
-    /// Bridge helper: resolve a [`SessionId`] to a [`ConversationId`].
-    ///
-    /// Production adapters override this with a memoizing cache so the same
-    /// `SessionId` always maps to the same `ConversationId`. Test/mock
-    /// adapters may return a fresh ID each time.
-    #[deprecated(
-        since = "1.0.0-alpha",
-        note = "use *_by_conversation; removed in v1.0-beta per ADR-0003a"
-    )]
-    fn bridge_conversation_id(&self, session_id: SessionId) -> ConversationId;
-
-    // ── Deprecated session-scoped API (default bodies) ──────────────────
-
     /// Canonical retrieval surface: return matching [`Episode`]s for `query`.
     /// Scores are NOT returned here — consumers that need scoring call
-    /// [`MemoryPort::build_context`] instead.
+    /// [`MemoryPort::build_context_by_conversation`] instead.
     async fn recall(&self, query: RecallQuery) -> HeliosResult<Vec<Episode>>;
-
-    /// Ingest an [`AgentEvent`] as an `Episode`. Returns a monotonic [`Lsn`]
-    /// the caller can store for later `as_of` reads.
-    #[deprecated(
-        since = "1.0.0-alpha",
-        note = "use project_by_conversation; removed in v1.0-beta per ADR-0003a"
-    )]
-    async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn> {
-        #[allow(deprecated)]
-        let cid = self.bridge_conversation_id(session_id);
-        self.project_by_conversation(session_id, cid, event).await
-    }
-
-    /// Build a token-budgeted context window via hybrid recall
-    /// (Vector + BM25 + RRF + optional cross-encoder rerank).
-    #[deprecated(
-        since = "1.0.0-alpha",
-        note = "use build_context_by_conversation; removed in v1.0-beta per ADR-0003a"
-    )]
-    async fn build_context(
-        &self,
-        session_id: SessionId,
-        budget_tokens: u32,
-    ) -> HeliosResult<Vec<RetrievedEpisode>> {
-        #[allow(deprecated)]
-        let cid = self.bridge_conversation_id(session_id);
-        self.build_context_by_conversation(session_id, cid, budget_tokens)
-            .await
-    }
-
-    /// Trigger a consolidate / compact pass and return the resulting
-    /// [`CompactionReport`].
-    #[deprecated(
-        since = "1.0.0-alpha",
-        note = "use compact_by_conversation; removed in v1.0-beta per ADR-0003a"
-    )]
-    async fn compact(&self, session_id: SessionId) -> HeliosResult<CompactionReport> {
-        #[allow(deprecated)]
-        let cid = self.bridge_conversation_id(session_id);
-        self.compact_by_conversation(cid).await
-    }
-
-    /// Block until the consolidator's `lsn` is visible to recall — the
-    /// reactive-compaction ordering gate (W3 scope).
-    ///
-    /// Production adapters (`LunarisPort`) poll their consolidator handle
-    /// with exponential backoff bounded at 60 s (the consolidation-freshness
-    /// SLO). The default implementation here delegates through
-    /// [`MemoryPort::bridge_conversation_id`] to
-    /// [`MemoryPort::wait_for_compaction_by_conversation`].
-    #[deprecated(
-        since = "1.0.0-alpha",
-        note = "use wait_for_compaction_by_conversation; removed in v1.0-beta per ADR-0003a"
-    )]
-    async fn wait_for_compaction(&self, session_id: SessionId, lsn: Lsn) -> HeliosResult<()> {
-        #[allow(deprecated)]
-        let cid = self.bridge_conversation_id(session_id);
-        self.wait_for_compaction_by_conversation(cid, lsn).await
-    }
-
-    /// Bi-temporal replay: return the episodes visible at `hlc` for
-    /// `session_id`.
-    #[deprecated(
-        since = "1.0.0-alpha",
-        note = "use as_of_by_conversation; removed in v1.0-beta per ADR-0003a"
-    )]
-    async fn as_of(&self, session_id: SessionId, hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
-        #[allow(deprecated)]
-        let cid = self.bridge_conversation_id(session_id);
-        self.as_of_by_conversation(cid, hlc).await
-    }
-
-    /// Return a session-scoped scratchpad handle. Cheap (`Arc` clone).
-    #[deprecated(
-        since = "1.0.0-alpha",
-        note = "use scratchpad_by_conversation; removed in v1.0-beta per ADR-0003a"
-    )]
-    fn scratchpad(&self, session_id: SessionId) -> std::sync::Arc<dyn ScratchpadPort> {
-        #[allow(deprecated)]
-        let cid = self.bridge_conversation_id(session_id);
-        self.scratchpad_by_conversation(cid)
-    }
 }
 
 // --- ScratchpadPort --------------------------------------------------------
@@ -824,7 +722,6 @@ mod tests {
 
     struct TestMemoryPort;
 
-    #[allow(deprecated)]
     #[async_trait]
     impl super::MemoryPort for TestMemoryPort {
         async fn project_by_conversation(
@@ -876,9 +773,6 @@ mod tests {
         ) -> HeliosResult<()> {
             Ok(())
         }
-        fn bridge_conversation_id(&self, _session_id: SessionId) -> crate::id::ConversationId {
-            crate::id::ConversationId::new_single_session()
-        }
         async fn recall(
             &self,
             _query: crate::memory::RecallQuery,
@@ -888,16 +782,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn memory_port_scratchpad_accessor_returns_arc_dyn() {
+    async fn memory_port_scratchpad_by_conversation_accessor_returns_arc_dyn() {
         use super::MemoryPort;
         let mp = TestMemoryPort;
-        #[allow(deprecated)]
-        let sp: Arc<dyn ScratchpadPort> = mp.scratchpad(SessionId::new());
+        let cid = crate::id::ConversationId::new();
+        let sp: Arc<dyn ScratchpadPort> = mp.scratchpad_by_conversation(cid);
         let v = sp.read("foo").await.expect("read via Arc<dyn>");
         assert_eq!(v, Some("content".into()));
     }
 
-    // --- ADR-0003a: *_by_conversation + deprecated bridge tests --------
+    // --- ADR-0003a: *_by_conversation tests --------
 
     #[tokio::test]
     async fn test_memory_port_scratchpad_by_conversation_accessor() {
@@ -905,34 +799,11 @@ mod tests {
         let mp = TestMemoryPort;
         let cid = crate::id::ConversationId::new();
         let sp: Arc<dyn ScratchpadPort> = mp.scratchpad_by_conversation(cid);
-        let v = sp.read("bar").await.expect("read via scratchpad_by_conversation");
+        let v = sp
+            .read("bar")
+            .await
+            .expect("read via scratchpad_by_conversation");
         assert_eq!(v, Some("content".into()));
-    }
-
-    #[tokio::test]
-    async fn test_deprecated_scratchpad_bridges_to_new_method() {
-        use super::MemoryPort;
-        let mp = TestMemoryPort;
-        // Calling the deprecated session-scoped method must succeed via
-        // the default bridge body.
-        #[allow(deprecated)]
-        let sp = mp.scratchpad(SessionId::new());
-        let v = sp.read("bridged").await.expect("read via deprecated bridge");
-        assert_eq!(v, Some("content".into()));
-    }
-
-    #[test]
-    fn test_bridge_conversation_id_returns_valid_id() {
-        use super::MemoryPort;
-        let mp = TestMemoryPort;
-        #[allow(deprecated)]
-        let cid = mp.bridge_conversation_id(SessionId::new());
-        // Must produce a valid ConversationId (non-zero UUID).
-        let rendered = cid.to_string();
-        assert!(
-            rendered.starts_with("conv_"),
-            "bridge must return a valid ConversationId: {rendered}"
-        );
     }
 
     // --- R-04: Tool trait concurrency / readonly profile defaults ------

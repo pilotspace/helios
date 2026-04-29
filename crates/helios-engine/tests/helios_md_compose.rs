@@ -32,7 +32,6 @@ impl MockMemoryForMd {
     }
 }
 
-#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for MockMemoryForMd {
     async fn project_by_conversation(
@@ -83,12 +82,6 @@ impl MemoryPort for MockMemoryForMd {
         _lsn: Lsn,
     ) -> helios_core::error::HeliosResult<()> {
         Ok(())
-    }
-    fn bridge_conversation_id(
-        &self,
-        _sid: SessionId,
-    ) -> helios_core::id::ConversationId {
-        helios_core::id::ConversationId::new_single_session()
     }
     async fn recall(&self, _q: RecallQuery) -> helios_core::error::HeliosResult<Vec<Episode>> {
         Ok(self.episodes.clone())
@@ -401,11 +394,7 @@ async fn test_seven_layer_merge() {
     // Layer 2: user
     let user_dir = dir.path().join("home");
     std::fs::create_dir_all(user_dir.join(".helios")).expect("mk user dir");
-    std::fs::write(
-        user_dir.join(".helios/HELIOS.md"),
-        "# User\nuser body\n",
-    )
-    .expect("write user");
+    std::fs::write(user_dir.join(".helios/HELIOS.md"), "# User\nuser body\n").expect("write user");
 
     // Layer 4-6: project hierarchy
     let project = dir.path().join("project");
@@ -443,10 +432,19 @@ async fn test_seven_layer_merge() {
 
     // All 6 testable layers must be present:
     assert!(s.contains("user body"), "layer 2 (user) missing, got: {s}");
-    assert!(s.contains("fact body"), "layer 3 (consolidated) missing, got: {s}");
-    assert!(s.contains("root body"), "layer 4 (project root) missing, got: {s}");
+    assert!(
+        s.contains("fact body"),
+        "layer 3 (consolidated) missing, got: {s}"
+    );
+    assert!(
+        s.contains("root body"),
+        "layer 4 (project root) missing, got: {s}"
+    );
     assert!(s.contains("mid body"), "layer 5 (sub1) missing, got: {s}");
-    assert!(s.contains("deep body"), "layer 6 (sub2/cwd) missing, got: {s}");
+    assert!(
+        s.contains("deep body"),
+        "layer 6 (sub2/cwd) missing, got: {s}"
+    );
 
     // Project root wins over consolidated on `# Shared` (last-wins semantics):
     assert!(

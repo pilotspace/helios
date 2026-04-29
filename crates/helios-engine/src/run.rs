@@ -24,7 +24,7 @@
 //! | other             | `Streaming::finish` (pragmatic)       |
 
 use helios_core::error::{HeliosError, HeliosResult, MaxTurns, ModelError};
-use helios_core::id::ToolCallId;
+use helios_core::id::{ConversationId, ToolCallId};
 use helios_core::model::{ContentBlock, Message, ModelRequest, Phase, Role, StopReason};
 use helios_core::session::{Session, state};
 use helios_core::tool::ToolCall;
@@ -87,6 +87,7 @@ where
     Sb: Sandbox,
 {
     let session_id = session.id();
+    let conversation_id: ConversationId = session.conversation_id();
     let model_spec = session.model().clone();
 
     // Idle → Planning.
@@ -147,13 +148,13 @@ where
                     trigger: "max_tokens".into(),
                 })
                 .await;
-            let report = ctx.memory.compact(session_id).await?;
+            let report = ctx.memory.compact_by_conversation(conversation_id).await?;
             // Use the report's preserved_segment_head (HLC) as a weak LSN
             // proxy for the ordering-gate call. The memory adapter owns
             // the visibility semantics — this is just a correlation key.
             let probe_lsn = helios_core::memory::Lsn::default();
             ctx.memory
-                .wait_for_compaction(session_id, probe_lsn)
+                .wait_for_compaction_by_conversation(conversation_id, probe_lsn)
                 .await?;
             ctx.sink
                 .emit(helios_core::event::AgentEvent::Consolidated(report.clone()))
@@ -209,6 +210,7 @@ where
                 ctx.verifier.as_ref(),
                 ctx.memory.as_ref(),
                 session_id,
+                conversation_id,
                 &step,
                 &artifacts,
             )
@@ -246,7 +248,7 @@ where
         match outcome.stop_reason {
             Some(StopReason::MaxTokens) => {
                 let compacting: Session<state::Compacting> = streaming.begin_compact();
-                ctx.memory.compact(session_id).await?;
+                ctx.memory.compact_by_conversation(conversation_id).await?;
                 planning = compacting.finish_compact();
             },
             Some(StopReason::Error) => {
