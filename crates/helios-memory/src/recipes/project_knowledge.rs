@@ -365,6 +365,141 @@ impl ProjectKnowledge {
             .filter(|ep| episode_kind_tag(ep) == Some(kind_tag))
             .collect())
     }
+
+    /// Index a source file into the project knowledge graph as semantic chunks.
+    ///
+    /// When the `code-intel` feature is enabled, uses [`helios_treesitter::ParserRegistry`]
+    /// to split `content` into semantically meaningful chunks (one chunk per
+    /// function / class / declaration). Each chunk is stored as a
+    /// [`KnowledgeKind::Pattern`] episode with metadata:
+    /// - `recipe = "ProjectKnowledge"`
+    /// - `kind = "pattern"`
+    /// - `chunk_source = <relative file path>`
+    /// - `symbol_path = <dotted symbol path or empty for file-level chunks>`
+    /// - `language = <detected language id>`
+    ///
+    /// Without the `code-intel` feature, falls back to line-window chunking
+    /// (~800-token windows) so the method is always available.
+    ///
+    /// `target_tokens` controls the target chunk size in tokens (conservative
+    /// estimate: 1 token ≈ 4 bytes). Pass `0` to use the default of 800.
+    ///
+    /// Returns the number of episodes recorded.
+    ///
+    /// # Errors
+    ///
+    /// Propagates any error from the underlying [`MemoryPort`] or the parser.
+    pub async fn index_file(
+        &self,
+        path: &str,
+        content: &str,
+        target_tokens: usize,
+    ) -> HeliosResult<usize> {
+        let target = if target_tokens == 0 { 800 } else { target_tokens };
+        let chunks = semantic_chunks(path, content, target).await;
+        let mut count = 0usize;
+        for chunk in chunks {
+            let body = serde_json::json!({
+                "chunk_source": path,
+                "symbol_path": chunk.symbol_path,
+                "language": chunk.language,
+                "content": chunk.content,
+                "token_estimate": chunk.token_estimate,
+            })
+            .to_string();
+            self.record(
+                KnowledgeKind::Pattern,
+                format!("{}:{}", path, chunk.symbol_path),
+                body,
+                None,
+            )
+            .await?;
+            count += 1;
+        }
+        Ok(count)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Semantic chunking helper
+// ---------------------------------------------------------------------------
+
+/// A single content chunk with metadata used by [`ProjectKnowledge::index_file`].
+struct FileChunk {
+    symbol_path: String,
+    language: String,
+    content: String,
+    token_estimate: usize,
+}
+
+/// Produce semantic chunks for `content` at `path`.
+///
+/// With `code-intel` feature: delegates to `ParserRegistry::chunks_async` (tree-sitter).
+/// Without `code-intel` feature: falls back to line-window chunking.
+// async is required when code-intel is enabled (awaits chunks_async); suppressed for
+// the no-feature path where no await is needed.
+#[allow(clippy::unused_async)]
+async fn semantic_chunks(
+    #[cfg_attr(not(feature = "code-intel"), allow(unused_variables))]
+    path: &str,
+    content: &str,
+    target_tokens: usize,
+) -> Vec<FileChunk> {
+    #[cfg(feature = "code-intel")]
+    {
+        use std::path::PathBuf;
+        use std::sync::Arc;
+        use helios_treesitter::ParserRegistry;
+
+        let registry = Arc::new(ParserRegistry::new());
+        let path_buf = PathBuf::from(path);
+        let content_owned = content.to_owned();
+        match registry.chunks_async(path_buf, content_owned, target_tokens).await {
+            Ok(chunks) => chunks
+                .into_iter()
+                .map(|c| FileChunk {
+                    symbol_path: c.symbol_path,
+                    language: c.language.to_string(),
+                    content: c.content,
+                    token_estimate: c.token_estimate,
+                })
+                .collect(),
+            Err(_) => line_window_chunks(content, target_tokens),
+        }
+    }
+    #[cfg(not(feature = "code-intel"))]
+    {
+        line_window_chunks(content, target_tokens)
+    }
+}
+
+/// Plaintext line-window chunker used as fallback when `code-intel` is not enabled
+/// or when the language parser fails.
+fn line_window_chunks(content: &str, target_tokens: usize) -> Vec<FileChunk> {
+    if content.is_empty() {
+        return vec![];
+    }
+    let target_bytes = (target_tokens * 4).max(64);
+    let mut chunks = Vec::new();
+    let mut start = 0usize;
+    while start < content.len() {
+        let end = (start + target_bytes).min(content.len());
+        let end = if end < content.len() {
+            content[end..].find('\n').map_or(content.len(), |rel| end + rel + 1)
+        } else {
+            content.len()
+        };
+        let slice = &content[start..end];
+        let token_estimate = slice.len() / 4;
+        chunks.push(FileChunk {
+            symbol_path: String::new(),
+            language: "plaintext".to_owned(),
+            content: slice.to_owned(),
+            token_estimate,
+        });
+        start = end;
+    }
+    chunks
 }
 
 // ---------------------------------------------------------------------------
@@ -869,5 +1004,116 @@ mod tests {
             serde_json::to_string(&KnowledgeKind::Glossary).expect("ser"),
             r#""glossary""#
         );
+    }
+
+    // ── T7 tests: index_file semantic chunking ──────────────────────────────
+
+    /// T7-1: index_file produces at least one episode for non-empty content.
+    #[tokio::test]
+    async fn test_index_file_produces_episodes_for_nonempty_content() {
+        let port = Arc::new(StubMemoryPort::new());
+        let recipe = ProjectKnowledge::new(
+            port.clone(),
+            ProjectId::from_path_str("/ws/project"),
+        );
+        // Use .rs extension so code-intel feature (when enabled) parses as Rust.
+        let src = "fn alpha() { let x = 1; }\nfn beta() { let y = 2; }\n";
+        let count = recipe
+            .index_file("src/lib.rs", src, 0)
+            .await
+            .expect("index_file must succeed");
+        assert!(count > 0, "must produce at least one episode");
+        let episodes = port.all_episodes();
+        assert_eq!(
+            episodes.len(),
+            count,
+            "episode count must match returned count"
+        );
+    }
+
+    /// T7-2: each indexed episode is stored as KnowledgeKind::Pattern.
+    #[tokio::test]
+    async fn test_index_file_episodes_tagged_as_pattern() {
+        let port = Arc::new(StubMemoryPort::new());
+        let recipe = ProjectKnowledge::new(
+            port.clone(),
+            ProjectId::from_path_str("/ws/project"),
+        );
+        let src = "fn greet() { println!(\"hi\"); }\n";
+        recipe
+            .index_file("lib.rs", src, 0)
+            .await
+            .expect("index_file");
+        for ep in port.all_episodes() {
+            let v: serde_json::Value =
+                serde_json::from_str(&ep.content).expect("content must be JSON");
+            assert_eq!(
+                v["kind"].as_str(),
+                Some("pattern"),
+                "each chunk episode must have kind=pattern"
+            );
+        }
+    }
+
+    /// T7-3: plaintext fallback produces non-empty chunks for unknown extension.
+    #[tokio::test]
+    async fn test_index_file_plaintext_fallback_nonempty() {
+        let port = Arc::new(StubMemoryPort::new());
+        let recipe = ProjectKnowledge::new(
+            port.clone(),
+            ProjectId::from_path_str("/ws/project"),
+        );
+        let content = "line one\nline two\nline three\n";
+        let count = recipe
+            .index_file("data.xyz_unknown_9999", content, 0)
+            .await
+            .expect("index_file plaintext");
+        assert!(count > 0, "plaintext fallback must produce ≥1 episode");
+    }
+
+    /// T7-4: empty content produces zero episodes (no vacuous episodes stored).
+    #[tokio::test]
+    async fn test_index_file_empty_content_produces_zero_episodes() {
+        let port = Arc::new(StubMemoryPort::new());
+        let recipe = ProjectKnowledge::new(
+            port.clone(),
+            ProjectId::from_path_str("/ws/project"),
+        );
+        let count = recipe
+            .index_file("empty.rs", "", 0)
+            .await
+            .expect("index_file empty");
+        assert_eq!(count, 0, "empty content must produce zero episodes");
+        assert!(port.all_episodes().is_empty(), "no episodes for empty file");
+    }
+
+    /// T7-5: chunk content body includes chunk_source, language, and content fields.
+    #[tokio::test]
+    async fn test_index_file_episode_body_has_required_fields() {
+        let port = Arc::new(StubMemoryPort::new());
+        let recipe = ProjectKnowledge::new(
+            port.clone(),
+            ProjectId::from_path_str("/ws/project"),
+        );
+        let src = "fn main() {}\n";
+        recipe
+            .index_file("main.rs", src, 0)
+            .await
+            .expect("index_file");
+        for ep in port.all_episodes() {
+            let v: serde_json::Value =
+                serde_json::from_str(&ep.content).expect("content must be JSON");
+            // Inner body is the chunk body JSON encoded as a string in the
+            // recipe envelope.
+            let body_str = v["body"].as_str().expect("body must be string");
+            let body: serde_json::Value =
+                serde_json::from_str(body_str).expect("body must be valid JSON");
+            assert!(
+                body.get("chunk_source").is_some(),
+                "chunk_source must be present"
+            );
+            assert!(body.get("language").is_some(), "language must be present");
+            assert!(body.get("content").is_some(), "content must be present");
+        }
     }
 }

@@ -8,27 +8,31 @@ license.workspace      = true
 authors.workspace      = true
 
 [dependencies]
-async-trait  = { workspace = true }
-chrono       = { workspace = true }
-dashmap      = { workspace = true }
-futures      = { workspace = true }
-helios-core  = { path = "../helios-core" }
-helios-vcs   = { path = "../helios-vcs" }
-lunaris      = { workspace = true }
-serde        = { workspace = true }
-serde_json   = { workspace = true }
-thiserror    = { workspace = true }
-tokio        = { workspace = true }
-tokio-util   = { workspace = true }
-tracing      = { workspace = true }
-ulid         = { workspace = true }
-uuid         = { workspace = true }
+async-trait       = { workspace = true }
+chrono            = { workspace = true }
+dashmap           = { workspace = true }
+futures           = { workspace = true }
+helios-core       = { path = "../helios-core" }
+helios-treesitter = { path = "../helios-treesitter", optional = true }
+helios-vcs        = { path = "../helios-vcs" }
+lunaris           = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+thiserror         = { workspace = true }
+tokio             = { workspace = true }
+tokio-util        = { workspace = true }
+tracing           = { workspace = true }
+ulid              = { workspace = true }
+uuid              = { workspace = true }
 
 [features]
 default        = []
 # MEM-05 dev-only InMemoryPort fallback. Guarded by a top-level compile_error!
 # in `src/lib.rs` that fires on `--release`. Plan 02-03 adds the real impl.
 dev-no-lunaris = []
+# Enable tree-sitter-backed semantic chunking in ProjectKnowledge::index_file.
+# Without this feature, index_file falls back to line-window chunking.
+code-intel     = ["dep:helios-treesitter"]
 
 [dev-dependencies]
 # In-memory `StoragePort` + `KeywordPort` fixture in `lunaris_port::tests`
