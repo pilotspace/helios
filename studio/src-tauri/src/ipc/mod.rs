@@ -12,6 +12,7 @@ pub mod health;
 pub mod mcp;
 pub mod memory;
 pub mod model;
+pub mod repo_intel;
 pub mod schedule;
 pub mod session;
 pub mod workspace;

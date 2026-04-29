@@ -24,6 +24,7 @@ use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
 use crate::services::persistence::SessionPersistence;
 use crate::services::project::ProjectService;
+use crate::services::repo_intel::RepoIntelService;
 use crate::services::scheduler::Scheduler;
 use crate::services::workspace::WorkspaceService;
 
@@ -352,6 +353,11 @@ pub struct AppState {
     /// under a `tokio::sync::Mutex<()>` serialization key or move recents
     /// into an append-only store.
     pub workspace: Arc<WorkspaceService>,
+    /// Cached project-repo intelligence (branch, HEAD SHA, dirty, languages).
+    ///
+    /// TTL=60s cache over [`IntelScanner`] — read-only inspection of the
+    /// user's `<workspace>/.git/`. Never writes to the project repo.
+    pub repo_intel: Arc<RwLock<RepoIntelService>>,
 }
 
 impl AppState {
@@ -385,20 +391,19 @@ impl AppState {
             // to a degraded state if home/documents dirs cannot be resolved —
             // recents and scratch creation will return errors, but open/scaffold
             // still work when called with explicit paths.
-            workspace: Arc::new(
-                WorkspaceService::new().unwrap_or_else(|_| {
-                    tracing::warn!(
-                        target: "helios-studio::workspace",
-                        "failed to resolve system dirs, workspace service degraded"
-                    );
-                    // Fallback: use /tmp as both home and docs — only happens if
-                    // the OS cannot resolve home_dir/document_dir (extremely rare).
-                    WorkspaceService::with_roots(
-                        std::path::PathBuf::from("/tmp/helios-fallback-home"),
-                        std::path::PathBuf::from("/tmp/helios-fallback-docs"),
-                    )
-                }),
-            ),
+            workspace: Arc::new(WorkspaceService::new().unwrap_or_else(|_| {
+                tracing::warn!(
+                    target: "helios-studio::workspace",
+                    "failed to resolve system dirs, workspace service degraded"
+                );
+                // Fallback: use /tmp as both home and docs — only happens if
+                // the OS cannot resolve home_dir/document_dir (extremely rare).
+                WorkspaceService::with_roots(
+                    std::path::PathBuf::from("/tmp/helios-fallback-home"),
+                    std::path::PathBuf::from("/tmp/helios-fallback-docs"),
+                )
+            })),
+            repo_intel: Arc::new(RwLock::new(RepoIntelService::new())),
         }
     }
 }

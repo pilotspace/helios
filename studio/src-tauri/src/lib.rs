@@ -137,6 +137,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::extensibility::skill_list,
             ipc::extensibility::command_list,
             ipc::extensibility::agent_list,
+            ipc::repo_intel::repo_intel_get,
             services::updater::check_for_updates,
             services::updater::install_update,
         ])
