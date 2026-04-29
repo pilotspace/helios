@@ -44,7 +44,7 @@ const META_RECIPE_VAL: &str = "tool_outcomes";
 const META_TOOL_ID: &str = "helios.tool_id";
 /// Metadata key storing the exit code as a JSON number.
 const META_EXIT_CODE: &str = "helios.exit_code";
-/// Metadata key storing the session_id display string.
+/// Metadata key storing the `session_id` display string.
 const META_SESSION_ID: &str = "helios.session_id";
 
 // ── Return type ──────────────────────────────────────────────────────────────
@@ -146,11 +146,7 @@ impl ToolOutcomes {
     /// # Errors
     ///
     /// Propagates any [`HeliosError`] from the underlying port recall.
-    pub async fn recall_by_tool(
-        &self,
-        tool_id: &str,
-        k: usize,
-    ) -> HeliosResult<Vec<ToolOutcome>> {
+    pub async fn recall_by_tool(&self, tool_id: &str, k: usize) -> HeliosResult<Vec<ToolOutcome>> {
         let all = self.recall(tool_id, k.saturating_mul(4).max(64)).await?;
         Ok(all
             .into_iter()
@@ -266,8 +262,7 @@ fn parse_outcome(ep: &helios_core::memory::Episode) -> Option<ToolOutcome> {
     let exit_code = v
         .get(META_EXIT_CODE)
         .and_then(serde_json::Value::as_i64)
-        .map(|c| c as i32)
-        .unwrap_or(-1);
+        .map_or(-1, |c| c as i32);
     let args = v
         .get("helios.args")
         .cloned()
