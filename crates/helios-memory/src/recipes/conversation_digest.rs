@@ -408,6 +408,35 @@ fn current_hlc() -> HlcStamp {
     HlcStamp::from_parts(wall_ms, u32::MAX, 0)
 }
 
+/// Public alias of [`current_hlc`] for use by sibling modules (e.g.
+/// `compact_command`) that need a "now" HLC for `as_of_by_conversation` queries
+/// without importing the private helper.
+#[must_use]
+pub fn current_hlc_for_query() -> HlcStamp {
+    current_hlc()
+}
+
+/// Construct a [`DigestEpisode`] from a raw [`Episode`] known to be a digest,
+/// filling `source_episode_ids` by parsing the stored content.
+///
+/// Returns `None` if the content cannot be decoded as a digest payload.
+/// Used by `compact_command::unpack_digest` when looking up a digest by ID.
+#[must_use]
+pub fn digest_episode_from_raw(
+    mut ep: Episode,
+    conversation_id: ConversationId,
+) -> Option<DigestEpisode> {
+    if !episode_contains_digest(&ep.content) {
+        return None;
+    }
+    let source_ids = decode_source_ids(&ep.content);
+    ep.conversation_id = Some(conversation_id);
+    Some(DigestEpisode {
+        episode: ep,
+        source_episode_ids: source_ids,
+    })
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(all(test, feature = "dev-no-lunaris"))]

@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use helios_core::{
     error::{HeliosError, HeliosResult, MemoryError},
-    id::{ConversationId, SessionId},
+    id::{ConversationId, EpisodeId, SessionId},
     memory::Episode,
     traits::MemoryPort,
 };
@@ -99,41 +99,95 @@ pub async fn compact_conversation(
 
 /// Execute the `/unpack` command for `conversation_id`.
 ///
-/// Fetches the most recent digest for the conversation via
-/// [`ConversationDigestRecipe::latest_digest`], then calls
+/// When `episode_id` is `Some(id)`, locates that specific episode in the
+/// conversation, verifies it is a digest episode (errors if not), then calls
 /// [`ConversationDigestRecipe::unpack_to_turns`] on it.
+///
+/// When `episode_id` is `None`, falls back to
+/// [`ConversationDigestRecipe::latest_digest`] and unpacks the most recent
+/// digest.
 ///
 /// # Arguments
 ///
 /// - `port` — the [`MemoryPort`] backing the conversation's episode store.
 /// - `session_id` — required by the port write path.
-/// - `conversation_id` — the conversation whose latest digest to unpack.
+/// - `conversation_id` — the conversation whose digest to unpack.
+/// - `episode_id` — when `Some`, unpack that specific digest episode; when
+///   `None`, unpack the most recent digest.
 ///
 /// # Errors
 ///
 /// - Returns [`HeliosError::Memory`] wrapping `"no digest found"` when no
-///   digest has been written for the conversation yet.
+///   digest has been written for the conversation yet (only when `None`).
+/// - Returns [`HeliosError::Memory`] wrapping `"not a digest episode"` when the
+///   supplied `episode_id` does not point to a digest episode.
+/// - Returns [`HeliosError::Memory`] wrapping `"episode not found"` when the
+///   supplied `episode_id` does not exist in the conversation.
 /// - Returns [`HeliosError::Memory`] if the port query fails.
 pub async fn unpack_digest(
     port: Arc<dyn MemoryPort>,
     session_id: SessionId,
     conversation_id: ConversationId,
+    episode_id: Option<EpisodeId>,
 ) -> HeliosResult<UnpackResult> {
-    let recipe = ConversationDigestRecipe::new(port, conversation_id, session_id);
+    let recipe = ConversationDigestRecipe::new(Arc::clone(&port), conversation_id, session_id);
 
-    let digest = recipe
-        .latest_digest()
-        .await
-        .map_err(|e| {
-            HeliosError::Memory(MemoryError(format!(
-                "/unpack: latest_digest query failed: {e}"
-            )))
-        })?
-        .ok_or_else(|| {
-            HeliosError::Memory(MemoryError(format!(
-                "/unpack: no digest found for conversation {conversation_id}"
-            )))
-        })?;
+    let digest = match episode_id {
+        None => {
+            // Fall back to the most recent digest in the conversation.
+            recipe
+                .latest_digest()
+                .await
+                .map_err(|e| {
+                    HeliosError::Memory(MemoryError(format!(
+                        "/unpack: latest_digest query failed: {e}"
+                    )))
+                })?
+                .ok_or_else(|| {
+                    HeliosError::Memory(MemoryError(format!(
+                        "/unpack: no digest found for conversation {conversation_id}"
+                    )))
+                })?
+        },
+        Some(id) => {
+            // Locate the specific episode by ID.
+            let hlc = crate::recipes::conversation_digest::current_hlc_for_query();
+            let all = port
+                .as_of_by_conversation(conversation_id, hlc)
+                .await
+                .map_err(|e| {
+                    HeliosError::Memory(MemoryError(format!(
+                        "/unpack: as_of_by_conversation failed: {e}"
+                    )))
+                })?;
+
+            let ep = all.into_iter().find(|e| e.id == id).ok_or_else(|| {
+                HeliosError::Memory(MemoryError(format!(
+                    "/unpack: episode not found: {id} in conversation {conversation_id}"
+                )))
+            })?;
+
+            // Guard: the located episode must be a digest episode.
+            if !ep
+                .content
+                .contains(crate::recipes::conversation_digest::RECIPE_TAG_VALUE)
+            {
+                return Err(HeliosError::Memory(MemoryError(format!(
+                    "/unpack: not a digest episode: {id}"
+                ))));
+            }
+
+            // Re-parse via latest_digest path to get source_episode_ids decoded.
+            // We build a DigestEpisode manually using the decode helper exposed
+            // from conversation_digest.
+            crate::recipes::conversation_digest::digest_episode_from_raw(ep, conversation_id)
+                .ok_or_else(|| {
+                    HeliosError::Memory(MemoryError(format!(
+                        "/unpack: failed to decode digest episode for id {id}"
+                    )))
+                })?
+        },
+    };
 
     let turns = recipe.unpack_to_turns(&digest).await.map_err(|e| {
         HeliosError::Memory(MemoryError(format!("/unpack: unpack_to_turns failed: {e}")))
@@ -211,7 +265,7 @@ mod tests {
                 .await
                 .expect("compact");
 
-        let unpack_result = unpack_digest(Arc::clone(&port) as Arc<dyn MemoryPort>, sid, cid)
+        let unpack_result = unpack_digest(Arc::clone(&port) as Arc<dyn MemoryPort>, sid, cid, None)
             .await
             .expect("unpack");
 
@@ -238,7 +292,44 @@ mod tests {
         }
     }
 
-    // ── Test 3: /unpack on conversation with no digest returns error ──────────
+    // ── Test 3a: /unpack on a non-digest episode id returns "not a digest" error
+
+    #[tokio::test]
+    async fn test_unpack_non_digest_episode_returns_not_a_digest_error() {
+        use crate::recipes::conversation_digest::current_hlc_for_query;
+
+        let port = Arc::new(InMemoryPort::new());
+        let sid = SessionId::new();
+        let cid = ConversationId::new();
+
+        // Seed plain (non-digest) episodes.
+        seed(&*port, sid, cid, 3).await;
+
+        // Retrieve the ID of one of the plain episodes.
+        let hlc = current_hlc_for_query();
+        let all = (port.as_ref() as &dyn MemoryPort)
+            .as_of_by_conversation(cid, hlc)
+            .await
+            .expect("as_of");
+        let plain_id = all
+            .into_iter()
+            .find(|e| !e.content.contains("ConversationDigest"))
+            .map(|e| e.id)
+            .expect("must have a plain episode");
+
+        // Supplying a non-digest episode_id must return "not a digest episode".
+        let err = unpack_digest(port as Arc<dyn MemoryPort>, sid, cid, Some(plain_id))
+            .await
+            .expect_err("unpack of non-digest episode must fail");
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("not a digest episode"),
+            "error must mention 'not a digest episode'; got: {msg}"
+        );
+    }
+
+    // ── Test 3b: /unpack with None on conversation with no digest returns error ─
 
     #[tokio::test]
     async fn test_unpack_no_digest_returns_error() {
@@ -247,7 +338,7 @@ mod tests {
         let cid = ConversationId::new();
         // No episodes, no digest written.
 
-        let err = unpack_digest(port as Arc<dyn MemoryPort>, sid, cid)
+        let err = unpack_digest(port as Arc<dyn MemoryPort>, sid, cid, None)
             .await
             .expect_err("unpack on empty conversation must fail");
 
@@ -290,12 +381,12 @@ mod tests {
             .await
             .expect("first compact");
 
-        let first_unpack = unpack_digest(Arc::clone(&port) as Arc<dyn MemoryPort>, sid, cid)
+        let first_unpack = unpack_digest(Arc::clone(&port) as Arc<dyn MemoryPort>, sid, cid, None)
             .await
             .expect("first unpack");
 
         // Second unpack must return same turns (idempotent — digest unchanged).
-        let second_unpack = unpack_digest(Arc::clone(&port) as Arc<dyn MemoryPort>, sid, cid)
+        let second_unpack = unpack_digest(Arc::clone(&port) as Arc<dyn MemoryPort>, sid, cid, None)
             .await
             .expect("second unpack");
 
