@@ -52,8 +52,10 @@ compile_error!(
 );
 
 pub mod budget;
+pub mod compaction;
 pub mod config;
 pub mod error;
+pub mod recipes;
 pub mod source;
 
 // Pre-declared so downstream plans (02-02 LunarisPort, 02-03 InMemoryPort)

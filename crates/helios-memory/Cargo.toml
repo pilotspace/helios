@@ -13,6 +13,7 @@ chrono       = { workspace = true }
 dashmap      = { workspace = true }
 futures      = { workspace = true }
 helios-core  = { path = "../helios-core" }
+helios-vcs   = { path = "../helios-vcs" }
 lunaris      = { workspace = true }
 serde        = { workspace = true }
 serde_json   = { workspace = true }
@@ -20,6 +21,8 @@ thiserror    = { workspace = true }
 tokio        = { workspace = true }
 tokio-util   = { workspace = true }
 tracing      = { workspace = true }
+ulid         = { workspace = true }
+uuid         = { workspace = true }
 
 [features]
 default        = []
