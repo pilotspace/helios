@@ -33,6 +33,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use helios_extensibility::hook_registry::{HookEvent as RegistryHookEvent, HookRegistry};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
@@ -121,6 +122,76 @@ impl CommandHookEngine {
         Self { matchers }
     }
 
+    /// Build a `CommandHookEngine` from an extensibility [`HookRegistry`].
+    ///
+    /// Converts every `HookConfig + HookEntry` pair in the registry into a
+    /// [`HookMatcher`] with a [`CommandHookConfig`] that runs the entry's
+    /// `command` string via `sh -c`. Priority is declaration order (0-indexed,
+    /// first entry = highest priority as a positive integer offset).
+    ///
+    /// Only the nine canonical [`HookEvent`] variants are mapped; unrecognised
+    /// variants in the raw JSON are silently skipped by `HookRegistry::load`.
+    #[must_use]
+    pub fn from_registry(registry: &HookRegistry) -> Self {
+        // The nine canonical events that the registry can carry.
+        const EVENTS: &[(RegistryHookEvent, HookEvent)] = &[
+            (RegistryHookEvent::PreToolUse, HookEvent::PreToolUse),
+            (RegistryHookEvent::PostToolUse, HookEvent::PostToolUse),
+            (
+                RegistryHookEvent::PostToolUseFailure,
+                HookEvent::PostToolUseFailure,
+            ),
+            (
+                RegistryHookEvent::UserPromptSubmit,
+                HookEvent::UserPromptSubmit,
+            ),
+            (RegistryHookEvent::SessionStart, HookEvent::SessionStart),
+            (RegistryHookEvent::Stop, HookEvent::Stop),
+            (RegistryHookEvent::SubagentStart, HookEvent::SubagentStart),
+            (RegistryHookEvent::PreCompact, HookEvent::PreCompact),
+            (
+                RegistryHookEvent::PermissionRequest,
+                HookEvent::PermissionRequest,
+            ),
+        ];
+
+        let mut matchers = Vec::new();
+        for (reg_event, core_event) in EVENTS {
+            let configs = registry.hooks_for(*reg_event);
+            // Declaration order → descending priority (first = highest).
+            let total = configs.len();
+            for (cfg_idx, cfg) in configs.iter().enumerate() {
+                let matcher_str = cfg.matcher.clone();
+                let priority = (total - cfg_idx) as i32;
+                for entry in &cfg.hooks {
+                    if entry.kind != "command" {
+                        // v1 only supports command handlers; skip others.
+                        tracing::debug!(
+                            kind = %entry.kind,
+                            "skipping non-command hook handler (deferred to v0.2.0)"
+                        );
+                        continue;
+                    }
+                    matchers.push(HookMatcher {
+                        event: *core_event,
+                        // Convert registry "Namespace:*" glob into the engine's
+                        // Option<String> — None means catch-all, Some means filter.
+                        matcher: entry_to_glob_pattern(&matcher_str),
+                        handler: CommandHookConfig {
+                            // Registry stores shell command strings; wrap in sh -c.
+                            program: "sh".to_owned(),
+                            args: vec!["-c".to_owned(), entry.command.clone()],
+                            env: vec![],
+                            timeout: None,
+                        },
+                        priority,
+                    });
+                }
+            }
+        }
+        Self { matchers }
+    }
+
     /// Variant of [`HookEngine::fire`] threading an explicit cancellation
     /// token through to the child processes. Used by the cancel-path tests;
     /// the trait surface (`fire`) constructs a fresh non-cancelled token.
@@ -158,6 +229,23 @@ impl CommandHookEngine {
             // None => non-blocking skip (malformed / timeout / exit != 0 / cancel).
         }
         Ok(outcomes)
+    }
+}
+
+/// Convert a registry matcher string (`"Bash:*"`, `"*"`, `"Write:exact"`) into
+/// the glob pattern expected by [`HookMatcher`].
+///
+/// - `"*"` bare wildcard → `None` (catch-all).
+/// - `"Namespace:*"` → `Some("Namespace*")` so glob matches any tool starting
+///   with the namespace prefix.
+/// - `"Namespace:sub"` → `Some("Namespace:sub")` literal match.
+fn entry_to_glob_pattern(matcher: &str) -> Option<String> {
+    if matcher == "*" {
+        return None;
+    }
+    match matcher.split_once(':') {
+        Some((ns, "*")) => Some(format!("{ns}*")),
+        _ => Some(matcher.to_owned()),
     }
 }
 

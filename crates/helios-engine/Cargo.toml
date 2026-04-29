@@ -17,10 +17,11 @@ serde_json      = { workspace = true }
 tracing         = { workspace = true }
 thiserror       = { workspace = true }
 chrono          = { workspace = true, features = ["serde"] }
-helios-core     = { path = "../helios-core" }
-helios-memory   = { path = "../helios-memory" }
-helios-provider = { path = "../helios-provider" }
-helios-tools    = { path = "../helios-tools" }
+helios-core          = { path = "../helios-core" }
+helios-memory        = { path = "../helios-memory" }
+helios-provider      = { path = "../helios-provider" }
+helios-tools         = { path = "../helios-tools" }
+helios-extensibility = { path = "../helios-extensibility" }
 async-stream    = { workspace = true }
 glob            = { workspace = true }
 

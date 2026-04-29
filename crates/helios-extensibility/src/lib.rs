@@ -10,6 +10,7 @@
 
 pub mod agent_loader;
 pub mod error;
+pub mod hook_dispatcher;
 pub mod hook_registry;
 pub mod marketplace;
 pub mod output_style;

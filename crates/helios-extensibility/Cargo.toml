@@ -13,6 +13,9 @@ serde       = { workspace = true }
 serde_json  = { workspace = true }
 thiserror   = { workspace = true }
 tracing     = { workspace = true }
+# hook_dispatcher: async subprocess execution with cancellation + timeout.
+tokio       = { workspace = true, features = ["process", "io-util", "time", "sync", "rt", "macros"] }
+tokio-util  = { workspace = true, features = ["rt"] }
 # gray_matter: purpose-built YAML/TOML/JSON frontmatter parser for .md files.
 # Chosen over serde_yaml (archived) and serde_yaml_ng for its native frontmatter
 # split semantics (--- delimiter) which match our .md spec exactly.

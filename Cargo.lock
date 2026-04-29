@@ -4194,6 +4194,7 @@ dependencies = [
  "futures",
  "glob",
  "helios-core",
+ "helios-extensibility",
  "helios-memory",
  "helios-provider",
  "helios-tools",
@@ -4242,14 +4243,19 @@ dependencies = [
 name = "helios-extensibility"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "flate2",
  "glob",
  "gray_matter",
  "helios-core",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tar",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-util",
  "toml 0.8.2",
  "tracing",
  "walkdir",
@@ -4294,6 +4300,7 @@ dependencies = [
  "dashmap",
  "futures",
  "helios-core",
+ "helios-vcs",
  "lunaris",
  "parking_lot",
  "rand 0.8.6",
@@ -4369,7 +4376,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tracing",
- "walkdir",
 ]
 
 [[package]]
@@ -8398,6 +8404,7 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",
