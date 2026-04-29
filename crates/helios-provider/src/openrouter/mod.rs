@@ -127,11 +127,7 @@ impl OpenRouterModel {
         F: Fn(&str) -> std::result::Result<String, E>,
     {
         let key = getter("OPENROUTER_API_KEY").map_err(|_| {
-            shape_error(
-                "openrouter",
-                "missing_api_key",
-                "OPENROUTER_API_KEY unset",
-            )
+            shape_error("openrouter", "missing_api_key", "OPENROUTER_API_KEY unset")
         })?;
         Self::new(SecretString::from(key), model_id)
     }
@@ -173,7 +169,11 @@ mod tests {
         // Inject a getter that always reports the env var as missing — no
         // `env::remove_var` (`unsafe` under Edition 2024) needed.
         let err = OpenRouterModel::from_env_with(
-            |_| std::result::Result::<String, std::env::VarError>::Err(std::env::VarError::NotPresent),
+            |_| {
+                std::result::Result::<String, std::env::VarError>::Err(
+                    std::env::VarError::NotPresent,
+                )
+            },
             "google/gemma-4-26b-a4b-it:free",
         )
         .expect_err("expected missing-key error");
@@ -181,8 +181,14 @@ mod tests {
             panic!("expected HeliosError::Model, got {err:?}");
         };
         let s = inner.0;
-        assert!(s.contains("provider=openrouter"), "missing provider prefix: {s}");
-        assert!(s.contains("code=missing_api_key"), "missing code prefix: {s}");
+        assert!(
+            s.contains("provider=openrouter"),
+            "missing provider prefix: {s}"
+        );
+        assert!(
+            s.contains("code=missing_api_key"),
+            "missing code prefix: {s}"
+        );
     }
 
     #[test]

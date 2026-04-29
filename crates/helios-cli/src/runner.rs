@@ -29,11 +29,12 @@ use helios_core::event::StreamEvent;
 use helios_core::id::SessionId;
 use helios_core::model::{ModelSpec, Provider, StopReason};
 use helios_core::session::{Session, state};
-use helios_core::traits::EventSink;
+use helios_core::traits::{EventSink, Model};
 use helios_engine::context::{AgentContext, Mode};
 use helios_engine::hooks::CommandHookEngine;
 use helios_engine::policy::Policy;
 use helios_engine::testing::{NoopMemory, NoopSandbox, NoopVerifier};
+use helios_eval::runner::{LiveModelMockStackEvalRunner, MockEvalRunner};
 use helios_provider::MockModel;
 use helios_tools::dispatcher::ToolDispatcher;
 use helios_tools::registry::ToolRegistry;
@@ -83,6 +84,67 @@ pub struct PromptRun {
     pub session: Session<state::Finished>,
     /// Verify tracker to snapshot before mapping exit code.
     pub verify_tracker: Arc<VerifyTrackerSink>,
+}
+
+/// Handle returned by [`CliRunnerBuilder::build_eval_context`].
+///
+/// Phase 9b adds the `LiveModelMockStack` variant (real model, mock
+/// dispatcher/verifier/sandbox). Call-sites dispatch through the enum
+/// methods rather than holding the concrete type directly.
+// Manual Debug: the inner EvalRunner<…> types contain non-Debug fields
+// (parking_lot::Mutex, Arc<dyn …>). We emit a simple discriminant string.
+pub enum EvalRunnerHandle {
+    /// Full mock stack — used when `--model mock:…` is supplied.
+    Mock(MockEvalRunner),
+    /// Live model, mock everything else — used when
+    /// `--model openrouter:…` is supplied (Phase 9b).
+    LiveModelMockStack(LiveModelMockStackEvalRunner),
+}
+
+impl std::fmt::Debug for EvalRunnerHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Mock(_) => write!(f, "EvalRunnerHandle::Mock"),
+            Self::LiveModelMockStack(_) => write!(f, "EvalRunnerHandle::LiveModelMockStack"),
+        }
+    }
+}
+
+impl EvalRunnerHandle {
+    /// Run every task in `tasks` sequentially, returning a [`helios_eval::Scorecard`].
+    ///
+    /// Dispatches to the inner runner's [`helios_eval::runner::EvalRunner::run_suite`].
+    ///
+    /// # Errors
+    ///
+    /// Surfaces the first [`helios_eval::EvalError`] produced by the inner run.
+    pub async fn run_suite<S: helios_eval::suite::BenchmarkSuite>(
+        &self,
+        suite: &S,
+        tasks: &[helios_eval::task::BenchmarkTask],
+    ) -> helios_eval::EvalResult<helios_eval::Scorecard> {
+        match self {
+            Self::Mock(r) => r.run_suite(suite, tasks).await,
+            Self::LiveModelMockStack(r) => r.run_suite(suite, tasks).await,
+        }
+    }
+
+    /// Read-only historical diff via [`helios_eval::runner::EvalRunner::replay`].
+    ///
+    /// # Errors
+    ///
+    /// Surfaces the [`helios_eval::EvalError`] produced by the inner replay.
+    pub async fn replay(
+        &self,
+        scorecard_path: &std::path::Path,
+        sid: helios_core::id::SessionId,
+        as_of: Option<helios_core::id::HlcStamp>,
+    ) -> helios_eval::EvalResult<helios_eval::ReplayReport> {
+        match self {
+            Self::Mock(r) => r.replay(scorecard_path, sid, as_of).await,
+            Self::LiveModelMockStack(r) => r.replay(scorecard_path, sid, as_of).await,
+        }
+    }
 }
 
 /// Wave-2 runner builder. Wave 3 extends with `build_eval_context`.
@@ -216,46 +278,26 @@ impl CliRunnerBuilder {
     ///
     /// Mirrors [`CliRunnerBuilder::build_and_run_prompt`]'s precheck surface
     /// (OpenRouter gate, Anthropic-key precheck, mock-path wiring) and
-    /// assembles a [`helios_eval::runner::MockEvalRunner`] together with the
-    /// [`VerifyTrackerSink`] observer. Wave 3 ships the mock stack only —
-    /// live-Anthropic / Lunaris-backed assembly lands in Phase 9 (see
-    /// `08-02-SUMMARY.md §Drifts D-build-eval-mock-only`).
+    /// assembles an [`EvalRunnerHandle`] together with the
+    /// [`VerifyTrackerSink`] observer.
+    ///
+    /// Phase 9b unblocks `openrouter:*` specs — a
+    /// [`LiveModelMockStackEvalRunner`] is assembled with the real
+    /// `OpenRouterModel` in the model slot and mock/noop deps everywhere
+    /// else. Anthropic and OpenAI gates remain intact.
     ///
     /// # Errors
     ///
-    /// - `HeliosError::Model("OpenRouter live wiring is Phase 9 — …")` when
-    ///   any of `--model` / `--planner` / `--executor` is an
-    ///   `openrouter:*` spec.
-    /// - `HeliosError::Model("set ANTHROPIC_API_KEY to use the Anthropic provider")`
-    ///   when the resolved provider is Anthropic and the env var is unset.
-    /// - `HeliosError::Model("anthropic live wiring not available in Wave 3 — …")`
-    ///   when a valid Anthropic key is present but the live stack is not yet
-    ///   assembled (parity with the `-p` path).
+    /// - `HeliosError::Model("set ANTHROPIC_API_KEY …")` when the resolved
+    ///   provider is Anthropic and the env var is unset.
+    /// - `HeliosError::Model("anthropic live wiring not available …")` when a
+    ///   valid Anthropic key is present but the live stack is not yet assembled.
+    /// - `HeliosError::Model("OPENROUTER_API_KEY unset")` when
+    ///   `--model openrouter:…` is used and the env var is missing.
     pub async fn build_eval_context(
         flags: CliFlags,
-    ) -> HeliosResult<(helios_eval::runner::MockEvalRunner, Arc<VerifyTrackerSink>)> {
-        // OpenRouter precheck (R-3) — before any other resolution.
-        for candidate in [&flags.model, &flags.planner, &flags.executor] {
-            if candidate
-                .as_deref()
-                .map(|s| s.starts_with("openrouter:"))
-                .unwrap_or(false)
-            {
-                return Err(HeliosError::Model(ModelError(
-                    "OpenRouter live wiring is Phase 9 — see REQUIREMENTS.md".into(),
-                )));
-            }
-        }
-
+    ) -> HeliosResult<(EvalRunnerHandle, Arc<VerifyTrackerSink>)> {
         let (model_spec, is_mock) = resolve_model_spec(&flags)?;
-        if !is_mock {
-            require_anthropic_key()?;
-            return Err(HeliosError::Model(ModelError(
-                "anthropic live wiring not available in Wave 3 — pass `--model \
-                 mock:canned` for eval smoke, or wait for Phase 9"
-                    .into(),
-            )));
-        }
 
         let cwd = match flags.cwd.clone() {
             Some(c) => c,
@@ -267,13 +309,52 @@ impl CliRunnerBuilder {
         let workspace_root = cwd.join(format!(".helios-eval-run-{}", std::process::id()));
         std::fs::create_dir_all(&workspace_root).map_err(HeliosError::from)?;
 
-        let runner = helios_eval::runner::MockEvalRunner::with_mocks_for_bin(
-            model_spec,
-            flags.seed,
-            workspace_root,
-        );
         let verify_tracker = Arc::new(VerifyTrackerSink::new());
-        Ok((runner, verify_tracker))
+
+        if is_mock {
+            let runner = helios_eval::runner::MockEvalRunner::with_mocks_for_bin(
+                model_spec,
+                flags.seed,
+                workspace_root,
+            );
+            return Ok((EvalRunnerHandle::Mock(runner), verify_tracker));
+        }
+
+        // Live provider paths.
+        match &model_spec {
+            ModelSpec::Single {
+                provider: Provider::OpenRouter,
+                name: model_id,
+                ..
+            } => {
+                // Phase 9b: live OpenRouter path.
+                let model = helios_provider::openrouter::OpenRouterModel::from_env(model_id)
+                    .map_err(|e| HeliosError::Model(ModelError(format!("openrouter: {e}"))))?;
+                let model_arc: Arc<dyn Model> = Arc::new(model);
+                let runner = LiveModelMockStackEvalRunner::with_live_model_mock_stack(
+                    model_arc,
+                    model_spec,
+                    flags.seed,
+                    workspace_root,
+                );
+                Ok((EvalRunnerHandle::LiveModelMockStack(runner), verify_tracker))
+            },
+            ModelSpec::Single {
+                provider: Provider::Anthropic,
+                ..
+            } => {
+                require_anthropic_key()?;
+                Err(HeliosError::Model(ModelError(
+                    "anthropic live wiring not available in Wave 3 — pass `--model \
+                     mock:canned` for eval smoke, or `--model openrouter:<slug>` for \
+                     Phase 9b live eval"
+                        .into(),
+                )))
+            },
+            other => Err(HeliosError::Model(ModelError(format!(
+                "live eval not yet wired for provider in spec {other:?}"
+            )))),
+        }
     }
 }
 
@@ -310,12 +391,8 @@ fn parse_single_spec(s: &str) -> HeliosResult<ModelSpec> {
     let provider = match provider_part {
         "anthropic" => Provider::Anthropic,
         "openai" => Provider::OpenAI,
+        "openrouter" => Provider::OpenRouter,
         "mock" => Provider::Mock,
-        "openrouter" => {
-            return Err(HeliosError::Model(ModelError(
-                "OpenRouter live wiring is Phase 9 — see REQUIREMENTS.md".into(),
-            )));
-        },
         other => {
             return Err(HeliosError::Model(ModelError(format!(
                 "unknown provider: {other}"
@@ -403,7 +480,9 @@ fn pick_user_sink(flags: &CliFlags) -> Arc<dyn EventSink> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CliFlags, parse_single_spec, resolve_model_spec};
+    use super::{
+        CliFlags, CliRunnerBuilder, EvalRunnerHandle, parse_single_spec, resolve_model_spec,
+    };
     use helios_core::model::{ModelSpec, Provider};
 
     #[test]
@@ -419,10 +498,33 @@ mod tests {
     }
 
     #[test]
-    fn parse_spec_openrouter_errors() {
-        let e =
-            parse_single_spec("openrouter:deepseek-v3.2:free").expect_err("must reject openrouter");
-        assert!(e.to_string().contains("OpenRouter"));
+    fn parse_spec_openrouter_resolves_provider() {
+        // Phase 9b: openrouter: must now parse successfully (no longer gated).
+        let spec = parse_single_spec("openrouter:google/gemma-4-26b-a4b-it:free")
+            .expect("openrouter must parse in Phase 9b");
+        match spec {
+            ModelSpec::Single { provider, name, .. } => {
+                assert_eq!(provider, Provider::OpenRouter);
+                // The full slug after the first ':' is the model name.
+                assert_eq!(name, "google/gemma-4-26b-a4b-it:free");
+            },
+            _ => panic!("expected Single"),
+        }
+    }
+
+    #[test]
+    fn parse_spec_openrouter_free_model_slug_preserved() {
+        // Verify that the ':free' suffix inside the model slug is NOT treated
+        // as a second provider/name split — only the first ':' is split on.
+        let spec = parse_single_spec("openrouter:meta-llama/llama-3.2-3b-instruct:free")
+            .expect("llama free slug must parse");
+        match spec {
+            ModelSpec::Single { provider, name, .. } => {
+                assert_eq!(provider, Provider::OpenRouter);
+                assert_eq!(name, "meta-llama/llama-3.2-3b-instruct:free");
+            },
+            _ => panic!("expected Single"),
+        }
     }
 
     #[test]
@@ -443,5 +545,67 @@ mod tests {
         };
         let (_spec, is_mock) = resolve_model_spec(&flags).expect("mock resolves");
         assert!(is_mock);
+    }
+
+    #[test]
+    fn resolve_openrouter_is_not_mock() {
+        let flags = CliFlags {
+            model: Some("openrouter:google/gemma-4-26b-a4b-it:free".into()),
+            ..CliFlags::default()
+        };
+        let (spec, is_mock) = resolve_model_spec(&flags).expect("openrouter resolves");
+        assert!(!is_mock, "OpenRouter must not be treated as mock");
+        match spec {
+            ModelSpec::Single { provider, .. } => assert_eq!(provider, Provider::OpenRouter),
+            _ => panic!("expected Single"),
+        }
+    }
+
+    #[tokio::test]
+    async fn build_eval_context_openrouter_missing_key_surfaces_shaped_error() {
+        // When OPENROUTER_API_KEY is absent, build_eval_context must fail with
+        // a shaped error mentioning the missing key — NOT the old Phase 9 gate.
+        // We inject a known-absent env var name by temporarily unsetting it
+        // only if it's not set (Edition 2024 makes env::remove_var unsafe;
+        // we rely on the key being absent in CI / test isolation).
+        if std::env::var("OPENROUTER_API_KEY").is_ok() {
+            // Key is present in the test environment — skip: we can't safely
+            // unset it under Edition 2024's unsafe constraint.
+            return;
+        }
+        let flags = CliFlags {
+            model: Some("openrouter:meta-llama/llama-3.2-3b-instruct:free".into()),
+            ..CliFlags::default()
+        };
+        let err = CliRunnerBuilder::build_eval_context(flags)
+            .await
+            .expect_err("missing key must error");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("OPENROUTER_API_KEY")
+                || msg.contains("missing_api_key")
+                || msg.contains("openrouter"),
+            "error must reference the missing key, got: {msg}"
+        );
+        // Must NOT say "Phase 9" — the old gate is gone.
+        assert!(
+            !msg.contains("Phase 9"),
+            "old gate message must be absent, got: {msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn build_eval_context_mock_returns_mock_handle_variant() {
+        let flags = CliFlags {
+            model: Some("mock:canned".into()),
+            ..CliFlags::default()
+        };
+        let (handle, _tracker) = CliRunnerBuilder::build_eval_context(flags)
+            .await
+            .expect("mock context must build");
+        assert!(
+            matches!(handle, EvalRunnerHandle::Mock(_)),
+            "mock model must yield Mock variant"
+        );
     }
 }
