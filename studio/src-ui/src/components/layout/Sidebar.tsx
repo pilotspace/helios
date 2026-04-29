@@ -19,8 +19,11 @@
 import { useCallback } from "react";
 import { SidebarHeader } from "../sidebar/SidebarHeader";
 import { SessionList } from "../sidebar/SessionList";
+import { SidebarToggle } from "../sidebar/SidebarToggle";
+import { FileTreePanel } from "../sidebar/FileTreePanel";
 import { useSessionList } from "../../hooks/use-session-list";
 import { useSessionStore } from "../../stores/session-store";
+import { useWorkspaceStore } from "../../stores/workspace-store";
 import { SessionSkeleton } from "../ui/skeleton";
 import type { SessionMetadata } from "../../types/session";
 
@@ -39,6 +42,8 @@ interface SidebarProps {
 
 export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings, width }: SidebarProps) {
   const { resumeSession, loading } = useSessionList();
+  const sidebarMode = useWorkspaceStore((s) => s.sidebarMode);
+  const setSidebarMode = useWorkspaceStore((s) => s.setSidebarMode);
 
   // ---------------------------------------------------------------------------
   // New chat handler -- creates a session via IPC and adds to store
@@ -90,11 +95,16 @@ export function Sidebar({ collapsed, onToggleCollapse, searchRef, onOpenSettings
         onOpenSettings={onOpenSettings}
       />
 
-      {/* Session list -- hidden when collapsed, skeleton during hydration */}
+      {/* Panel toggle -- hidden when collapsed */}
       {!collapsed && (
-        loading
-          ? <SessionSkeleton />
-          : <SessionList onSelect={handleSelectSession} searchRef={searchRef} />
+        <SidebarToggle mode={sidebarMode} onModeChange={setSidebarMode} />
+      )}
+
+      {/* Panel content -- hidden when collapsed */}
+      {!collapsed && (
+        sidebarMode === "agent"
+          ? (loading ? <SessionSkeleton /> : <SessionList onSelect={handleSelectSession} searchRef={searchRef} />)
+          : <FileTreePanel />
       )}
     </aside>
   );

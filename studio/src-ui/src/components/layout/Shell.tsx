@@ -22,6 +22,7 @@ import { TodoPanel } from "../agent/TodoPanel";
 import { useAgentStore } from "../../stores/agent-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useSessionStore } from "../../stores/session-store";
+import { useWorkspaceStore } from "../../stores/workspace-store";
 import { SideChat } from "../chat/SideChat";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
@@ -253,6 +254,7 @@ export function Shell() {
     onOpenShortcuts: useCallback(() => setShortcutsOpen(true), []),
     onToggleSideChat: useCallback(() => useSessionStore.getState().toggleSideChat(), []),
     onToggleFocusView: useCallback(() => useSettingsStore.getState().toggleFocusView(), []),
+    onToggleSidebarMode: useCallback(() => useWorkspaceStore.getState().toggleSidebarMode(), []),
   });
 
   return (

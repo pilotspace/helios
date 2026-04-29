@@ -83,6 +83,10 @@ interface ShortcutHandlers {
    * Toggle Focus View — show only prompts + final responses (Ctrl+O, GAP-A6).
    */
   onToggleFocusView?: () => void;
+  /**
+   * Toggle sidebar mode between Agent and Files panels (Cmd+Shift+E, Phase 14a).
+   */
+  onToggleSidebarMode?: () => void;
 }
 
 /**
@@ -102,6 +106,7 @@ export function useKeyboardShortcuts({
   onOpenShortcuts,
   onToggleSideChat,
   onToggleFocusView,
+  onToggleSidebarMode,
 }: ShortcutHandlers) {
   // ---------------------------------------------------------------------------
   // Cmd+Shift+O -- create new chat session
@@ -132,6 +137,13 @@ export function useKeyboardShortcuts({
       if (e.metaKey && e.shiftKey && e.key === "O") {
         e.preventDefault();
         void createNewChat();
+        return;
+      }
+
+      // Cmd+Shift+E -- toggle sidebar mode Agent/Files (Phase 14a)
+      if (e.metaKey && e.shiftKey && e.key === "E") {
+        e.preventDefault();
+        onToggleSidebarMode?.();
         return;
       }
 
@@ -303,5 +315,6 @@ export function useKeyboardShortcuts({
     onOpenSettings,
     onOpenPalette,
     onOpenShortcuts,
+    onToggleSidebarMode,
   ]);
 }

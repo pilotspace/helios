@@ -14,3 +14,5 @@ export { SessionContextMenu } from "./SessionContextMenu";
 export { SessionRename } from "./SessionRename";
 export { ProjectFolder } from "./ProjectFolder";
 export { DeleteConfirmation } from "./DeleteConfirmation";
+export { SidebarToggle } from "./SidebarToggle";
+export { FileTreePanel } from "./FileTreePanel";
