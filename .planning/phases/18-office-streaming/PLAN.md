@@ -333,6 +333,7 @@ EngineEvent>`. Tauri IPC reconnect handler calls this.
 - **XLSX pivot tables / macros** — cell values only; pivot/macro support deferred.
 - **Office file preview rendering in Studio** — frontend renderer is Phase 7 scope; Phase 18 ships backend tools only.
 - **Merkle-chained audit log** — deferred to v0.2.0 per PROJECT.md.
+- **T10 (broadcast-bus drop-class invariant)** — DEFERRED to v1.2. The `EngineEvent` broadcast channel (bounded at 1024) referenced in the original spec does not exist in the current architecture. The real event surface is `AgentEvent` in `helios-core/src/event.rs`, emitted via direct `EventSink::emit()` — a stateless one-shot path with no buffer to overflow. Building a `tokio::sync::broadcast` bus to justify the `classify_drop_class` invariant is out of Phase 18 scope; this is reframed as v1.2 engine-loop work when the bus is introduced.
 
 ---
 
