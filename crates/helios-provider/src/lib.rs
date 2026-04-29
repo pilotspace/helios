@@ -34,14 +34,15 @@
 
 pub mod anthropic;
 pub mod arc_model;
+pub mod cost_tracker;
 pub mod error;
 pub mod mock;
 pub mod model_router;
 pub mod ollama;
-pub mod rate_limiter;
 pub mod openai;
 pub mod openrouter;
 pub mod pricing;
+pub mod rate_limiter;
 pub mod registry;
 pub mod resilience;
 pub mod retry;
@@ -54,6 +55,7 @@ pub use openai::{OpenAIConfig, OpenAIModel};
 pub use openrouter::OpenRouterModel;
 pub use pricing::{KNOWN_PRICING, PricingOverride, ProviderModelKey, free_override, is_known, lookup};
 pub use registry::{ProviderFactory, ProviderRegistry};
+pub use cost_tracker::{CostConfig, CostEvent, CostTracker};
 pub use model_router::{ModelRouter, PhaseOverrides, RouterError};
 pub use rate_limiter::{AcquireResult, ProviderLimitConfig, ProviderRateLimiter, RateLimiterRegistry};
 pub use resilience::{CircuitBreaker, CircuitState, ResilienceConfig, ResilienceEvent, ResilientModelWrapper};
