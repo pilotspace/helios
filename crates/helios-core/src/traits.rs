@@ -91,6 +91,16 @@ pub trait Model: Send + Sync + 'static {
 
     /// Identifying [`ModelSpec`] (provider + model name + optional version).
     fn spec(&self) -> &ModelSpec;
+
+    /// Whether this model supports tool/function calling.
+    ///
+    /// Defaults to `true` — all production models in helios-provider expose
+    /// tools. Test doubles that lack tool-use support override this to `false`
+    /// so the [`ModelRouter`] capability gate can reject them at construction
+    /// time rather than surfacing a runtime error.
+    fn supports_tool_use(&self) -> bool {
+        true
+    }
 }
 
 // Blanket `impl<M: Model + ?Sized> Model for Arc<M>` per Phase 3 03-CONTEXT.md
@@ -129,6 +139,9 @@ impl<M: Model + ?Sized> Model for std::sync::Arc<M> {
     }
     fn spec(&self) -> &ModelSpec {
         (**self).spec()
+    }
+    fn supports_tool_use(&self) -> bool {
+        (**self).supports_tool_use()
     }
 }
 
