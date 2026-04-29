@@ -11,7 +11,7 @@
  * 2. Pin / Unpin conversation
  * 3. separator
  * 4. Fork session
- * 5. Export (disabled stub -- Phase 12 SET-07)
+ * 5. Export (wired -- SET-07)
  * 6. separator
  * 7. Delete (destructive color)
  *
@@ -41,6 +41,8 @@ interface SessionContextMenuProps {
   onPin: () => void;
   /** Called when user selects "Fork session". */
   onFork: () => void;
+  /** Called when user selects "Export". */
+  onExport: () => void;
   /** Called when user selects "Delete". */
   onDelete: () => void;
 }
@@ -52,6 +54,7 @@ export function SessionContextMenu({
   onRename,
   onPin,
   onFork,
+  onExport,
   onDelete,
 }: SessionContextMenuProps) {
   return (
@@ -104,11 +107,11 @@ export function SessionContextMenu({
         </ContextMenuItem>
 
         <ContextMenuItem
-          disabled
+          onSelect={onExport}
           style={{
             fontSize: "13px",
             fontWeight: 400,
-            color: "var(--color-fg-tertiary)",
+            color: "var(--color-fg-primary)",
           }}
         >
           Export

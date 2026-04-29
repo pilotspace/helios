@@ -33,6 +33,7 @@ import { MemorySettingsPanel } from "./MemorySettingsPanel";
 import { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 import { AboutSection } from "./AboutSection";
 import { SchedulePanel } from "./SchedulePanel";
+import { ExportSection } from "./ExportSection";
 import { useContextualTip } from "@/hooks/use-contextual-tip";
 import { ContextualTip } from "@/components/onboarding/ContextualTip";
 import { useSessionStore } from "@/stores/session-store";
@@ -274,82 +275,7 @@ function ProfilePlaceholder() {
   );
 }
 
-function ExportSection() {
-  const activeSessionId = useSessionStore((s) => s.activeSessionId);
-  const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleExport(format: "Markdown" | "Json") {
-    if (!activeSessionId) return;
-    setExporting(true);
-    setError(null);
-    try {
-      const { commands } = await import("@/ipc/bindings");
-      const result = await commands.sessionExport(activeSessionId, format);
-      if (result.status === "ok") {
-        await navigator.clipboard.writeText(result.data.content);
-        setError(null);
-      } else {
-        setError(String(result.error));
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Export failed");
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-[24px]">
-      <h2
-        className="text-[20px] font-semibold leading-[1.3] tracking-[-0.01em]"
-        style={{ color: "var(--fg-primary,#F5F1EB)" }}
-      >
-        Export Data
-      </h2>
-      <div
-        className="rounded-[12px] border border-[var(--border-subtle,#2A2724)] p-[16px] text-[14px] flex flex-col gap-[12px]"
-        style={{
-          backgroundColor: "var(--bg-raised,#24211E)",
-          color: "var(--fg-secondary,#A8A29A)",
-        }}
-      >
-        {!activeSessionId ? (
-          <p>Select a session to export.</p>
-        ) : (
-          <>
-            <p>Export the current session to clipboard.</p>
-            <div className="flex gap-[8px]">
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={() => handleExport("Markdown")}
-                className="rounded-[8px] border border-[var(--border-subtle,#2A2724)] px-[12px] py-[6px] text-[13px] hover:bg-[var(--accent-weak)] disabled:opacity-50"
-                style={{ color: "var(--fg-primary,#F5F1EB)" }}
-              >
-                Copy as Markdown
-              </button>
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={() => handleExport("Json")}
-                className="rounded-[8px] border border-[var(--border-subtle,#2A2724)] px-[12px] py-[6px] text-[13px] hover:bg-[var(--accent-weak)] disabled:opacity-50"
-                style={{ color: "var(--fg-primary,#F5F1EB)" }}
-              >
-                Copy as JSON
-              </button>
-            </div>
-            {error && (
-              <p className="text-[12px]" style={{ color: "var(--fg-error, #ef4444)" }}>
-                {error}
-              </p>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
+// ExportSection is now imported from ./ExportSection (SET-07 upgrade)
 
 // ---------------------------------------------------------------------------
 // Nav configuration

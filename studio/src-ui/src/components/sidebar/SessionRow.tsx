@@ -24,6 +24,7 @@ import type { SessionMetadata } from "../../types/session";
 import { SessionContextMenu } from "./SessionContextMenu";
 import { SessionRename } from "./SessionRename";
 import { DeleteConfirmation } from "./DeleteConfirmation";
+import { ExportDialog } from "../chat/ExportDialog";
 import { useSessionStore } from "../../stores/session-store";
 import { useAgentStore } from "../../stores/agent-store";
 
@@ -43,6 +44,7 @@ export const SessionRow = memo(function SessionRow({
 }: SessionRowProps) {
   const [isRenaming, setIsRenaming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const agentRunning = useAgentStore((s) => s.agentRunning);
   const isSideChat = useSessionStore((s) => s.sideChatSessionId === session.id);
   const isStreaming = isActive && agentRunning;
@@ -108,6 +110,7 @@ export const SessionRow = memo(function SessionRow({
       onRename={() => setIsRenaming(true)}
       onPin={() => void handlePin()}
       onFork={() => void handleFork()}
+      onExport={() => setIsExporting(true)}
       onDelete={() => setIsDeleting(true)}
     >
       <button
@@ -238,6 +241,15 @@ export const SessionRow = memo(function SessionRow({
           </div>
         )}
       </button>
+
+      {/* Export dialog -- opened from context menu */}
+      {isExporting && (
+        <ExportDialog
+          open={isExporting}
+          onOpenChange={setIsExporting}
+          sessionId={session.id}
+        />
+      )}
     </SessionContextMenu>
   );
 });

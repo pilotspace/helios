@@ -9,6 +9,7 @@
  *   SettingsOverlay retained for backward compatibility.
  */
 export { AppearanceSection } from "./AppearanceSection";
+export { ExportSection } from "./ExportSection";
 export { GlobalMemoryToggle } from "./GlobalMemoryToggle";
 export { KeyValidationChip } from "./KeyValidationChip";
 export { McpSettingsPanel } from "./McpSettingsPanel";
