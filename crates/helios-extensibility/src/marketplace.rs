@@ -93,7 +93,7 @@ impl From<MarketplaceError> for ExtensibilityError {
                     path: std::path::PathBuf::from("<sha256-check>"),
                     reason: format!("sha256 mismatch: expected {expected}, got {actual}"),
                 }
-            }
+            },
             MarketplaceError::HttpFetch { url, source } => ExtensibilityError::SettingsParse {
                 path: std::path::PathBuf::from(url),
                 reason: source.to_string(),
@@ -104,7 +104,7 @@ impl From<MarketplaceError> for ExtensibilityError {
             },
             MarketplaceError::PluginManifestParse { path, reason } => {
                 ExtensibilityError::SettingsParse { path, reason }
-            }
+            },
         }
     }
 }
@@ -160,7 +160,7 @@ impl MarketplaceAdapter {
             None => {
                 debug!("marketplace disabled — returning empty plugin list");
                 return Ok(Vec::new());
-            }
+            },
             Some(u) => format!("{}/index.json", u.trim_end_matches('/')),
         };
 
@@ -182,12 +182,13 @@ impl MarketplaceAdapter {
                 source,
             })?;
 
-        let entries: Vec<PluginEntry> = response
-            .json()
-            .map_err(|source| MarketplaceError::HttpFetch {
-                url: url.clone(),
-                source,
-            })?;
+        let entries: Vec<PluginEntry> =
+            response
+                .json()
+                .map_err(|source| MarketplaceError::HttpFetch {
+                    url: url.clone(),
+                    source,
+                })?;
 
         Ok(entries)
     }
@@ -206,7 +207,7 @@ impl MarketplaceAdapter {
                     reason: "marketplace registry is disabled — set registry_url to enable"
                         .to_string(),
                 });
-            }
+            },
             Some(_) => &entry.tarball_url,
         };
 
@@ -297,11 +298,10 @@ pub fn install_from_tarball(
 
     // ── Step 3: parse plugin.toml from extracted directory ────────────────────
     let manifest_path = target_dir.join("plugin.toml");
-    let raw =
-        std::fs::read_to_string(&manifest_path).map_err(|source| ExtensibilityError::Io {
-            path: manifest_path.clone(),
-            source,
-        })?;
+    let raw = std::fs::read_to_string(&manifest_path).map_err(|source| ExtensibilityError::Io {
+        path: manifest_path.clone(),
+        source,
+    })?;
 
     let manifest = toml::from_str::<PluginManifest>(&raw).map_err(|e| {
         MarketplaceError::PluginManifestParse {

@@ -132,14 +132,14 @@ impl PluginManager {
             match Self::load_manifest(&toml_path) {
                 Ok(manifest) if manifest.disabled => {
                     debug!(name = %manifest.name, "plugin disabled — skipping");
-                }
+                },
                 Ok(manifest) => {
                     debug!(name = %manifest.name, version = %manifest.version, "loaded plugin");
                     manifests.push(manifest);
-                }
+                },
                 Err(e) => {
                     warn!(path = %toml_path.display(), error = %e, "failed to load plugin.toml — skipping");
-                }
+                },
             }
         }
 

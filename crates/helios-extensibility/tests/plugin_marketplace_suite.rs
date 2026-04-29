@@ -6,10 +6,7 @@
 
 use std::fs;
 
-use helios_extensibility::{
-    marketplace::MarketplaceAdapter,
-    plugin_manager::PluginManager,
-};
+use helios_extensibility::{marketplace::MarketplaceAdapter, plugin_manager::PluginManager};
 use tempfile::TempDir;
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -187,8 +184,8 @@ fn test_marketplace_sha256_verification_rejects_tampered() {
 /// create the plugin directory and return a parsed `PluginManifest`.
 #[test]
 fn test_marketplace_install_creates_plugin_dir() {
-    use flate2::write::GzEncoder;
     use flate2::Compression;
+    use flate2::write::GzEncoder;
     use sha2::{Digest, Sha256};
 
     let target = TempDir::new().unwrap();
@@ -216,11 +213,8 @@ fn test_marketplace_install_creates_plugin_dir() {
     hasher.update(&tar_buf);
     let digest = format!("{:x}", hasher.finalize());
 
-    let result = helios_extensibility::marketplace::install_from_tarball(
-        &tar_buf,
-        &digest,
-        target.path(),
-    );
+    let result =
+        helios_extensibility::marketplace::install_from_tarball(&tar_buf, &digest, target.path());
 
     assert!(result.is_ok(), "install_from_tarball failed: {:?}", result);
     let manifest = result.unwrap();
@@ -244,6 +238,9 @@ fn test_marketplace_registry_disabled_by_default() {
         "marketplace must be disabled when no registry URL is set"
     );
     let result = adapter.list_remote();
-    assert!(result.is_ok(), "list_remote on disabled adapter must not error");
+    assert!(
+        result.is_ok(),
+        "list_remote on disabled adapter must not error"
+    );
     assert!(result.unwrap().is_empty());
 }

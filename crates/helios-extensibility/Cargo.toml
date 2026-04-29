@@ -38,8 +38,12 @@ flate2      = "1"
 
 [dev-dependencies]
 tempfile    = { workspace = true }
-tokio       = { workspace = true }
+tokio       = { workspace = true, features = ["full"] }
 # flate2 + tar + sha2 needed in test helpers for test 6.
 flate2      = "1"
 tar         = "0.4"
 sha2        = "0.10"
+# e2e integration test: skill-cascade requires helios-skill as a dev dep.
+helios-skill = { path = "../helios-skill" }
+# e2e integration test 6: wiremock for marketplace HTTP fixture.
+wiremock    = { workspace = true }
