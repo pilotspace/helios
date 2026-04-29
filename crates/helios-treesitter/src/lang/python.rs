@@ -153,4 +153,15 @@ mod tests {
         let chunks = p.semantic_chunks(&tree, src, 10_000);
         assert!(!chunks.is_empty(), "must produce at least one chunk");
     }
+
+    #[test]
+    fn test_python_definitions_in_file() {
+        let p = PythonPlugin::new();
+        let src = "def greet():\n    pass\n\nclass Config:\n    pass\n";
+        let tree = p.parse(src).expect("parse");
+        let defs = p.definitions_in_file(&tree, src);
+        assert!(!defs.is_empty(), "must find at least one definition");
+        let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+        assert!(names.contains(&"greet"), "must find greet: {names:?}");
+    }
 }
