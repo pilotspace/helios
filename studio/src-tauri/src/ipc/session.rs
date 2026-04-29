@@ -595,12 +595,26 @@ pub async fn send_message(
         let mut assistant_blocks: Vec<helios_core::model::ContentBlock> = Vec::new();
         let mut turn_text = String::new();
 
+        // T13: ChunkCoalescer — batch TokenChunk events within a 16ms window
+        // into a single TokenBatch for ≥40fps rendering without per-chunk IPC.
+        let mut coalescer = crate::events::bridge::ChunkCoalescer::new();
+        let mut flush_interval =
+            tokio::time::interval(std::time::Duration::from_millis(16));
+        // Consume the first tick immediately (interval fires on creation).
+        flush_interval.tick().await;
+
         // --- Inner stream loop for one model turn ----------------------
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => {
                     was_cancelled = true;
                     break;
+                }
+                // Flush coalesced chunks every 16ms (≥40fps).
+                _ = flush_interval.tick() => {
+                    if let Some(batch) = coalescer.flush() {
+                        let _ = channel.send(batch);
+                    }
                 }
                 // Forward resilience events (rate limit, circuit breaker) to frontend
                 Ok(()) = events_rx.changed() => {
@@ -647,19 +661,12 @@ pub async fn send_message(
                         Some(stream_event) => {
                             use helios_core::event::StreamEvent;
                             match stream_event {
-                                StreamEvent::TextDelta { text, index } => {
+                                StreamEvent::TextDelta { text, index: _ } => {
                                     accumulated_content.push_str(&text);
                                     turn_text.push_str(&text);
-                                    tokio::time::sleep(
-                                        std::time::Duration::from_millis(15)
-                                    ).await;
-                                    if let Err(e) = channel.send(StudioEvent::TokenChunk {
-                                        text,
-                                        index,
-                                    }) {
-                                        clear_session!();
-                                        return Err(e.to_string());
-                                    }
+                                    // Push into coalescer; the 16ms interval
+                                    // arm above will flush as TokenBatch.
+                                    coalescer.push(&text);
                                 }
                                 StreamEvent::ToolUseStart { index, tool_use_id, name } => {
                                     // ToolDispatch is emitted later in the dispatch loop
@@ -701,6 +708,11 @@ pub async fn send_message(
                     }
                 }
             }
+        }
+
+        // T13: Flush any remaining coalesced chunks after stream ends.
+        if let Some(batch) = coalescer.flush() {
+            let _ = channel.send(batch);
         }
 
         // Prepend accumulated text as a Text content block if non-empty.

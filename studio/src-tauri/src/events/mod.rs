@@ -64,6 +64,19 @@ pub enum StudioEvent {
         index: u32,
     },
 
+    /// Coalesced batch of token chunks from the [`ChunkCoalescer`] (T13).
+    ///
+    /// The coalescer accumulates [`TokenChunk`] events within a 16 ms window
+    /// and flushes them as a single `TokenBatch`, achieving ≥ 40 fps
+    /// without a per-chunk IPC round-trip. Content is the concatenation of
+    /// all chunks in the window, in emission order.
+    ///
+    /// [`ChunkCoalescer`]: crate::events::bridge::ChunkCoalescer
+    TokenBatch {
+        /// Concatenated text of all chunks in the 16 ms window.
+        content: String,
+    },
+
     /// Complete assistant message (accumulated from token chunks).
     AssistantMessage {
         /// Message identifier (from the provider).
@@ -327,6 +340,9 @@ mod tests {
                 text: "hi".into(),
                 index: 0,
             },
+            StudioEvent::TokenBatch {
+                content: "hello world".into(),
+            },
             StudioEvent::AssistantMessage {
                 message_id: "m1".into(),
                 content: "hello".into(),
@@ -435,9 +451,12 @@ mod tests {
                 },
             },
             StudioEvent::ProvidersChanged,
+            StudioEvent::SkillActivated {
+                skill_name: "code-reviewer".into(),
+            },
         ];
 
-        assert_eq!(variants.len(), 23, "must cover all 23 StudioEvent variants");
+        assert_eq!(variants.len(), 25, "must cover all 25 StudioEvent variants");
 
         for variant in &variants {
             let json = serde_json::to_string(variant).expect("serialize StudioEvent variant");
