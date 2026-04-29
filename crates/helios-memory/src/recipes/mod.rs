@@ -30,3 +30,4 @@ pub mod project_knowledge;
 pub mod semantic_facts;
 pub mod skill_memory;
 pub mod tool_outcomes;
+pub mod user_preferences;
