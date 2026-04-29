@@ -154,4 +154,13 @@ mod tests {
         let chunks = p.semantic_chunks(&tree, src, 10_000);
         assert!(!chunks.is_empty(), "must produce at least one chunk");
     }
+
+    #[test]
+    fn test_swift_definitions_in_file() {
+        let p = SwiftPlugin::new();
+        let src = "func greet() -> String { return \"hi\" }\nclass Config {}\n";
+        let tree = p.parse(src).expect("parse");
+        let defs = p.definitions_in_file(&tree, src);
+        assert!(!defs.is_empty(), "must find at least one definition");
+    }
 }
