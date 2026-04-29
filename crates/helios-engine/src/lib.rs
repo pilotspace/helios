@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+#![allow(deprecated)] // ADR-0003a: MemoryPort deprecated bridges — removed in v1.0-beta
 #![deny(clippy::await_holding_lock)]
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]

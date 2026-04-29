@@ -54,7 +54,7 @@ use async_trait::async_trait;
 use helios_core::{
     error::{HeliosError, HeliosResult, MemoryError, ToolError},
     event::AgentEvent,
-    id::{EpisodeId, HlcStamp, SessionId},
+    id::{ConversationId, EpisodeId, HlcStamp, SessionId},
     memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode, ScratchpadHit},
     traits::{MemoryPort, ScratchpadPort},
 };
@@ -211,14 +211,17 @@ impl InMemoryState {
     }
 }
 
+#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for InMemoryPort {
-    async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn> {
-        // Derive a source string of D-01 shape (`helios:<kind>/<sid>/<id>`).
-        // The dev port collapses every event onto the `transcript` prefix —
-        // fine-grained per-variant prefix routing belongs to LunarisPort
-        // (Plan 02-02); this fallback only needs the substring match in
-        // `session_scope_match` to catch.
+    async fn project_by_conversation(
+        &self,
+        session_id: SessionId,
+        _conversation_id: ConversationId,
+        event: &AgentEvent,
+    ) -> HeliosResult<Lsn> {
+        // Task 3 stub: delegate to session-scoped logic. Task 4 will
+        // thread conversation_id into the source/index.
         let id = EpisodeId::new();
         let source_str = format!("helios:transcript/{session_id}/{id}");
         let content = serde_json::to_string(event)
@@ -227,14 +230,13 @@ impl MemoryPort for InMemoryPort {
             .project_with_source(session_id, source_str, content)
     }
 
-    async fn build_context(
+    async fn build_context_by_conversation(
         &self,
         session_id: SessionId,
+        _conversation_id: ConversationId,
         budget_tokens: u32,
     ) -> HeliosResult<Vec<RetrievedEpisode>> {
-        // Gather session-scoped episodes under the lock; release before any
-        // await. (No await happens after this block today, but the pattern
-        // makes the lint discipline visible to a future maintainer.)
+        // Task 3 stub: delegate to session-scoped logic.
         let mut session_episodes: Vec<Episode> = {
             let eps = self.lock_episodes()?;
             let bs = self.lock_by_session()?;
@@ -244,14 +246,13 @@ impl MemoryPort for InMemoryPort {
                 .filter(|e| Self::session_scope_match(&e.source, &session_id))
                 .collect()
         };
-        // HLC-descending order — newest first.
         session_episodes.sort_by(|a, b| b.hlc.cmp(&a.hlc));
         let retrieved: Vec<RetrievedEpisode> = session_episodes
             .into_iter()
             .map(|ep| RetrievedEpisode {
                 episode: ep,
-                score: 0.0,            // D-06 — no scoring in dev fallback
-                rerank_applied: false, // D-06 — no rerank in dev fallback
+                score: 0.0,
+                rerank_applied: false,
             })
             .collect();
         Ok(fit_under_budget(retrieved, budget_tokens, |re| {
@@ -260,11 +261,6 @@ impl MemoryPort for InMemoryPort {
     }
 
     async fn recall(&self, query: RecallQuery) -> HeliosResult<Vec<Episode>> {
-        // D-02 invariant — session-scope enforced here regardless of
-        // `query.filter`. Caller filter is ignored by the dev fallback per
-        // D-06 ("minimum-to-pass"); a real filter parser would duplicate
-        // LunarisPort's DSL. Dev callers needing fine-grained recall plug
-        // in a real Lunaris.
         let matched: Vec<Episode> = {
             let eps = self.lock_episodes()?;
             let bs = self.lock_by_session()?;
@@ -279,20 +275,121 @@ impl MemoryPort for InMemoryPort {
         };
         let top_k = query.top_k.max(1) as usize;
         let truncated: Vec<Episode> = matched.into_iter().take(top_k).collect();
-        // No EventSink here — dev port is minimalist; recall-event emission
-        // is a production-path concern wired through LunarisPort.
         Ok(truncated)
     }
 
-    async fn compact(&self, _session_id: SessionId) -> HeliosResult<CompactionReport> {
+    async fn recall_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        query: RecallQuery,
+    ) -> HeliosResult<Vec<Episode>> {
+        // Task 3 stub: delegate to session-scoped recall.
+        self.recall(query).await
+    }
+
+    async fn compact_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+    ) -> HeliosResult<CompactionReport> {
         // D-06: no-op in the dev fallback.
         Ok(CompactionReport::default())
     }
 
-    async fn wait_for_compaction(&self, _session_id: SessionId, _lsn: Lsn) -> HeliosResult<()> {
+    async fn wait_for_compaction_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        _lsn: Lsn,
+    ) -> HeliosResult<()> {
         // D-06 dev fallback: no async consolidation pipeline, nothing to
-        // wait for. Return immediately so reactive-compaction paths that
-        // run under the in-memory port stay deterministic.
+        // wait for.
+        Ok(())
+    }
+
+    async fn as_of_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        hlc: HlcStamp,
+    ) -> HeliosResult<Vec<Episode>> {
+        // Task 3 stub: no conversation-scoped filter yet — return all
+        // episodes at the given HLC. Task 4 will add conversation filtering.
+        let matched: Vec<Episode> = {
+            let eps = self.lock_episodes()?;
+            eps.values()
+                .filter(|e| e.hlc <= hlc)
+                .cloned()
+                .collect()
+        };
+        Ok(matched)
+    }
+
+    fn scratchpad_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+    ) -> Arc<dyn ScratchpadPort> {
+        // Task 3 stub: return a scratchpad without session-scope (will be
+        // refined in Task 4 to index by conversation_id).
+        Arc::new(InMemoryScratchpadAdapter {
+            state: Arc::clone(&self.state),
+            session_id: SessionId::new(),
+        })
+    }
+
+    fn bridge_conversation_id(
+        &self,
+        _session_id: SessionId,
+    ) -> ConversationId {
+        ConversationId::new_single_session()
+    }
+
+    // ── Deprecated overrides (preserve original session-scoped behavior) ──
+    //
+    // These keep the original logic so callers of the deprecated API get
+    // identical behavior to pre-ADR-0003a. Without these, the trait's
+    // default bodies would bridge through `*_by_conversation` stubs that
+    // don't yet respect session_id properly.
+
+    async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn> {
+        let id = EpisodeId::new();
+        let source_str = format!("helios:transcript/{session_id}/{id}");
+        let content = serde_json::to_string(event)
+            .map_err(|e| HeliosError::Memory(MemoryError(format!("serialize event: {e}"))))?;
+        self.state
+            .project_with_source(session_id, source_str, content)
+    }
+
+    async fn build_context(
+        &self,
+        session_id: SessionId,
+        budget_tokens: u32,
+    ) -> HeliosResult<Vec<RetrievedEpisode>> {
+        let mut session_episodes: Vec<Episode> = {
+            let eps = self.lock_episodes()?;
+            let bs = self.lock_by_session()?;
+            let ids = bs.get(&session_id).cloned().unwrap_or_default();
+            ids.into_iter()
+                .filter_map(|id| eps.get(&id).cloned())
+                .filter(|e| Self::session_scope_match(&e.source, &session_id))
+                .collect()
+        };
+        session_episodes.sort_by(|a, b| b.hlc.cmp(&a.hlc));
+        let retrieved: Vec<RetrievedEpisode> = session_episodes
+            .into_iter()
+            .map(|ep| RetrievedEpisode {
+                episode: ep,
+                score: 0.0,
+                rerank_applied: false,
+            })
+            .collect();
+        Ok(fit_under_budget(retrieved, budget_tokens, |re| {
+            re.episode.content.as_str()
+        }))
+    }
+
+    async fn compact(&self, _session_id: SessionId) -> HeliosResult<CompactionReport> {
+        Ok(CompactionReport::default())
+    }
+
+    async fn wait_for_compaction(&self, _session_id: SessionId, _lsn: Lsn) -> HeliosResult<()> {
         Ok(())
     }
 

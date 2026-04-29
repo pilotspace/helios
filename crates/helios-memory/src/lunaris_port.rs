@@ -46,7 +46,7 @@ use dashmap::DashMap;
 use helios_core::{
     error::{HeliosError, HeliosResult, MemoryError},
     event::AgentEvent,
-    id::{EpisodeId, HlcStamp, SessionId},
+    id::{ConversationId, EpisodeId, HlcStamp, SessionId},
     memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode},
     traits::{EventSink, MemoryPort},
 };
@@ -298,17 +298,254 @@ fn lunaris_hlc_to_helios(h: Hlc) -> HlcStamp {
     HlcStamp::from_parts(h.wall_ms, h.counter, h.node_id)
 }
 
+#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for LunarisPort {
+    // ── New conversation-scoped methods (Task 3 stubs) ──────────────────
+    //
+    // These delegate to the existing session-scoped logic. Task 4 will
+    // thread conversation_id into the source/filter pipeline.
+
+    async fn project_by_conversation(
+        &self,
+        session_id: SessionId,
+        _conversation_id: ConversationId,
+        event: &AgentEvent,
+    ) -> HeliosResult<Lsn> {
+        // Task 3 stub: delegate to session-scoped logic.
+        self.touch_scratchpad(&session_id);
+        let source_str = Self::source_for_event(&session_id, event);
+        let content = serde_json::to_string(event).map_err(|e| {
+            HeliosError::Memory(MemoryError(format!("project: serialize event: {e}")))
+        })?;
+        let clock = self.lunaris.clock();
+        let ep = lunaris::Episode::new(source_str, content, clock.as_ref());
+        let lsn = self.lunaris.ingest(ep).await.map_err(map_lunaris)?;
+        Ok(Lsn {
+            wall_ms: lsn.wall_ms,
+            counter: lsn.counter,
+        })
+    }
+
+    async fn build_context_by_conversation(
+        &self,
+        session_id: SessionId,
+        _conversation_id: ConversationId,
+        budget_tokens: u32,
+    ) -> HeliosResult<Vec<RetrievedEpisode>> {
+        // Task 3 stub: delegate to session-scoped logic.
+        let filter = Self::build_session_filter(&session_id);
+        let mut builder = self
+            .lunaris
+            .recall_with_degraded_check()
+            .await
+            .map_err(map_lunaris)?
+            .with_root(
+                Vector::new("chunks", 30)
+                    .and(Keyword::bm25("chunks", 30))
+                    .fuse_rrf(60)
+                    .top(32),
+            )
+            .filter(filter);
+        if let Some(rr) = self.reranker_override.clone() {
+            builder = builder.rerank(rr);
+        }
+        let hits = builder
+            .execute(Query::text(""))
+            .await
+            .map_err(map_lunaris)?;
+        let degraded = hits.iter().any(|h| h.degraded);
+        let retrieved: Vec<RetrievedEpisode> = hits.iter().map(hit_to_retrieved).collect();
+        let bounded = fit_under_budget(retrieved, budget_tokens, |re| re.episode.content.as_str());
+        let budget_used: u32 = bounded
+            .iter()
+            .map(|re| approx_tokens(re.episode.content.as_str()))
+            .sum();
+        #[allow(clippy::cast_possible_truncation)]
+        let hits_count: u32 = bounded.len() as u32;
+        self.sink
+            .emit(AgentEvent::Recalled {
+                hits: hits_count,
+                budget_used,
+                degraded,
+            })
+            .await;
+        Ok(bounded)
+    }
+
+    async fn recall(&self, query: RecallQuery) -> HeliosResult<Vec<Episode>> {
+        let composed = Self::compose_filter_obj(&query.session_id, query.filter.as_deref())?;
+        let top_k = usize::try_from(query.top_k.max(1)).unwrap_or(32);
+        let mut builder = self
+            .lunaris
+            .recall_with_degraded_check()
+            .await
+            .map_err(map_lunaris)?
+            .with_root(
+                Vector::new("chunks", 30)
+                    .and(Keyword::bm25("chunks", 30))
+                    .fuse_rrf(60)
+                    .top(top_k),
+            )
+            .filter(composed);
+        if let Some(rr) = self.reranker_override.clone() {
+            builder = builder.rerank(rr);
+        }
+        if let Some(hlc) = query.as_of {
+            builder = builder.as_of(hlc_to_lunaris_hlc(hlc));
+        }
+        let hits = builder
+            .execute(Query::text(query.query.clone()))
+            .await
+            .map_err(map_lunaris)?;
+        let degraded = hits.iter().any(|h| h.degraded);
+        let episodes: Vec<Episode> = hits.iter().map(hit_to_episode).collect();
+        #[allow(clippy::cast_possible_truncation)]
+        let hits_count: u32 = episodes.len() as u32;
+        self.sink
+            .emit(AgentEvent::Recalled {
+                hits: hits_count,
+                budget_used: 0,
+                degraded,
+            })
+            .await;
+        Ok(episodes)
+    }
+
+    async fn recall_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        query: RecallQuery,
+    ) -> HeliosResult<Vec<Episode>> {
+        // Task 3 stub: delegate to session-scoped recall.
+        self.recall(query).await
+    }
+
+    async fn compact_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+    ) -> HeliosResult<CompactionReport> {
+        // Task 3 stub: ingest a marker episode like the session-scoped path.
+        // Task 4 will add conversation-scoped source prefix.
+        let dummy_sid = SessionId::new();
+        let marker = lunaris::Episode::new(
+            source::make(source::CONSOLIDATE, &dummy_sid, "trigger"),
+            "{\"kind\":\"helios_compact_request\"}".to_string(),
+            self.lunaris.clock().as_ref(),
+        );
+        let marker_hlc = lunaris_hlc_to_helios(marker.bt.valid.0);
+        let _lsn = self.lunaris.ingest(marker).await.map_err(map_lunaris)?;
+        Ok(CompactionReport {
+            preserved_segment_head: Some(marker_hlc),
+            ..CompactionReport::default()
+        })
+    }
+
+    async fn wait_for_compaction_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        _lsn: Lsn,
+    ) -> HeliosResult<()> {
+        // Task 3 stub: same polling logic as session-scoped path.
+        const BUDGET_MS: u64 = 60_000;
+        const MAX_BACKOFF_MS: u64 = 5_000;
+        if !self.lunaris.consolidator_pipeline().is_enabled() {
+            return Ok(());
+        }
+        let mut delay_ms: u64 = 100;
+        let mut elapsed_ms: u64 = 0;
+        loop {
+            // Probe with a dummy session_id — Task 4 will use conversation-scoped filters.
+            let dummy_sid = SessionId::new();
+            if self
+                .build_context_by_conversation(dummy_sid, _conversation_id, 0)
+                .await
+                .is_ok()
+            {
+                return Ok(());
+            }
+            if elapsed_ms >= BUDGET_MS {
+                return Err(HeliosError::from(MemoryError(
+                    "wait_for_compaction: Lunaris probe exhausted 60s SLO budget".into(),
+                )));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            elapsed_ms = elapsed_ms.saturating_add(delay_ms);
+            delay_ms = delay_ms.saturating_mul(2).min(MAX_BACKOFF_MS);
+        }
+    }
+
+    async fn as_of_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        hlc: HlcStamp,
+    ) -> HeliosResult<Vec<Episode>> {
+        // Task 3 stub: no conversation filter — return all episodes at HLC.
+        // Task 4 will add conversation-scoped filters.
+        let mut builder = self
+            .lunaris
+            .recall_with_degraded_check()
+            .await
+            .map_err(map_lunaris)?
+            .with_root(
+                Vector::new("chunks", 30)
+                    .and(Keyword::bm25("chunks", 30))
+                    .fuse_rrf(60)
+                    .top(128),
+            )
+            .as_of(hlc_to_lunaris_hlc(hlc));
+        if let Some(rr) = self.reranker_override.clone() {
+            builder = builder.rerank(rr);
+        }
+        let hits = builder
+            .execute(Query::text(""))
+            .await
+            .map_err(map_lunaris)?;
+        #[allow(clippy::cast_possible_truncation)]
+        let hits_count: u32 = hits.len() as u32;
+        self.sink
+            .emit(AgentEvent::AsOfRead {
+                hlc,
+                episode_count: hits_count,
+            })
+            .await;
+        Ok(hits.iter().map(hit_to_episode).collect())
+    }
+
+    fn scratchpad_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+    ) -> std::sync::Arc<dyn helios_core::traits::ScratchpadPort> {
+        // Task 3 stub: return a scratchpad without session-scope.
+        // Task 4 will add conversation-keyed scratchpad lookup.
+        let dummy_sid = SessionId::new();
+        std::sync::Arc::new(LunarisScratchpadAdapter {
+            inner: self.scratchpad_for(&dummy_sid),
+            session_id: dummy_sid,
+        })
+    }
+
+    fn bridge_conversation_id(
+        &self,
+        _session_id: SessionId,
+    ) -> ConversationId {
+        // Task 3 stub: no cache. Task 4 adds memoizing DashMap cache.
+        ConversationId::new_single_session()
+    }
+
+    // ── Deprecated overrides (preserve original session-scoped behavior) ──
+    //
+    // These keep the original logic so callers of the deprecated API get
+    // identical behavior to pre-ADR-0003a. Without these, the trait's
+    // default bodies would bridge through `*_by_conversation` stubs that
+    // don't yet have conversation-scoped filters.
+
     async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn> {
         self.touch_scratchpad(&session_id);
         let source_str = Self::source_for_event(&session_id, event);
         let content = serde_json::to_string(event).map_err(|e| {
             HeliosError::Memory(MemoryError(format!("project: serialize event: {e}")))
         })?;
-        // `Episode::new` stamps via the handle's clock (trace §7.8) — we do
-        // NOT supply a custom HLC; the chunker + storage assign valid_from/
-        // sys_from via the handle's clock at atomic_write time.
         let clock = self.lunaris.clock();
         let ep = lunaris::Episode::new(source_str, content, clock.as_ref());
         let lsn = self.lunaris.ingest(ep).await.map_err(map_lunaris)?;
@@ -362,67 +599,12 @@ impl MemoryPort for LunarisPort {
         Ok(bounded)
     }
 
-    async fn recall(&self, query: RecallQuery) -> HeliosResult<Vec<Episode>> {
-        let composed = Self::compose_filter_obj(&query.session_id, query.filter.as_deref())?;
-        // Guard top_k: lunaris clamps on its side (MAX_K) but be defensive.
-        let top_k = usize::try_from(query.top_k.max(1)).unwrap_or(32);
-        let mut builder = self
-            .lunaris
-            .recall_with_degraded_check()
-            .await
-            .map_err(map_lunaris)?
-            .with_root(
-                Vector::new("chunks", 30)
-                    .and(Keyword::bm25("chunks", 30))
-                    .fuse_rrf(60)
-                    .top(top_k),
-            )
-            .filter(composed);
-        if let Some(rr) = self.reranker_override.clone() {
-            builder = builder.rerank(rr);
-        }
-        if let Some(hlc) = query.as_of {
-            builder = builder.as_of(hlc_to_lunaris_hlc(hlc));
-        }
-        let hits = builder
-            .execute(Query::text(query.query.clone()))
-            .await
-            .map_err(map_lunaris)?;
-        let degraded = hits.iter().any(|h| h.degraded);
-        let episodes: Vec<Episode> = hits.iter().map(hit_to_episode).collect();
-        #[allow(clippy::cast_possible_truncation)]
-        let hits_count: u32 = episodes.len() as u32;
-        self.sink
-            .emit(AgentEvent::Recalled {
-                hits: hits_count,
-                budget_used: 0,
-                degraded,
-            })
-            .await;
-        Ok(episodes)
-    }
-
     async fn compact(&self, session_id: SessionId) -> HeliosResult<CompactionReport> {
-        // Short-path per REFERENCES.md §2.2 and trace §2.2: we ingest a marker
-        // episode; `Lunaris::ingest` auto-publishes onto
-        // `__lunaris_consolidate__` after the atomic_write commits (ingest.rs
-        // lines 117-122). No per-session `lunaris.consolidate(sid)` method
-        // exists in v1.
-        //
-        // Per CONTEXT.md truths[4]: `CompactionReport::default()` — populated
-        // counters require a live Lunaris consolidator worker observable via
-        // topic subscription or result polling, deferred to Phase 9 BENCH-04.
-        //
-        // W3 reactive-compaction: record the HLC stamp of the marker episode
-        // as `preserved_segment_head` on the returned report so the engine
-        // can prove post-cut episodes remain visible.
         let marker = lunaris::Episode::new(
             source::make(source::CONSOLIDATE, &session_id, "trigger"),
             "{\"kind\":\"helios_compact_request\"}".to_string(),
             self.lunaris.clock().as_ref(),
         );
-        // `lunaris::Episode` carries `bt: BiTemporal { valid: (Hlc, Option<Hlc>), sys: .. }`.
-        // The valid-lower-bound `Hlc` is the episode's logical insertion stamp.
         let marker_hlc = lunaris_hlc_to_helios(marker.bt.valid.0);
         let _lsn = self.lunaris.ingest(marker).await.map_err(map_lunaris)?;
         Ok(CompactionReport {
@@ -432,22 +614,6 @@ impl MemoryPort for LunarisPort {
     }
 
     async fn wait_for_compaction(&self, session_id: SessionId, _lsn: Lsn) -> HeliosResult<()> {
-        // W3 reactive-compaction ordering gate. Lunaris's consolidator
-        // pipeline does not expose a per-LSN visibility probe (see
-        // `lunaris::ConsolidatorPipelineHandle::*`: `is_enabled`,
-        // `state_change_count`, `join_worker` only — no LSN observability).
-        //
-        // Two-phase poll:
-        //   1. If the pipeline is NOT enabled for this deployment, return
-        //      Ok immediately — there is no async work to await.
-        //   2. If enabled, poll `build_context(session_id, 0)` with
-        //      exponential backoff (100ms → 5s cap) bounded at 60s (the
-        //      CLAUDE.md consolidation-freshness SLO). A successful probe
-        //      satisfies the ordering guarantee at the port surface.
-        //
-        // This is weaker than a real LSN watermark but matches the
-        // available Lunaris surface; upgrading requires
-        // `ConsolidatorPipelineHandle::watermark(lsn)` upstream.
         const BUDGET_MS: u64 = 60_000;
         const MAX_BACKOFF_MS: u64 = 5_000;
         if !self.lunaris.consolidator_pipeline().is_enabled() {

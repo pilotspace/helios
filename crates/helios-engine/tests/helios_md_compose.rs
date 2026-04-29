@@ -32,38 +32,66 @@ impl MockMemoryForMd {
     }
 }
 
+#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for MockMemoryForMd {
-    async fn project(&self, _sid: SessionId, _event: &AgentEvent) -> helios_core::error::HeliosResult<Lsn> {
-        Ok(Lsn::default())
-    }
-
-    async fn build_context(
+    async fn project_by_conversation(
         &self,
         _sid: SessionId,
+        _cid: helios_core::id::ConversationId,
+        _event: &AgentEvent,
+    ) -> helios_core::error::HeliosResult<Lsn> {
+        Ok(Lsn::default())
+    }
+    async fn build_context_by_conversation(
+        &self,
+        _sid: SessionId,
+        _cid: helios_core::id::ConversationId,
         _budget: u32,
     ) -> helios_core::error::HeliosResult<Vec<RetrievedEpisode>> {
         Ok(Vec::new())
     }
-
-    async fn recall(&self, _q: RecallQuery) -> helios_core::error::HeliosResult<Vec<Episode>> {
-        Ok(self.episodes.clone())
-    }
-
-    async fn compact(&self, _sid: SessionId) -> helios_core::error::HeliosResult<CompactionReport> {
+    async fn compact_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+    ) -> helios_core::error::HeliosResult<CompactionReport> {
         Ok(CompactionReport::default())
     }
-
-    async fn as_of(
+    async fn as_of_by_conversation(
         &self,
-        _sid: SessionId,
+        _cid: helios_core::id::ConversationId,
         _hlc: HlcStamp,
     ) -> helios_core::error::HeliosResult<Vec<Episode>> {
         Ok(Vec::new())
     }
-
-    fn scratchpad(&self, _sid: SessionId) -> Arc<dyn ScratchpadPort> {
+    fn scratchpad_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+    ) -> Arc<dyn ScratchpadPort> {
         Arc::new(NoopScratchpad)
+    }
+    async fn recall_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        query: RecallQuery,
+    ) -> helios_core::error::HeliosResult<Vec<Episode>> {
+        self.recall(query).await
+    }
+    async fn wait_for_compaction_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        _lsn: Lsn,
+    ) -> helios_core::error::HeliosResult<()> {
+        Ok(())
+    }
+    fn bridge_conversation_id(
+        &self,
+        _sid: SessionId,
+    ) -> helios_core::id::ConversationId {
+        helios_core::id::ConversationId::new_single_session()
+    }
+    async fn recall(&self, _q: RecallQuery) -> helios_core::error::HeliosResult<Vec<Episode>> {
+        Ok(self.episodes.clone())
     }
 }
 

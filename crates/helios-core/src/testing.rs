@@ -30,7 +30,7 @@ use async_trait::async_trait;
 
 use crate::error::{HeliosError, HeliosResult, ToolError};
 use crate::event::{AgentEvent, ContentBlockStart, StreamEvent};
-use crate::id::{HlcStamp, MessageId, SessionId, ToolCallId};
+use crate::id::{ConversationId, HlcStamp, MessageId, SessionId, ToolCallId};
 use crate::memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode, ScratchpadHit};
 use crate::model::StopReason;
 use crate::traits::{MemoryPort, ScratchpadPort};
@@ -481,29 +481,63 @@ impl MockMemoryPort {
     }
 }
 
+#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for MockMemoryPort {
-    async fn project(&self, _session_id: SessionId, _event: &AgentEvent) -> HeliosResult<Lsn> {
-        Ok(Lsn::default())
-    }
-    async fn build_context(
+    async fn project_by_conversation(
         &self,
         _session_id: SessionId,
+        _conversation_id: ConversationId,
+        _event: &AgentEvent,
+    ) -> HeliosResult<Lsn> {
+        Ok(Lsn::default())
+    }
+    async fn build_context_by_conversation(
+        &self,
+        _session_id: SessionId,
+        _conversation_id: ConversationId,
         _budget_tokens: u32,
     ) -> HeliosResult<Vec<RetrievedEpisode>> {
         Ok(vec![])
     }
-    async fn recall(&self, _query: RecallQuery) -> HeliosResult<Vec<Episode>> {
-        Ok(vec![])
-    }
-    async fn compact(&self, _session_id: SessionId) -> HeliosResult<CompactionReport> {
+    async fn compact_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+    ) -> HeliosResult<CompactionReport> {
         Ok(CompactionReport::default())
     }
-    async fn as_of(&self, _session_id: SessionId, _hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
+    async fn as_of_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        _hlc: HlcStamp,
+    ) -> HeliosResult<Vec<Episode>> {
         Ok(vec![])
     }
-    fn scratchpad(&self, _session_id: SessionId) -> Arc<dyn ScratchpadPort> {
+    fn scratchpad_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+    ) -> Arc<dyn ScratchpadPort> {
         Arc::new(self.scratchpad.clone()) as Arc<dyn ScratchpadPort>
+    }
+    async fn recall_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        _query: RecallQuery,
+    ) -> HeliosResult<Vec<Episode>> {
+        Ok(vec![])
+    }
+    async fn wait_for_compaction_by_conversation(
+        &self,
+        _conversation_id: ConversationId,
+        _lsn: Lsn,
+    ) -> HeliosResult<()> {
+        Ok(())
+    }
+    fn bridge_conversation_id(&self, _session_id: SessionId) -> ConversationId {
+        ConversationId::new_single_session()
+    }
+    async fn recall(&self, _query: RecallQuery) -> HeliosResult<Vec<Episode>> {
+        Ok(vec![])
     }
 }
 
@@ -791,6 +825,7 @@ mod tests {
             .build();
         mp.replace_scratchpad(scripted);
 
+        #[allow(deprecated)]
         let sp = mp.scratchpad(SessionId::new());
         let got = sp.read("any").await.expect("read via Arc<dyn>");
         assert_eq!(got, Some("fixture".into()));

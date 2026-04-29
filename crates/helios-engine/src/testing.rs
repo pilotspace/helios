@@ -131,29 +131,66 @@ impl ScratchpadPort for NoopScratchpad {
 
 /// Empty [`MemoryPort`] — every method returns defaults.
 pub struct NoopMemory;
+#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for NoopMemory {
-    async fn project(&self, _sid: SessionId, _event: &AgentEvent) -> HeliosResult<Lsn> {
-        Ok(Lsn::default())
-    }
-    async fn build_context(
+    async fn project_by_conversation(
         &self,
         _sid: SessionId,
+        _cid: helios_core::id::ConversationId,
+        _event: &AgentEvent,
+    ) -> HeliosResult<Lsn> {
+        Ok(Lsn::default())
+    }
+    async fn build_context_by_conversation(
+        &self,
+        _sid: SessionId,
+        _cid: helios_core::id::ConversationId,
         _budget: u32,
     ) -> HeliosResult<Vec<RetrievedEpisode>> {
         Ok(Vec::new())
     }
-    async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
-        Ok(Vec::new())
-    }
-    async fn compact(&self, _sid: SessionId) -> HeliosResult<CompactionReport> {
+    async fn compact_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+    ) -> HeliosResult<CompactionReport> {
         Ok(CompactionReport::default())
     }
-    async fn as_of(&self, _sid: SessionId, _hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
+    async fn as_of_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        _hlc: HlcStamp,
+    ) -> HeliosResult<Vec<Episode>> {
         Ok(Vec::new())
     }
-    fn scratchpad(&self, _sid: SessionId) -> Arc<dyn ScratchpadPort> {
+    fn scratchpad_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+    ) -> Arc<dyn ScratchpadPort> {
         Arc::new(NoopScratchpad)
+    }
+    async fn recall_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        _q: RecallQuery,
+    ) -> HeliosResult<Vec<Episode>> {
+        Ok(Vec::new())
+    }
+    async fn wait_for_compaction_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        _lsn: Lsn,
+    ) -> HeliosResult<()> {
+        Ok(())
+    }
+    fn bridge_conversation_id(
+        &self,
+        _sid: SessionId,
+    ) -> helios_core::id::ConversationId {
+        helios_core::id::ConversationId::new_single_session()
+    }
+    async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
+        Ok(Vec::new())
     }
 }
 

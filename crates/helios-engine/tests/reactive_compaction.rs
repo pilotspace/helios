@@ -39,22 +39,29 @@ struct PinnedMemory {
     pinned_head: HlcStamp,
 }
 
+#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for PinnedMemory {
-    async fn project(&self, _sid: SessionId, _event: &AgentEvent) -> HeliosResult<Lsn> {
-        Ok(Lsn::default())
-    }
-    async fn build_context(
+    async fn project_by_conversation(
         &self,
         _sid: SessionId,
+        _cid: helios_core::id::ConversationId,
+        _event: &AgentEvent,
+    ) -> HeliosResult<Lsn> {
+        Ok(Lsn::default())
+    }
+    async fn build_context_by_conversation(
+        &self,
+        _sid: SessionId,
+        _cid: helios_core::id::ConversationId,
         _budget: u32,
     ) -> HeliosResult<Vec<RetrievedEpisode>> {
         Ok(Vec::new())
     }
-    async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
-        Ok(Vec::new())
-    }
-    async fn compact(&self, _sid: SessionId) -> HeliosResult<CompactionReport> {
+    async fn compact_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+    ) -> HeliosResult<CompactionReport> {
         Ok(CompactionReport {
             before_episode_count: 12,
             after_episode_count: 4,
@@ -63,13 +70,44 @@ impl MemoryPort for PinnedMemory {
             preserved_segment_head: Some(self.pinned_head),
         })
     }
-    async fn as_of(&self, _sid: SessionId, _hlc: HlcStamp) -> HeliosResult<Vec<Episode>> {
+    async fn as_of_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        _hlc: HlcStamp,
+    ) -> HeliosResult<Vec<Episode>> {
         Ok(Vec::new())
     }
-    fn scratchpad(&self, _sid: SessionId) -> Arc<dyn ScratchpadPort> {
+    fn scratchpad_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+    ) -> Arc<dyn ScratchpadPort> {
         Arc::new(NoopScratchpad)
     }
-    // Uses the default `wait_for_compaction` (single build_context probe) —
+    async fn recall_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        _q: RecallQuery,
+    ) -> HeliosResult<Vec<Episode>> {
+        Ok(Vec::new())
+    }
+    async fn wait_for_compaction_by_conversation(
+        &self,
+        _cid: helios_core::id::ConversationId,
+        _lsn: Lsn,
+    ) -> HeliosResult<()> {
+        // Weak fallback: single probe. This exercises the default bridge path.
+        Ok(())
+    }
+    fn bridge_conversation_id(
+        &self,
+        _sid: SessionId,
+    ) -> helios_core::id::ConversationId {
+        helios_core::id::ConversationId::new_single_session()
+    }
+    async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
+        Ok(Vec::new())
+    }
+    // Uses the deprecated default `wait_for_compaction` bridge —
     // that's the weak-fallback path we want to exercise.
 }
 

@@ -32,7 +32,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use helios_core::error::HeliosResult;
 use helios_core::event::AgentEvent;
-use helios_core::id::{HlcStamp, SessionId};
+use helios_core::id::{ConversationId, HlcStamp, SessionId};
 use helios_core::memory::{CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode};
 use helios_core::traits::{MemoryPort, ScratchpadPort};
 
@@ -60,8 +60,98 @@ impl<M: MemoryPort> SessionScopedMemory<M> {
     }
 }
 
+#[allow(deprecated)]
 #[async_trait]
 impl<M: MemoryPort> MemoryPort for SessionScopedMemory<M> {
+    async fn project_by_conversation(
+        &self,
+        session_id: SessionId,
+        conversation_id: ConversationId,
+        event: &AgentEvent,
+    ) -> HeliosResult<Lsn> {
+        debug_assert_eq!(
+            session_id, self.sid,
+            "SessionScopedMemory foreign sid on project_by_conversation"
+        );
+        self.inner
+            .project_by_conversation(self.sid, conversation_id, event)
+            .await
+    }
+
+    async fn build_context_by_conversation(
+        &self,
+        session_id: SessionId,
+        conversation_id: ConversationId,
+        budget_tokens: u32,
+    ) -> HeliosResult<Vec<RetrievedEpisode>> {
+        debug_assert_eq!(
+            session_id, self.sid,
+            "SessionScopedMemory foreign sid on build_context_by_conversation"
+        );
+        self.inner
+            .build_context_by_conversation(self.sid, conversation_id, budget_tokens)
+            .await
+    }
+
+    async fn recall(&self, mut query: RecallQuery) -> HeliosResult<Vec<Episode>> {
+        // Unconditional override — defensive in release too, because the
+        // default LunarisPort adapter keys its session-scope AND-compose on
+        // this field.
+        query.session_id = self.sid;
+        self.inner.recall(query).await
+    }
+
+    async fn recall_by_conversation(
+        &self,
+        conversation_id: ConversationId,
+        mut query: RecallQuery,
+    ) -> HeliosResult<Vec<Episode>> {
+        query.session_id = self.sid;
+        self.inner
+            .recall_by_conversation(conversation_id, query)
+            .await
+    }
+
+    async fn compact_by_conversation(
+        &self,
+        conversation_id: ConversationId,
+    ) -> HeliosResult<CompactionReport> {
+        self.inner.compact_by_conversation(conversation_id).await
+    }
+
+    async fn as_of_by_conversation(
+        &self,
+        conversation_id: ConversationId,
+        hlc: HlcStamp,
+    ) -> HeliosResult<Vec<Episode>> {
+        self.inner
+            .as_of_by_conversation(conversation_id, hlc)
+            .await
+    }
+
+    fn scratchpad_by_conversation(
+        &self,
+        conversation_id: ConversationId,
+    ) -> Arc<dyn ScratchpadPort> {
+        self.inner.scratchpad_by_conversation(conversation_id)
+    }
+
+    async fn wait_for_compaction_by_conversation(
+        &self,
+        conversation_id: ConversationId,
+        lsn: helios_core::memory::Lsn,
+    ) -> HeliosResult<()> {
+        self.inner
+            .wait_for_compaction_by_conversation(conversation_id, lsn)
+            .await
+    }
+
+    fn bridge_conversation_id(&self, session_id: SessionId) -> ConversationId {
+        self.inner.bridge_conversation_id(session_id)
+    }
+
+    // ── Deprecated overrides (preserve session-pinning behavior) ──
+
     async fn project(&self, session_id: SessionId, event: &AgentEvent) -> HeliosResult<Lsn> {
         debug_assert_eq!(
             session_id, self.sid,
@@ -80,14 +170,6 @@ impl<M: MemoryPort> MemoryPort for SessionScopedMemory<M> {
             "SessionScopedMemory foreign sid on build_context"
         );
         self.inner.build_context(self.sid, budget_tokens).await
-    }
-
-    async fn recall(&self, mut query: RecallQuery) -> HeliosResult<Vec<Episode>> {
-        // Unconditional override — defensive in release too, because the
-        // default LunarisPort adapter keys its session-scope AND-compose on
-        // this field.
-        query.session_id = self.sid;
-        self.inner.recall(query).await
     }
 
     async fn compact(&self, session_id: SessionId) -> HeliosResult<CompactionReport> {
@@ -155,6 +237,7 @@ mod tests {
         let ev = AgentEvent::UserPrompt {
             text: "probe".into(),
         };
+        #[allow(deprecated)]
         let _ = scoped.project(foreign, &ev).await;
     }
 }
