@@ -52,7 +52,6 @@ compile_error!(
 );
 
 pub mod budget;
-pub mod compaction;
 pub mod config;
 pub mod error;
 pub mod recipes;

@@ -8,20 +8,7 @@
 //! - [`episodic_log`] — append-only phase-transition log with RRF hybrid
 //!   recall, scoped by [`ConversationId`] (REC-01, Phase 17b T2).
 //!
-//! - [`conversation_digest`] — compaction-ready digest over conversation
-//!   ranges (REC-02, Phase 17b T3).
-//!
-//! - [`artifact_history`] — artifact (file) version index across a project
-//!   (REC-03, Phase 17b T4).
-//!
-//! - [`project_knowledge`] — cross-conversation project-scoped knowledge
-//!   graph: conventions, patterns, decisions, glossary, caveats
-//!   (REC-04, Phase 17b T5).
-//!
 //! [`MemoryPort`]: helios_core::traits::MemoryPort
 //! [`ConversationId`]: helios_core::id::ConversationId
 
-pub mod artifact_history;
-pub mod conversation_digest;
 pub mod episodic_log;
-pub mod project_knowledge;
