@@ -710,16 +710,39 @@ export const commands = {
 	 *  Returns `Err(String)` on I/O or parse failure.
 	 */
 	projectWriteLocalSetting: (path: string, key: string, value: string) => typedError<null, string>(__TAURI_INVOKE("project_write_local_setting", { path, key, value })),
-	/** List all projects managed by ProjectService (settings-level CRUD). */
-	projectList: () => typedError<Project[], string>(__TAURI_INVOKE("project_list")),
-	/** Create a named project entry in ProjectService. */
-	projectCreate: (name: string, description: string | null) => typedError<Project, string>(__TAURI_INVOKE("project_create", { name, description })),
-	/** Rename a project entry. */
-	projectRename: (id: string, newName: string) => typedError<Project, string>(__TAURI_INVOKE("project_rename", { id, newName })),
-	/** Archive a project entry (soft delete). */
-	projectArchive: (id: string) => typedError<Project, string>(__TAURI_INVOKE("project_archive", { id })),
-	/** Delete a project entry — requires exact name match for safety. */
-	projectDelete: (id: string, confirmName: string) => typedError<null, string>(__TAURI_INVOKE("project_delete", { id, confirmName })),
+	/**
+	 *  List all skill manifests discovered in the user's and project's skills directories.
+	 * 
+	 *  v1-alpha: returns an empty list until `helios-skill` is wired into `AppState`.
+	 *  The frontend polls this on SlashMenu open to populate the "Skills" group.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (future: skill loader failure).
+	 */
+	skillList: () => typedError<SkillManifestResponse[], string>(__TAURI_INVOKE("skill_list")),
+	/**
+	 *  List all user-defined slash commands from `.helios/commands/` directories.
+	 * 
+	 *  v1-alpha: returns an empty list until `helios-extensibility` is wired.
+	 *  The frontend merges these with built-in SLASH_COMMANDS under a "Custom Commands" group.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (future: loader failure).
+	 */
+	commandList: () => typedError<UserSlashCommandResponse[], string>(__TAURI_INVOKE("command_list")),
+	/**
+	 *  List all named agents from `.helios/agents/` directories.
+	 * 
+	 *  v1-alpha: returns an empty list until `helios-extensibility` is wired.
+	 *  The frontend populates the "Agents" category in the @-mention picker.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` on internal state error (future: agent loader failure).
+	 */
+	agentList: () => typedError<NamedAgentResponse[], string>(__TAURI_INVOKE("agent_list")),
 	/**
 	 *  Check whether a signed update is available from the configured endpoint.
 	 * 
@@ -757,21 +780,6 @@ export const events = {
 };
 
 /* Types */
-// Settings-level project lifecycle status.
-export type ProjectStatus = "Active" | "Archived" | "Deleted";
-
-// Settings-level project entry managed by ProjectService (settings panel CRUD).
-export type Project = {
-	id: string,
-	name: string,
-	description: string | null,
-	instructions: string | null,
-	knowledge_paths: string[],
-	status: ProjectStatus,
-	created_at: number,
-	last_used_at: number | null,
-};
-
 // Full artifact content returned by [`artifact_get`].
 export type ArtifactResponse = {
 	// Artifact identifier (prefixed string, e.g. `art_...`).
@@ -1055,6 +1063,22 @@ export type ModelInfo = {
 	supports_tools: boolean,
 };
 
+/**
+ *  A named agent loaded from an agent `.md` file.
+ * 
+ *  Matches `NamedAgent` in `helios-extensibility` crate (phase 16 wave 2).
+ */
+export type NamedAgentResponse = {
+	// Agent display name (e.g. `"@researcher"`).
+	name: string,
+	// One-liner description shown in the @-mention picker.
+	description: string,
+	// Model the agent uses.
+	model: string,
+	// System prompt injected when this agent is invoked.
+	system_prompt: string,
+};
+
 // Project information returned after opening or creating a workspace.
 export type ProjectInfo = {
 	// Canonical absolute path to the project root.
@@ -1170,6 +1194,24 @@ export type SessionMetaResponse = {
 	project_id: string | null,
 	// Parent session ID if forked.
 	parent_session_id: string | null,
+};
+
+/**
+ *  A loaded skill manifest from a SKILL.md file.
+ * 
+ *  Matches `SkillManifest` in `helios-skill` crate (phase 16 wave 2).
+ */
+export type SkillManifestResponse = {
+	// Unique skill name (from SKILL.md frontmatter).
+	name: string,
+	// One-liner description shown in the cmdk picker.
+	description: string,
+	// Trigger keywords that auto-activate this skill.
+	triggers: string[],
+	// Optional model override (uses session default if `None`).
+	model: string | null,
+	// System-prompt prefix injected into the Plan phase.
+	system_prompt: string,
 };
 
 /**
@@ -1455,6 +1497,22 @@ version: string;
 body: string | null } | 
 // The installed version is already the latest.
 { kind: "UpToDate" };
+
+/**
+ *  A user-defined slash command loaded from a `.md` file.
+ * 
+ *  Matches `SlashCommand` in `helios-extensibility` crate (phase 16 wave 2).
+ */
+export type UserSlashCommandResponse = {
+	// Command name without the leading slash (e.g. `"review"`).
+	name: string,
+	// Short human-readable description shown in the slash menu.
+	description: string,
+	// Named template arguments (e.g. `["target_file"]`).
+	args: string[],
+	// Optional model override.
+	model: string | null,
+};
 
 /**
  *  Result of a provider validation attempt.

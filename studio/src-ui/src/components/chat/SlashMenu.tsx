@@ -13,7 +13,7 @@
  * Phase 3 stub: selecting a command clears the "/" prefix and closes the
  * menu. Real command execution is wired in later phases.
  */
-import { useCallback, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useState, type KeyboardEvent, type RefObject } from "react";
 import {
   Command,
   CommandInput,
@@ -25,6 +25,7 @@ import {
 import { Popover, PopoverContent, PopoverAnchor } from "../ui/popover";
 import { SLASH_COMMANDS } from "../../types/chat";
 import type { SlashCommand } from "../../types/chat";
+import type { UserSlashCommandResponse } from "../../ipc/bindings";
 
 interface SlashMenuProps {
   /** Whether the popover is currently open. */
@@ -41,6 +42,28 @@ interface SlashMenuProps {
 const COMMAND_GROUPS = ["commands", "prompts", "agents", "recent"] as const;
 
 export function SlashMenu({ open, onClose, onSelect, anchorRef }: SlashMenuProps) {
+  // Load user-defined slash commands from IPC on mount/open.
+  const [customCommands, setCustomCommands] = useState<UserSlashCommandResponse[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { commands } = await import("../../ipc/bindings");
+        const result = await commands.commandList();
+        if (!cancelled && result.status === "ok") {
+          setCustomCommands(result.data);
+        }
+      } catch {
+        // IPC unavailable (e.g. browser dev mode) — silently use empty list
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (e.key === "Escape") {
@@ -146,6 +169,49 @@ export function SlashMenu({ open, onClose, onSelect, anchorRef }: SlashMenuProps
                 </CommandGroup>
               );
             })}
+
+            {/* Custom Commands — loaded from IPC (Phase 16: helios-extensibility) */}
+            {customCommands.length > 0 && (
+              <CommandGroup
+                heading="Custom Commands"
+                data-testid="slash-menu-custom-commands"
+                className="[&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:h-[24px] [&_[cmdk-group-heading]]:mt-[var(--spacing-sm)] [&_[cmdk-group-heading]]:px-[var(--spacing-sm)]"
+              >
+                {customCommands.map((cmd) => (
+                  <CommandItem
+                    key={`custom-${cmd.name}`}
+                    value={`${cmd.name} ${cmd.description}`}
+                    onSelect={() =>
+                      onSelect({
+                        id: `custom-${cmd.name}`,
+                        name: cmd.name,
+                        description: cmd.description,
+                        keywords: cmd.args,
+                        group: "commands",
+                        icon: "terminal",
+                      })
+                    }
+                    className="h-[32px] px-[var(--spacing-sm)] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450] data-[selected=true]:border-l-2"
+                    style={{ color: "var(--color-fg-primary)" } as React.CSSProperties}
+                  >
+                    <span
+                      className="w-[16px] h-[16px] flex items-center justify-center text-[11px] font-bold select-none"
+                      style={{ color: "var(--color-accent, var(--color-fg-secondary))" }}
+                      aria-hidden
+                    >
+                      /
+                    </span>
+                    <span className="font-[450]">{cmd.name}</span>
+                    <span
+                      className="ml-auto text-[11px] truncate max-w-[200px]"
+                      style={{ color: "var(--color-fg-secondary)" }}
+                    >
+                      {cmd.description}
+                    </span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

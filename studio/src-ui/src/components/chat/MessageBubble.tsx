@@ -23,6 +23,7 @@ import { CitationChip } from "./CitationChip";
 import { CitationExpansionPanel } from "./CitationExpansionPanel";
 import { SubagentPill } from "./SubagentPill";
 import { PhaseGroup } from "./PhaseGroup";
+import { SkillChip } from "./SkillChip";
 import { useMessageStore } from "../../stores/message-store";
 import { useComposerStore } from "../../stores/composer-store";
 import { useModelStore } from "../../stores/model-store";
@@ -151,6 +152,7 @@ function AssistantBubble({
   );
   const allPhaseGroups = useAgentStore((s) => s.phaseGroups);
   const phaseGroups = isLastAssistant ? allPhaseGroups : EMPTY_PHASE_GROUPS;
+  const activeSkillName = useAgentStore((s) => s.activeSkillName);
 
   return (
     <div
@@ -229,6 +231,13 @@ function AssistantBubble({
                 />
               </PopoverContent>
             </Popover>
+          </div>
+        )}
+
+        {/* Skill chip — shown on last assistant bubble when a skill is active (Phase 16) */}
+        {isLastAssistant && activeSkillName && (
+          <div className="mt-[6px]">
+            <SkillChip skillName={activeSkillName} />
           </div>
         )}
 

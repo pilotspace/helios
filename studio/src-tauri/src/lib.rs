@@ -1,5 +1,4 @@
 #![warn(missing_docs)]
-#![allow(deprecated)] // ADR-0003a: MemoryPort deprecated bridges — removed in v1.0-beta
 //! Helios Studio — Tauri 2 desktop application.
 //!
 //! This crate is the Tauri backend. It holds:
@@ -67,6 +66,9 @@ const BINDINGS_PATH: &str = "../src-ui/src/ipc/bindings.ts";
 /// - [`ipc::session::session_export`] -- Export session as Markdown or JSON (Plan 12-02)
 /// - [`services::updater::check_for_updates`] -- Query update server for new version (Plan 13-02)
 /// - [`services::updater::install_update`] -- Download signed update and relaunch (Plan 13-02)
+/// - [`ipc::extensibility::skill_list`] -- List skill manifests from SKILL.md files (Phase 16)
+/// - [`ipc::extensibility::command_list`] -- List user-defined slash commands (Phase 16)
+/// - [`ipc::extensibility::agent_list`] -- List named agents from agents/ dirs (Phase 16)
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
@@ -132,6 +134,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::workspace::project_write_helios_md,
             ipc::workspace::project_read_local_setting,
             ipc::workspace::project_write_local_setting,
+            ipc::extensibility::skill_list,
+            ipc::extensibility::command_list,
+            ipc::extensibility::agent_list,
             services::updater::check_for_updates,
             services::updater::install_update,
         ])

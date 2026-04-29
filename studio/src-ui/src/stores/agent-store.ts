@@ -101,6 +101,11 @@ interface AgentState {
   agentRunning: boolean;
   setAgentRunning(running: boolean): void;
 
+  // -- Active skill (Phase 16) --
+  /** Skill name shown in SkillChip on the last assistant bubble. Null when no skill is active. */
+  activeSkillName: string | null;
+  setActiveSkill(skillName: string | null): void;
+
   // -- Subagents (AGT-04, AGT-05) --
   subagents: Map<string, Subagent>;
   nextHueIndex: number;
@@ -171,6 +176,7 @@ function makeInitialState(): Pick<
   | "costTimerRef"
   | "approvalQueue"
   | "spendCap"
+  | "activeSkillName"
 > {
   return {
     permissionMode: "normal",
@@ -191,6 +197,7 @@ function makeInitialState(): Pick<
     costTimerRef: null,
     approvalQueue: [],
     spendCap: { enabled: false, capUsd: 0 },
+    activeSkillName: null,
   };
 }
 
@@ -255,6 +262,12 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
 
   setAgentRunning(running) {
     set({ agentRunning: running });
+  },
+
+  // -- Active skill (Phase 16) --
+
+  setActiveSkill(skillName) {
+    set({ activeSkillName: skillName });
   },
 
   // -- Subagents (AGT-04, AGT-05) --

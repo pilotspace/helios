@@ -39,6 +39,7 @@ import {
   Box,
   Brain,
   Wrench,
+  Bot,
   ChevronRight,
   ArrowLeft,
   FileCode,
@@ -49,7 +50,7 @@ import {
   Code,
 } from "lucide-react";
 import type { MentionChip } from "../../types/chat";
-import type { ArtifactSummaryResponse } from "../../ipc/bindings";
+import type { ArtifactSummaryResponse, NamedAgentResponse } from "../../ipc/bindings";
 import { useArtifactSearch, type ArtifactSearchResult } from "../../hooks/use-artifact-search";
 
 interface MentionMenuProps {
@@ -73,13 +74,14 @@ const MENTION_CATEGORIES = [
   { id: "artifacts" as const, label: "Artifacts", Icon: Box },
   { id: "memory" as const, label: "Memory", Icon: Brain },
   { id: "mcp-tools" as const, label: "MCP tools", Icon: Wrench },
+  { id: "agents" as const, label: "Agents", Icon: Bot },
 ] as const;
 
 type CategoryId = (typeof MENTION_CATEGORIES)[number]["id"];
 
-/** Mock items for non-artifact categories (real data in respective phases). */
+/** Mock items for non-artifact, non-agent categories (real data in respective phases). */
 const MOCK_ITEMS: Record<
-  Exclude<CategoryId, "artifacts">,
+  Exclude<CategoryId, "artifacts" | "agents">,
   Array<{ id: string; label: string; value: string; path?: string }>
 > = {
   files: [
@@ -155,6 +157,10 @@ export function MentionMenu({
   const [artifactLoading, setArtifactLoading] = useState(false);
   const [artifactSearchQuery, setArtifactSearchQuery] = useState("");
 
+  // Named agents — loaded from IPC when "Agents" category is selected.
+  const [namedAgents, setNamedAgents] = useState<NamedAgentResponse[]>([]);
+  const [agentsLoading, setAgentsLoading] = useState(false);
+
   // Cross-session artifact search (MEM-S07 v1: title-substring filter).
   // projectId is read lazily from session store to avoid a hook dependency
   // on the store (MentionMenu may mount before any session exists).
@@ -180,6 +186,7 @@ export function MentionMenu({
   const handleClose = useCallback(() => {
     setSelectedCategory(null);
     setArtifactItems([]);
+    setNamedAgents([]);
     onClose();
   }, [onClose]);
 
@@ -223,6 +230,33 @@ export function MentionMenu({
     };
   }, [selectedCategory]);
 
+  // Fetch named agents from IPC when "Agents" category is selected.
+  useEffect(() => {
+    if (selectedCategory !== "agents") return;
+
+    let cancelled = false;
+    setAgentsLoading(true);
+
+    void (async () => {
+      try {
+        const { commands } = await import("../../ipc/bindings");
+        const result = await commands.agentList();
+        if (cancelled) return;
+        if (result.status === "ok") {
+          setNamedAgents(result.data);
+        }
+      } catch {
+        // IPC unavailable — show empty state
+      } finally {
+        if (!cancelled) setAgentsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCategory]);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (e.key === "Escape") {
@@ -231,6 +265,7 @@ export function MentionMenu({
           // Go back to category list
           setSelectedCategory(null);
           setArtifactItems([]);
+          setNamedAgents([]);
         } else {
           handleClose();
         }
@@ -243,6 +278,7 @@ export function MentionMenu({
           e.preventDefault();
           setSelectedCategory(null);
           setArtifactItems([]);
+          setNamedAgents([]);
         }
       }
     },
@@ -251,10 +287,12 @@ export function MentionMenu({
 
   const handleMockItemSelect = useCallback(
     (item: { id: string; label: string; value: string; path?: string }) => {
-      if (!selectedCategory) return;
+      // Guard: this handler is only reachable for non-artifact, non-agent categories.
+      // The "artifacts" and "agents" branches have dedicated handlers above.
+      if (!selectedCategory || selectedCategory === "artifacts" || selectedCategory === "agents") return;
       const chip: MentionChip = {
         id: crypto.randomUUID(),
-        category: selectedCategory,
+        category: selectedCategory as Exclude<MentionChip["category"], "element">,
         label: item.label,
         value: item.value,
         path: item.path,
@@ -302,6 +340,22 @@ export function MentionMenu({
     [onSelect],
   );
 
+  /** Handle named agent selection — inserts @agent:<name> chip. */
+  const handleNamedAgentSelect = useCallback(
+    (agent: NamedAgentResponse) => {
+      const chip: MentionChip = {
+        id: crypto.randomUUID(),
+        category: "element",
+        label: `@${agent.name}`,
+        value: agent.name,
+      };
+      onSelect(chip);
+      setSelectedCategory(null);
+      setNamedAgents([]);
+    },
+    [onSelect],
+  );
+
   const categoryMeta = selectedCategory
     ? MENTION_CATEGORIES.find((c) => c.id === selectedCategory)
     : null;
@@ -339,6 +393,7 @@ export function MentionMenu({
                 onClick={() => {
                   setSelectedCategory(null);
                   setArtifactItems([]);
+                  setNamedAgents([]);
                 }}
                 className="flex items-center gap-[var(--spacing-xs)] w-full px-[var(--spacing-sm)] h-[36px] text-[13px] font-[450] hover:bg-[var(--color-bg-panel)] transition-colors"
                 style={{
@@ -436,6 +491,49 @@ export function MentionMenu({
                       </CommandGroup>
                     )}
                   </>
+                ) : selectedCategory === "agents" ? (
+                  // Agents -- loaded from IPC (Phase 16: helios-extensibility)
+                  <>
+                    <CommandEmpty
+                      className="py-[var(--spacing-md)] text-center text-[13px]"
+                      style={{ color: "var(--color-fg-tertiary)" }}
+                    >
+                      {agentsLoading
+                        ? "Loading agents..."
+                        : "No named agents found. Add agents to .helios/agents/."}
+                    </CommandEmpty>
+                    {namedAgents.length > 0 && (
+                      <CommandGroup
+                        heading="Agents"
+                        data-testid="mention-menu-agents-group"
+                      >
+                        {namedAgents.map((agent) => (
+                          <CommandItem
+                            key={agent.name}
+                            value={`${agent.name} ${agent.description}`}
+                            onSelect={() => handleNamedAgentSelect(agent)}
+                            className="h-[40px] px-[8px] flex items-center gap-[var(--spacing-sm)] text-[13px] font-[450]"
+                            style={{ color: "var(--color-fg-primary)" }}
+                            data-testid="mention-menu-agent-item"
+                          >
+                            <Bot
+                              className="w-[14px] h-[14px] flex-shrink-0"
+                              style={{ color: "var(--color-fg-secondary)" }}
+                            />
+                            <span className="font-[450] truncate max-w-[160px]">
+                              @{agent.name}
+                            </span>
+                            <span
+                              className="ml-auto text-[11px] truncate max-w-[160px]"
+                              style={{ color: "var(--color-fg-secondary)" }}
+                            >
+                              {agent.description}
+                            </span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+                  </>
                 ) : (
                   // Other categories -- mock data
                   <>
@@ -446,7 +544,7 @@ export function MentionMenu({
                       No items found.
                     </CommandEmpty>
                     <CommandGroup>
-                      {MOCK_ITEMS[selectedCategory as Exclude<CategoryId, "artifacts">].map((item) => (
+                      {MOCK_ITEMS[selectedCategory as Exclude<CategoryId, "artifacts" | "agents">].map((item) => (
                         <CommandItem
                           key={item.id}
                           value={`${item.label} ${item.path ?? ""}`}

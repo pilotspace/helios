@@ -7,6 +7,7 @@
 
 pub mod agent;
 pub mod artifact;
+pub mod extensibility;
 pub mod health;
 pub mod mcp;
 pub mod memory;

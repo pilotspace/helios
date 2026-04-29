@@ -22,7 +22,7 @@ use serde_json::Value;
 use helios_core::error::HeliosResult;
 use helios_core::event::{AgentEvent, StreamEvent};
 use helios_core::hook::{HookEnvelope, HookEvent, HookOutcome};
-use helios_core::id::{HlcStamp, PlanNodeId, SessionId, VerifyReportId};
+use helios_core::id::{ConversationId, HlcStamp, PlanNodeId, SessionId, VerifyReportId};
 use helios_core::memory::{
     CompactionReport, Episode, Lsn, RecallQuery, RetrievedEpisode, ScratchpadHit,
 };
@@ -131,7 +131,6 @@ impl ScratchpadPort for NoopScratchpad {
 
 /// Empty [`MemoryPort`] — every method returns defaults.
 pub struct NoopMemory;
-#[allow(deprecated)]
 #[async_trait]
 impl MemoryPort for NoopMemory {
     async fn project_by_conversation(
@@ -183,11 +182,8 @@ impl MemoryPort for NoopMemory {
     ) -> HeliosResult<()> {
         Ok(())
     }
-    fn bridge_conversation_id(
-        &self,
-        _sid: SessionId,
-    ) -> helios_core::id::ConversationId {
-        helios_core::id::ConversationId::new_single_session()
+    fn bridge_conversation_id(&self, _session_id: SessionId) -> ConversationId {
+        ConversationId::new_single_session()
     }
     async fn recall(&self, _q: RecallQuery) -> HeliosResult<Vec<Episode>> {
         Ok(Vec::new())
