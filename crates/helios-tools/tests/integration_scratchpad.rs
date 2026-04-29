@@ -110,7 +110,8 @@ async fn test_scratchpad_read_write_edit_roundtrip_live_lunaris() {
         return;
     };
     let sid = SessionId::new();
-    let sp: Arc<dyn ScratchpadPort> = port.scratchpad(sid);
+    let cid = helios_core::id::ConversationId::new_single_session();
+    let sp: Arc<dyn ScratchpadPort> = port.scratchpad_by_conversation(cid);
     let ctx = ctx_for(sid, Arc::clone(&sp));
 
     // 1. Write "hello scratchpad"
@@ -199,7 +200,8 @@ async fn test_scratchpad_grep_live_lunaris() {
         return;
     };
     let sid = SessionId::new();
-    let sp: Arc<dyn ScratchpadPort> = port.scratchpad(sid);
+    let cid = helios_core::id::ConversationId::new_single_session();
+    let sp: Arc<dyn ScratchpadPort> = port.scratchpad_by_conversation(cid);
     let ctx = ctx_for(sid, Arc::clone(&sp));
 
     // Write 3 files with distinct content containing the word "TARGET".
