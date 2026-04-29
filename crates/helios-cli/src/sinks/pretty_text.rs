@@ -88,6 +88,14 @@ impl PrettyTextSink {
                 "⊙",
                 format!("resumed at lsn={}:{}", lsn.wall_ms, lsn.counter),
             ),
+            AgentEvent::PromptComposed { sources, sizes } => (
+                "·",
+                format!(
+                    "prompt composed: {} sources, {} bytes",
+                    sources.len(),
+                    sizes.iter().sum::<usize>()
+                ),
+            ),
         };
 
         if self.force_color {
