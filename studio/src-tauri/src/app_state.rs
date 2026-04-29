@@ -40,6 +40,12 @@ pub struct StoredMessage {
     pub model: Option<String>,
     /// Unix timestamp (ms).
     pub created_at: i64,
+    /// Parent message ID for branch context.
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    /// Sibling message IDs at this branch point.
+    #[serde(default)]
+    pub sibling_ids: Option<Vec<String>>,
 }
 
 /// Session metadata for sidebar display and lifecycle operations.
@@ -480,6 +486,8 @@ mod tests {
                     content: format!("Message {i}"),
                     model: None,
                     created_at: chrono::Utc::now().timestamp_millis(),
+                    parent_id: None,
+                    sibling_ids: None,
                 });
             }
         }

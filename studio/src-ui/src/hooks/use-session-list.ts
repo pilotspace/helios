@@ -23,11 +23,9 @@
  * @module
  */
 import { useEffect, useCallback, useState, useRef } from "react";
-import { Channel } from "@tauri-apps/api/core";
 import { useSessionStore } from "../stores/session-store";
 import { useMessageStore } from "../stores/message-store";
 import type { SessionMetadata } from "../types/session";
-import type { StudioEvent } from "../ipc/bindings";
 
 // ---------------------------------------------------------------------------
 // SessionTitled subscriber registry (Approach B — self-contained handler)
@@ -49,6 +47,42 @@ export function subscribeSessionTitled(handler: SessionTitledHandler): () => voi
 /** Dispatch a SessionTitled event to the registered handler. Exported for use-event-stream. */
 export function dispatchSessionTitled(sessionId: string, title: string): void {
   _sessionTitledHandler?.(sessionId, title);
+}
+
+const MSG_CACHE_PREFIX = "helios:msg-cache:";
+
+export function saveMessageCache(sessionId: string): void {
+  const { messages, activeBranches } = useMessageStore.getState();
+  if (messages.length === 0) return;
+  try {
+    localStorage.setItem(
+      `${MSG_CACHE_PREFIX}${sessionId}`,
+      JSON.stringify({ messages, activeBranches }),
+    );
+  } catch {
+    // QuotaExceeded or unavailable — degrade silently
+  }
+}
+
+export function loadMessageCache(sessionId: string): boolean {
+  const raw = localStorage.getItem(`${MSG_CACHE_PREFIX}${sessionId}`);
+  if (!raw) return false;
+  try {
+    const { messages, activeBranches } = JSON.parse(raw) as {
+      messages: unknown[];
+      activeBranches: Record<string, string>;
+    };
+    if (!Array.isArray(messages) || messages.length === 0) return false;
+    useMessageStore.setState({ messages: messages as ReturnType<typeof useMessageStore.getState>["messages"], activeBranches: activeBranches ?? {} });
+    return true;
+  } catch {
+    localStorage.removeItem(`${MSG_CACHE_PREFIX}${sessionId}`);
+    return false;
+  }
+}
+
+export function removeMessageCache(sessionId: string): void {
+  localStorage.removeItem(`${MSG_CACHE_PREFIX}${sessionId}`);
 }
 
 export function useSessionList() {
@@ -129,73 +163,11 @@ export function useSessionList() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // resumeSession -- SESS-02 session resume with StoredMessage[] dispatch
+  // resumeSession -- delegates to setActiveSession; the centralized
+  // useActiveSessionSync subscription handles save/clear/load.
   // ---------------------------------------------------------------------------
-  // resume_session IPC returns Vec<StoredMessage> directly as the IPC result.
-  // The Channel is still passed for the SessionResumed lifecycle event only.
-  // This function dispatches each returned message into the message store
-  // based on its role, reconstructing the conversation for the user.
-  //
-  // NOTE: handleEvent from use-event-stream.ts is NOT used here. Its batching
-  // timer and streaming-oriented dispatch are inappropriate for historical
-  // message reconstruction.
-  const resumeSession = useCallback(async (sessionId: string) => {
-    const { commands } = await import("../ipc/bindings");
-    const msgStore = useMessageStore.getState();
-
-    // 1. Clear current messages and set active session
-    msgStore.clearMessages();
+  const resumeSession = useCallback((sessionId: string) => {
     useSessionStore.getState().setActiveSession(sessionId);
-
-    // 2. Create a channel for the SessionResumed lifecycle event.
-    // handleEvent's default case in use-event-stream.ts ignores
-    // session_resumed -- that's intentional. The lifecycle signal is
-    // informational; all message data comes from the direct return value.
-    const channel = new Channel<StudioEvent>();
-    channel.onmessage = () => {
-      // SessionResumed lifecycle signal -- no action needed.
-      // Could be used for future analytics or loading indicators.
-    };
-
-    // 3. Invoke resume_session IPC -- returns StoredMessage[] directly
-    try {
-      const result = await commands.resumeSession(sessionId, channel);
-
-      // Race guard: if user clicked another session while we were awaiting,
-      // discard these results. The newer click's response will be dispatched
-      // instead. This prevents Session A's messages appearing under Session B.
-      const currentActive = useSessionStore.getState().activeSessionId;
-      if (currentActive !== sessionId) return;
-
-      if (result.status === "ok") {
-        const messages = result.data;
-        // 4. Dispatch each message into the message store by role
-        for (const msg of messages) {
-          if (msg.role === "user") {
-            // addUserMessage adds a user message with generated id.
-            // We use the stored content directly.
-            msgStore.addUserMessage(msg.content);
-          } else if (msg.role === "assistant") {
-            // Assistant messages need 3-step dispatch:
-            // addAssistantMessage creates a placeholder with status "streaming",
-            // appendChunk fills in the content, completeMessage finalises it.
-            const model = msg.model ?? "mock";
-            msgStore.addAssistantMessage(msg.id, model);
-            msgStore.appendChunk(msg.id, msg.content);
-            msgStore.completeMessage(msg.id);
-          }
-          // system messages: skip for now (no UI in Phase 4)
-        }
-      } else {
-        if (mountedRef.current) {
-          setError(`Failed to resume session: ${result.error}`);
-        }
-      }
-    } catch {
-      if (mountedRef.current) {
-        setError("Failed to resume session");
-      }
-    }
   }, []);
 
   return { loading, error, refetch: fetchSessions, resumeSession };

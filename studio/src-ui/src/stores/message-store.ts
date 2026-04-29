@@ -64,6 +64,22 @@ interface MessageState {
   clearMessages(): void;
 
   /**
+   * Load messages from backend storage with branch structure preserved.
+   * Used when resuming a session to restore the full conversation tree.
+   *
+   * @param messages  Array of stored messages with optional sibling/parent IDs.
+   */
+  loadMessages(messages: Array<{
+    id: string;
+    role: string;
+    content: string;
+    model?: string | null;
+    created_at: number;
+    parent_id?: string | null;
+    sibling_ids?: string[] | null;
+  }>): void;
+
+  /**
    * Create a new sibling UserMessage by editing an existing message.
    * Non-destructive: original message is preserved with updated siblingIds.
    * Messages after the edit point are removed from the active branch.
@@ -218,6 +234,58 @@ export const useMessageStore = create<MessageState>()((set, get) => ({
     set({ messages: [], activeBranches: {} });
   },
 
+  loadMessages(storedMessages) {
+    const messages: Message[] = storedMessages.map((msg) => {
+      const siblingIds = msg.sibling_ids ?? [msg.id];
+      if (msg.role === "user") {
+        return {
+          id: msg.id,
+          role: "user" as const,
+          content: msg.content,
+          attachments: [],
+          mentionChips: [],
+          createdAt: msg.created_at,
+          parentId: msg.parent_id ?? undefined,
+          siblingIds,
+        };
+      } else if (msg.role === "assistant") {
+        return {
+          id: msg.id,
+          role: "assistant" as const,
+          content: msg.content,
+          model: msg.model ?? "",
+          status: "complete" as const,
+          createdAt: msg.created_at,
+          parentId: msg.parent_id ?? undefined,
+          siblingIds,
+        };
+      } else {
+        return {
+          id: msg.id,
+          role: "system" as const,
+          content: msg.content,
+          createdAt: msg.created_at,
+        };
+      }
+    });
+
+    // Build activeBranches: for each branch point, default to the last sibling
+    const activeBranches: Record<string, string> = {};
+    for (const msg of messages) {
+      if (msg.role === "system") continue;
+      const siblings = "siblingIds" in msg ? msg.siblingIds : undefined;
+      if (siblings && siblings.length > 1) {
+        const branchKey = siblings[0];
+        if (branchKey && !activeBranches[branchKey]) {
+          // Default to the last sibling (most recent regeneration)
+          activeBranches[branchKey] = siblings[siblings.length - 1]!;
+        }
+      }
+    }
+
+    set({ messages, activeBranches });
+  },
+
   editMessage(messageId, newContent) {
     const state = get();
     const idx = state.messages.findIndex((m) => m.id === messageId);
@@ -313,11 +381,15 @@ export const useMessageStore = create<MessageState>()((set, get) => ({
     const siblingIds = getSiblingIds(msg);
     if (!siblingIds.includes(targetSiblingId)) return;
 
+    // Use siblingIds[0] as the branch key (consistent with filterByActiveBranches)
+    const branchKey = siblingIds[0];
+    if (branchKey === undefined) return;
+
     // Update activeBranches to map the branch point to the target sibling
     set({
       activeBranches: {
         ...state.activeBranches,
-        [messageId]: targetSiblingId,
+        [branchKey]: targetSiblingId,
       },
     });
   },

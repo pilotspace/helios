@@ -161,6 +161,39 @@ pub async fn resume_session(
     Ok(messages)
 }
 
+/// Update sibling IDs for messages after a regeneration.
+///
+/// This syncs the frontend's branch structure to backend storage so it persists
+/// across session switches.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the session does not exist.
+#[tauri::command]
+#[specta::specta]
+pub async fn update_message_siblings(
+    session_id: String,
+    updates: Vec<(String, Vec<String>)>, // (message_id, sibling_ids)
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let snapshot = {
+        let mut sessions = state.sessions.write().await;
+        let session = sessions
+            .get_mut(&session_id)
+            .ok_or_else(|| format!("Session not found: {session_id}"))?;
+
+        for (msg_id, sibling_ids) in updates {
+            if let Some(msg) = session.messages.iter_mut().find(|m| m.id == msg_id) {
+                msg.sibling_ids = Some(sibling_ids);
+            }
+        }
+        session.updated_at = chrono::Utc::now().timestamp_millis();
+        session.clone()
+    };
+    spawn_save(std::sync::Arc::clone(&state.persistence), snapshot);
+    Ok(())
+}
+
 /// Fork a session from a parent, creating a new branch at the given turn index.
 ///
 /// # Errors
@@ -331,6 +364,7 @@ pub async fn send_message(
     session_id: Option<String>,
     model_id: Option<String>,
     custom_instructions: Option<String>,
+    is_regeneration: Option<bool>,
     channel: Channel<StudioEvent>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
@@ -356,19 +390,20 @@ pub async fn send_message(
         });
     }
 
-    // Ensure active_session is cleared in all exit paths via a guard pattern.
-    let clear_session = {
-        let state_ref = state.inner().active_session.clone();
-        move || {
-            let arc = state_ref.clone();
-            tokio::spawn(async move {
-                let mut lock = arc.write().await;
-                *lock = None;
-            });
-        }
-    };
+    // Ensure active_session is cleared in all exit paths.
+    // Note: We use a macro-style helper instead of spawning to avoid race conditions
+    // where regeneration happens before the spawned clear task completes.
+    let active_session_arc = state.inner().active_session.clone();
+    macro_rules! clear_session {
+        () => {{
+            let mut lock = active_session_arc.write().await;
+            *lock = None;
+        }};
+    }
 
     // --- Store user message in SessionManager for resume/titling ---------
+    // Skip storing user message when regenerating (avoids duplicate user entries)
+    let skip_user_msg = is_regeneration.unwrap_or(false);
     let user_msg_snapshot = {
         let mut sessions = state.sessions.write().await;
         // Create session in SessionManager if not yet tracked (Phase 3 send_message
@@ -389,13 +424,17 @@ pub async fn send_message(
             sessions.insert(meta);
         }
         if let Some(session) = sessions.get_mut(&session_id) {
-            session.messages.push(StoredMessage {
-                id: Uuid::new_v4().to_string(),
-                role: "user".to_string(),
-                content: content.clone(),
-                model: None,
-                created_at: chrono::Utc::now().timestamp_millis(),
-            });
+            if !skip_user_msg {
+                session.messages.push(StoredMessage {
+                    id: Uuid::new_v4().to_string(),
+                    role: "user".to_string(),
+                    content: content.clone(),
+                    model: None,
+                    created_at: chrono::Utc::now().timestamp_millis(),
+                    parent_id: None,
+                    sibling_ids: None,
+                });
+            }
             Some(session.clone())
         } else {
             None
@@ -409,7 +448,7 @@ pub async fn send_message(
     if let Err(e) = channel.send(StudioEvent::PhaseStart {
         phase: "act".to_string(),
     }) {
-        clear_session();
+        clear_session!();
         return Err(e.to_string());
     }
 
@@ -534,7 +573,7 @@ pub async fn send_message(
         let stream = match model.stream(req.clone(), cancel.clone()).await {
             Ok(s) => s,
             Err(e) => {
-                clear_session();
+                clear_session!();
                 return Err(e.to_string());
             },
         };
@@ -618,7 +657,7 @@ pub async fn send_message(
                                         text,
                                         index,
                                     }) {
-                                        clear_session();
+                                        clear_session!();
                                         return Err(e.to_string());
                                     }
                                 }
@@ -809,7 +848,7 @@ pub async fn send_message(
             model: model_name.clone(),
         })
     {
-        clear_session();
+        clear_session!();
         return Err(e.to_string());
     }
 
@@ -823,6 +862,8 @@ pub async fn send_message(
                 content: accumulated_content.clone(),
                 model: Some(model_name.clone()),
                 created_at: chrono::Utc::now().timestamp_millis(),
+                parent_id: None,
+                sibling_ids: None,
             });
             session.updated_at = chrono::Utc::now().timestamp_millis();
             Some(session.clone())
@@ -886,7 +927,7 @@ pub async fn send_message(
         success: !was_cancelled,
     });
 
-    clear_session();
+    clear_session!();
     Ok(())
 }
 
@@ -1497,6 +1538,8 @@ mod tests {
                 content: "Hello export".to_string(),
                 model: None,
                 created_at: now,
+                parent_id: None,
+                sibling_ids: None,
             }],
         }
     }

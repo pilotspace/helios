@@ -90,6 +90,7 @@ export function SideChat() {
         sideChatSessionId,
         null,
         null,
+        false,
         channel,
       );
       if (result.status === "error") {

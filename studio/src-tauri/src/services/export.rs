@@ -209,6 +209,8 @@ mod tests {
             content: content.to_string(),
             model: None,
             created_at: 1_745_712_000_000 + offset_ms,
+            parent_id: None,
+            sibling_ids: None,
         }
     }
 

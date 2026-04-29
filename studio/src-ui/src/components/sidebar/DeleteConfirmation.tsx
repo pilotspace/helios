@@ -21,6 +21,7 @@
 
 import { useRef, useEffect, useCallback } from "react";
 import { useSessionStore } from "../../stores/session-store";
+import { removeMessageCache } from "../../hooks/use-session-list";
 
 interface DeleteConfirmationProps {
   /** Session ID to delete. */
@@ -49,6 +50,7 @@ export function DeleteConfirmation({
       const result = await commands.deleteSession(sessionId);
       if (result.status === "ok") {
         useSessionStore.getState().removeSession(sessionId);
+        removeMessageCache(sessionId);
         onConfirm(sessionId);
       } else {
         // IPC failure: cancel deletion, don't remove from store

@@ -33,7 +33,9 @@ use secrecy::SecretString;
 use crate::openai::{OpenAIConfig, OpenAIModel};
 
 /// Default Ollama API base URL (OpenAI-compatible endpoint).
-pub const DEFAULT_BASE_URL: &str = "http://localhost:11434/v1";
+/// Note: `OpenAIModel::stream` appends `/v1/chat/completions`, so this
+/// must NOT include `/v1` or the path will be doubled.
+pub const DEFAULT_BASE_URL: &str = "http://localhost:11434";
 
 /// Environment variable to override the Ollama host.
 pub const OLLAMA_HOST_ENV: &str = "OLLAMA_HOST";
@@ -111,16 +113,14 @@ impl OllamaModel {
 }
 
 /// Resolve the Ollama base URL from environment or default.
+/// Note: `OpenAIModel::stream` appends `/v1/chat/completions`, so we must
+/// NOT add `/v1` here. If `OLLAMA_HOST` ends with `/v1`, strip it.
 fn resolve_base_url() -> String {
     match env::var(OLLAMA_HOST_ENV) {
         Ok(host) => {
-            // OLLAMA_HOST typically doesn't include /v1, add it
             let host = host.trim_end_matches('/');
-            if host.ends_with("/v1") {
-                host.to_owned()
-            } else {
-                format!("{host}/v1")
-            }
+            // Strip /v1 suffix if present - OpenAI model adds /v1/chat/completions
+            host.strip_suffix("/v1").unwrap_or(host).to_owned()
         }
         Err(_) => DEFAULT_BASE_URL.to_owned(),
     }
@@ -160,7 +160,8 @@ mod tests {
 
     #[test]
     fn default_base_url_is_localhost_11434() {
-        assert_eq!(DEFAULT_BASE_URL, "http://localhost:11434/v1");
+        // No /v1 suffix — OpenAIModel::stream appends /v1/chat/completions
+        assert_eq!(DEFAULT_BASE_URL, "http://localhost:11434");
     }
 
     #[test]
@@ -215,29 +216,22 @@ mod tests {
     }
 
     #[test]
-    fn resolve_base_url_adds_v1_suffix_when_missing() {
+    fn resolve_base_url_keeps_host_without_v1() {
         // Can't safely set env vars in parallel tests (Edition 2024),
         // so we test the logic directly
         let host = "http://192.168.1.100:11434";
-        let expected = format!("{host}/v1");
         let trimmed = host.trim_end_matches('/');
-        let result = if trimmed.ends_with("/v1") {
-            trimmed.to_owned()
-        } else {
-            format!("{trimmed}/v1")
-        };
-        assert_eq!(result, expected);
+        let result = trimmed.strip_suffix("/v1").unwrap_or(trimmed).to_owned();
+        // Should preserve as-is (no /v1 to strip)
+        assert_eq!(result, host);
     }
 
     #[test]
-    fn resolve_base_url_preserves_v1_suffix_when_present() {
+    fn resolve_base_url_strips_v1_suffix_when_present() {
+        // OpenAIModel::stream appends /v1/chat/completions, so we must strip /v1
         let host = "http://192.168.1.100:11434/v1";
         let trimmed = host.trim_end_matches('/');
-        let result = if trimmed.ends_with("/v1") {
-            trimmed.to_owned()
-        } else {
-            format!("{trimmed}/v1")
-        };
-        assert_eq!(result, host);
+        let result = trimmed.strip_suffix("/v1").unwrap_or(trimmed).to_owned();
+        assert_eq!(result, "http://192.168.1.100:11434");
     }
 }

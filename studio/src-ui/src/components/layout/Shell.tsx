@@ -27,6 +27,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { UpdaterToast } from "../updater/UpdaterToast";
 import { useScheduleExecutor } from "../../hooks/use-schedule-executor";
+import { useActiveSessionSync } from "../../hooks/use-active-session-sync";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
 
@@ -76,6 +77,8 @@ type UpdateCheckResult =
 export function Shell() {
   // Schedule executor — polls every 30s for due tasks (GAP-B1)
   useScheduleExecutor();
+  // Centralized session switch: save/clear/load on activeSessionId change
+  useActiveSessionSync();
 
   // Settings overlay -- temporary for Phase 5, replaced by Phase 12 (SET-03)
   const [settingsOpen, setSettingsOpen] = useState(false);

@@ -64,11 +64,17 @@ export function PhaseGroup({ group }: PhaseGroupProps) {
   const [manualExpanded, setManualExpanded] = useState(false);
   const [allExpanded, setAllExpanded] = useState(false);
 
+  const toolCount = group.toolCalls.length;
+
+  // Hide empty phase groups (0 calls)
+  if (toolCount === 0) {
+    return null;
+  }
+
   const expanded = verbosity === "verbose" || manualExpanded;
   const canExpand = verbosity !== "summary";
 
   const isError = group.state === "error";
-  const toolCount = group.toolCalls.length;
   const noun = nounForm(toolCount, group.nounSingular, group.nounPlural);
 
   // Determine the phase icon from the display map stored icon name

@@ -150,6 +150,9 @@ pub async fn add_provider(
         let mut store = state.models.write().await;
         store.set_has_key(&provider_id, true);
         store.update_status(&provider_id, ProviderStatus::Active);
+        if let Err(e) = store.persist() {
+            tracing::warn!(target: "helios-studio::models", "failed to persist provider config: {e}");
+        }
         store
             .get(&provider_id)
             .cloned()
@@ -205,6 +208,9 @@ pub async fn remove_provider(
     // Clear endpoint for local providers
     if kind == ProviderKind::Local {
         store.set_endpoint(&provider_id, String::new());
+    }
+    if let Err(e) = store.persist() {
+        tracing::warn!(target: "helios-studio::models", "failed to persist provider config: {e}");
     }
     drop(store);
 
@@ -525,7 +531,11 @@ pub async fn list_models(state: State<'_, AppState>) -> Result<Vec<ModelInfo>, S
 #[specta::specta]
 pub async fn set_default_model(state: State<'_, AppState>, model_id: String) -> Result<(), String> {
     let mut store = state.models.write().await;
-    store.set_default_model(&model_id)
+    store.set_default_model(&model_id)?;
+    if let Err(e) = store.persist() {
+        tracing::warn!(target: "helios-studio::models", "failed to persist provider config: {e}");
+    }
+    Ok(())
 }
 
 /// Add a custom model to a provider.
@@ -560,6 +570,9 @@ pub async fn add_model(
     {
         let mut store = state.models.write().await;
         store.add_model(&provider_id, model.clone())?;
+        if let Err(e) = store.persist() {
+            tracing::warn!(target: "helios-studio::models", "failed to persist provider config: {e}");
+        }
     }
 
     let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
@@ -582,10 +595,52 @@ pub async fn remove_model(
     {
         let mut store = state.models.write().await;
         store.remove_model(&provider_id, &model_id)?;
+        if let Err(e) = store.persist() {
+            tracing::warn!(target: "helios-studio::models", "failed to persist provider config: {e}");
+        }
     }
 
     let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
     Ok(())
+}
+
+/// Update a model's properties.
+///
+/// Allows editing context_window, supports_vision, supports_tools, and name.
+///
+/// # Errors
+///
+/// Returns `Err(String)` if the provider or model is not found.
+#[tauri::command]
+#[specta::specta]
+pub async fn update_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+    model_id: String,
+    name: Option<String>,
+    context_window: Option<u32>,
+    supports_vision: Option<bool>,
+    supports_tools: Option<bool>,
+) -> Result<ModelInfo, String> {
+    let model = {
+        let mut store = state.models.write().await;
+        let model = store.update_model(
+            &provider_id,
+            &model_id,
+            name,
+            context_window,
+            supports_vision,
+            supports_tools,
+        )?;
+        if let Err(e) = store.persist() {
+            tracing::warn!(target: "helios-studio::models", "failed to persist provider config: {e}");
+        }
+        model
+    };
+
+    let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);
+    Ok(model)
 }
 
 /// Refresh models for a local provider by re-fetching from the endpoint.
@@ -616,6 +671,9 @@ pub async fn refresh_provider_models(
     {
         let mut store = state.models.write().await;
         store.set_models(&provider_id, models.clone());
+        if let Err(e) = store.persist() {
+            tracing::warn!(target: "helios-studio::models", "failed to persist provider config: {e}");
+        }
     }
 
     let _ = app.emit("studio-event", StudioEvent::ProvidersChanged);

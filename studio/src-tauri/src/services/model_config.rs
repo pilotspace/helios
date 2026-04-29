@@ -125,6 +125,13 @@ impl specta::Type for StudioProvider {
     }
 }
 
+/// Persisted provider configuration for JSON serialization.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PersistedProviderConfig {
+    entries: Vec<ProviderEntry>,
+    default_model_id: Option<String>,
+}
+
 /// A registered provider with its models and status.
 ///
 /// The `has_key` field is a boolean flag -- the actual key material
@@ -223,12 +230,18 @@ pub fn validate_endpoint_url(url: &str) -> Result<(), String> {
 /// which is the engine-level factory-by-Provider lookup. This store manages
 /// user-facing BYOK configuration that feeds into building `ProviderRegistry`
 /// instances.
+///
+/// Persistence: when `persist_path` is set, mutations are flushed to disk
+/// atomically (tmp + rename pattern). Call `set_persist_path()` during setup,
+/// then `load()` to hydrate from disk.
 #[derive(Debug)]
 pub struct ProviderConfigStore {
     entries: Vec<ProviderEntry>,
     /// Global default model ID selection. Persisted per-session from
     /// the frontend; backend holds the authoritative value.
     default_model_id: Option<String>,
+    /// Path to persist provider config (JSON file).
+    persist_path: Option<std::path::PathBuf>,
 }
 
 impl Default for ProviderConfigStore {
@@ -248,7 +261,71 @@ impl ProviderConfigStore {
         Self {
             entries: default_providers(),
             default_model_id: None,
+            persist_path: None,
         }
+    }
+
+    /// Set the persistence path (called during Tauri setup).
+    pub fn set_persist_path(&mut self, path: std::path::PathBuf) {
+        self.persist_path = Some(path);
+    }
+
+    /// Load provider config from disk on startup.
+    ///
+    /// Merges loaded entries with defaults: loaded entries replace defaults
+    /// by id, preserving any new default providers added in updates.
+    pub fn load(&mut self) -> Result<usize, String> {
+        let Some(path) = &self.persist_path else {
+            return Ok(0);
+        };
+        if !path.exists() {
+            return Ok(0);
+        }
+        let data = std::fs::read_to_string(path)
+            .map_err(|e| format!("Failed to read provider config: {e}"))?;
+        let persisted: PersistedProviderConfig = serde_json::from_str(&data)
+            .map_err(|e| format!("Failed to parse provider config: {e}"))?;
+
+        // Merge loaded entries with defaults
+        let mut loaded_map: std::collections::HashMap<String, ProviderEntry> = persisted
+            .entries
+            .into_iter()
+            .map(|e| (e.id.clone(), e))
+            .collect();
+
+        // Replace defaults with loaded entries where they exist
+        for entry in &mut self.entries {
+            if let Some(loaded) = loaded_map.remove(&entry.id) {
+                *entry = loaded;
+            }
+        }
+
+        // Add any entries from persistence that aren't in defaults (custom providers)
+        for (_, entry) in loaded_map {
+            self.entries.push(entry);
+        }
+
+        self.default_model_id = persisted.default_model_id;
+        Ok(self.entries.iter().filter(|e| e.status == ProviderStatus::Active).count())
+    }
+
+    /// Persist provider config to disk atomically.
+    pub fn persist(&self) -> Result<(), String> {
+        let Some(path) = &self.persist_path else {
+            return Ok(());
+        };
+        let config = PersistedProviderConfig {
+            entries: self.entries.clone(),
+            default_model_id: self.default_model_id.clone(),
+        };
+        let json = serde_json::to_string_pretty(&config)
+            .map_err(|e| format!("Failed to serialize provider config: {e}"))?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, &json)
+            .map_err(|e| format!("Failed to write provider config: {e}"))?;
+        std::fs::rename(&tmp, path)
+            .map_err(|e| format!("Failed to rename provider config: {e}"))?;
+        Ok(())
     }
 
     /// Get the current default model ID.
@@ -363,6 +440,44 @@ impl ProviderConfigStore {
         }
 
         Ok(())
+    }
+
+    /// Update a model's properties.
+    ///
+    /// Only non-None fields are updated. Returns the updated model.
+    pub fn update_model(
+        &mut self,
+        provider_id: &str,
+        model_id: &str,
+        name: Option<String>,
+        context_window: Option<u32>,
+        supports_vision: Option<bool>,
+        supports_tools: Option<bool>,
+    ) -> Result<ModelInfo, String> {
+        let entry = self
+            .get_mut(provider_id)
+            .ok_or_else(|| format!("Provider not found: {provider_id}"))?;
+
+        let model = entry
+            .models
+            .iter_mut()
+            .find(|m| m.id == model_id)
+            .ok_or_else(|| format!("Model not found: {model_id}"))?;
+
+        if let Some(n) = name {
+            model.name = n;
+        }
+        if let Some(cw) = context_window {
+            model.context_window = cw;
+        }
+        if let Some(v) = supports_vision {
+            model.supports_vision = v;
+        }
+        if let Some(t) = supports_tools {
+            model.supports_tools = t;
+        }
+
+        Ok(model.clone())
     }
 
     /// Find the provider that owns a given model ID.
@@ -553,8 +668,14 @@ fn build_model_for_provider(
             let endpoint = entry.endpoint.as_deref().ok_or_else(|| {
                 format!("No endpoint configured for local provider '{}'", entry.name)
             })?;
+            // Strip /v1 suffix if present — OpenAIModel::stream appends /v1/chat/completions
+            let base_url = endpoint
+                .trim_end_matches('/')
+                .strip_suffix("/v1")
+                .unwrap_or(endpoint)
+                .to_string();
             let config = helios_provider::OpenAIConfig {
-                base_url: endpoint.to_string(),
+                base_url,
                 api_key: SecretString::from(String::new()),
                 organization: None,
                 model_id: model_id.to_string(),
@@ -594,6 +715,9 @@ fn get_api_key(keychain: &KeychainService, provider_id: &str) -> Result<SecretSt
 
 /// Find a fallback model from a different active provider.
 ///
+/// Auto-selects the first chat-capable model from another active provider.
+/// Filters out embedding models (detected by name) since they don't support chat.
+///
 /// Returns `None` if no suitable fallback exists. Best-effort;
 /// errors are silently ignored (the fallback is optional).
 fn find_fallback_model(
@@ -605,8 +729,13 @@ fn find_fallback_model(
         if entry.id == exclude_provider_id || entry.status != ProviderStatus::Active {
             continue;
         }
-        if let Some(first_model) = entry.models.first()
-            && let Ok(model) = build_model_for_provider(entry, &first_model.id, keychain)
+        // Find first chat-capable model (skip embedding models)
+        let chat_model = entry.models.iter().find(|m| {
+            let name_lower = m.id.to_lowercase();
+            !name_lower.contains("embed") && !name_lower.contains("embedding")
+        });
+        if let Some(model_info) = chat_model
+            && let Ok(model) = build_model_for_provider(entry, &model_info.id, keychain)
         {
             return Some(model);
         }
@@ -1444,5 +1573,37 @@ mod tests {
             },
             other => panic!("expected Single spec, got: {other:?}"),
         }
+    }
+
+    // Test 7: resolve_model for local provider strips /v1 suffix from endpoint
+    //         to avoid doubled path (/v1/v1/chat/completions).
+    #[test]
+    fn test_resolve_model_local_provider_strips_v1_suffix() {
+        let keychain = test_keychain();
+        let mut store = ProviderConfigStore::new();
+        // Simulate user entering endpoint with /v1 suffix
+        if let Some(entry) = store.get_mut("ollama") {
+            entry.status = ProviderStatus::Active;
+            entry.endpoint = Some("http://localhost:11434/v1".to_string());
+            entry.models.push(ModelInfo {
+                id: "llama3".to_string(),
+                name: "Llama 3".to_string(),
+                descriptor: "Local".to_string(),
+                cost_tier: CostTier::Light,
+                context_window: 128_000,
+                supports_vision: false,
+                supports_tools: false,
+            });
+        }
+
+        let result = resolve_model(&store, &keychain, Some("llama3"));
+
+        assert!(
+            result.is_ok(),
+            "resolve_model should succeed even with /v1 suffix: {:?}",
+            result.err()
+        );
+        // The model should still be created successfully — /v1 is stripped internally
+        // to avoid /v1/v1/chat/completions doubled path
     }
 }

@@ -130,6 +130,25 @@ export function handleEvent(
         stopTimer();
         // Agent turn complete — clear running state for kill switch visibility.
         useAgentStore.getState().setAgentRunning(false);
+
+        // Sync sibling info to backend for persistence.
+        void (async () => {
+          const { commands } = await import("../ipc/bindings");
+          const { useSessionStore } = await import("../stores/session-store");
+          const sessionId = useSessionStore.getState().activeSessionId;
+          if (!sessionId) return;
+
+          const messages = useMessageStore.getState().messages;
+          const updates: Array<[string, string[]]> = [];
+          for (const msg of messages) {
+            if (msg.role !== "system" && "siblingIds" in msg && msg.siblingIds && msg.siblingIds.length > 1) {
+              updates.push([msg.id, msg.siblingIds]);
+            }
+          }
+          if (updates.length > 0) {
+            await commands.updateMessageSiblings(sessionId, updates).catch(() => {});
+          }
+        })();
         break;
       }
 
@@ -348,6 +367,97 @@ export function handleEvent(
 }
 
 /**
+ * Standalone regenerate function — callable from any component without hooks.
+ *
+ * Finds the parent user message, creates a new assistant sibling, and streams
+ * the regenerated response into it.
+ */
+export async function triggerRegenerate(assistantMessageId: string): Promise<void> {
+  const { commands } = await import("../ipc/bindings");
+  const messageStore = useMessageStore.getState();
+  const messages = messageStore.messages;
+
+  // Find the assistant message index
+  const assistantIdx = messages.findIndex((m) => m.id === assistantMessageId);
+  if (assistantIdx === -1) {
+    toast.error("Cannot regenerate", { description: "Message not found" });
+    return;
+  }
+
+  const assistantMsg = messages[assistantIdx];
+  if (assistantMsg === undefined || assistantMsg.role !== "assistant") {
+    toast.error("Cannot regenerate", { description: "Not an assistant message" });
+    return;
+  }
+
+  // Find the parent user message by walking backward
+  let userContent = "";
+  for (let i = assistantIdx - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg !== undefined && msg.role === "user") {
+      userContent = msg.content;
+      break;
+    }
+  }
+
+  if (!userContent) {
+    toast.error("Cannot regenerate", { description: "No parent user message found" });
+    return;
+  }
+
+  // Create a new sibling branch (preserves history for branch navigation)
+  const newMessageId = messageStore.regenerateMessage(assistantMessageId);
+  if (!newMessageId) {
+    toast.error("Cannot regenerate", { description: "Failed to create branch" });
+    return;
+  }
+
+  // Auto-switch to the new branch so the user sees the regenerated response
+  messageStore.switchBranch(assistantMessageId, newMessageId);
+
+  // Begin streaming state in the stream store for the NEW message
+  useStreamStore.getState().startStreaming(newMessageId);
+
+  // Start a local batch timer for this regeneration
+  const batchTimer = setInterval(() => {
+    const { buffer, flush, state } = useStreamStore.getState();
+    if (state === "streaming" && buffer.length > 0) {
+      flush();
+    }
+  }, BATCH_INTERVAL_MS);
+
+  const stopTimer = () => clearInterval(batchTimer);
+
+  // Create IPC channel and wire the event handler
+  const channel = new Channel<StudioEvent>();
+  channel.onmessage = handleEvent(stopTimer);
+
+  try {
+    const sessionId = (await import("../stores/session-store")).useSessionStore.getState().activeSessionId;
+    const { useModelStore } = await import("../stores/model-store");
+    const effectiveModel = useModelStore.getState().getEffectiveModel();
+    const modelId = effectiveModel?.id ?? null;
+    const { useSettingsStore } = await import("../stores/settings-store");
+    const customInstructions = useSettingsStore.getState().customInstructions || null;
+
+    const result = await commands.sendMessage(userContent, sessionId, modelId, customInstructions, true, channel);
+    if (result.status === "error") {
+      useStreamStore.getState().interrupt();
+      stopTimer();
+      const { title, description } = formatStreamErrorMessage(String(result.error));
+      toast.error(title, { description, duration: 12000 });
+    }
+  } catch (err) {
+    useStreamStore.getState().interrupt();
+    stopTimer();
+    toast.error("Failed to regenerate", {
+      description: err instanceof Error ? err.message : String(err),
+      duration: 8000,
+    });
+  }
+}
+
+/**
  * React hook that manages the Tauri Channel lifecycle and 24ms batching.
  *
  * @returns `{ sendMessage, stopGeneration }`
@@ -427,7 +537,7 @@ export function useEventStream() {
         const sessionId = (await import("../stores/session-store")).useSessionStore.getState().activeSessionId;
         const { useSettingsStore } = await import("../stores/settings-store");
         const customInstructions = useSettingsStore.getState().customInstructions || null;
-        const result = await commands.sendMessage(content, sessionId, modelId, customInstructions, channel);
+        const result = await commands.sendMessage(content, sessionId, modelId, customInstructions, false, channel);
         if (result.status === "error") {
           // Backend returned an error synchronously — interrupt locally and
           // toast the reason. Without the toast the user sees a silent

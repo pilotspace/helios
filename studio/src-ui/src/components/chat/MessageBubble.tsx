@@ -28,6 +28,7 @@ import { useComposerStore } from "../../stores/composer-store";
 import { useModelStore } from "../../stores/model-store";
 import { useAgentStore } from "../../stores/agent-store";
 import { useCitation } from "../../hooks/use-citation";
+import { triggerRegenerate } from "../../hooks/use-event-stream";
 import {
   Popover,
   PopoverContent,
@@ -167,7 +168,7 @@ function AssistantBubble({
             messageId={message.id}
             content={message.content}
             onRegenerate={(msgId) => {
-              useMessageStore.getState().regenerateMessage(msgId);
+              triggerRegenerate(msgId);
             }}
           />
         </div>

@@ -15,12 +15,12 @@
  * - autocomplete="off" prevents browser storage
  * - API key cleared from React state after successful save
  */
-import { useState, useCallback, useId } from "react";
-import { Eye, EyeOff, Plus, X, RefreshCw } from "lucide-react";
+import { useState, useCallback, useId, useMemo } from "react";
+import { Eye, EyeOff, Plus, X, RefreshCw, Search, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KeyValidationChip } from "./KeyValidationChip";
 import { commands } from "../../ipc/bindings";
-import type { ProviderEntry } from "../../ipc/bindings";
+import type { ProviderEntry, ModelInfo } from "../../ipc/bindings";
 import type { ValidationState } from "../../hooks/use-provider-settings";
 
 // ---------------------------------------------------------------------------
@@ -32,6 +32,159 @@ const LOCAL_ENDPOINT_DEFAULTS: Record<string, string> = {
   vllm: "http://localhost:8000",
   lmstudio: "http://localhost:1234",
 };
+
+// ---------------------------------------------------------------------------
+// ModelRow component -- single model entry with edit/delete actions
+// ---------------------------------------------------------------------------
+
+interface ModelRowProps {
+  model: ModelInfo;
+  providerId: string;
+  isLocal: boolean;
+  isEditing: boolean;
+  onToggleEdit: () => void;
+  onRefresh: () => Promise<void>;
+}
+
+function ModelRow({
+  model,
+  providerId,
+  isLocal,
+  isEditing,
+  onToggleEdit,
+  onRefresh,
+}: ModelRowProps) {
+  const [editName, setEditName] = useState(model.name);
+  const [editContextWindow, setEditContextWindow] = useState(
+    model.context_window.toString()
+  );
+
+  const handleSave = async () => {
+    await commands.updateModel(
+      providerId,
+      model.id,
+      editName !== model.name ? editName : null,
+      editContextWindow !== model.context_window.toString()
+        ? parseInt(editContextWindow, 10)
+        : null,
+      null,
+      null
+    );
+    await onRefresh();
+    onToggleEdit();
+  };
+
+  const handleDelete = async () => {
+    await commands.removeModel(providerId, model.id);
+    await onRefresh();
+  };
+
+  if (isEditing) {
+    return (
+      <div
+        className="p-[8px] rounded bg-[var(--color-bg-raised)] border border-[var(--color-border-subtle)]"
+        style={{ fontSize: "12px" }}
+      >
+        <div className="flex flex-col gap-[8px]">
+          <div>
+            <label className="block mb-[2px] text-[var(--color-fg-tertiary)]">
+              Display Name
+            </label>
+            <input
+              type="text"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="w-full bg-[var(--color-bg-base)] border border-[var(--color-border-subtle)] text-[var(--color-fg-primary)] outline-none focus:border-[var(--color-border-strong)]"
+              style={{
+                height: "28px",
+                borderRadius: "4px",
+                padding: "0 8px",
+                fontSize: "12px",
+              }}
+            />
+          </div>
+          <div>
+            <label className="block mb-[2px] text-[var(--color-fg-tertiary)]">
+              Context Window
+            </label>
+            <input
+              type="number"
+              value={editContextWindow}
+              onChange={(e) => setEditContextWindow(e.target.value)}
+              className="w-full bg-[var(--color-bg-base)] border border-[var(--color-border-subtle)] text-[var(--color-fg-primary)] outline-none focus:border-[var(--color-border-strong)]"
+              style={{
+                height: "28px",
+                borderRadius: "4px",
+                padding: "0 8px",
+                fontSize: "12px",
+              }}
+            />
+          </div>
+          <div className="flex justify-end gap-[8px]">
+            <button
+              type="button"
+              onClick={onToggleEdit}
+              className="px-[8px] py-[4px] rounded text-[var(--color-fg-secondary)] hover:bg-[var(--color-bg-base)]"
+              style={{ fontSize: "11px" }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              className="px-[8px] py-[4px] rounded bg-[var(--color-accent)] text-[var(--color-fg-primary)]"
+              style={{ fontSize: "11px" }}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="group flex items-center justify-between px-[8px] py-[6px] rounded hover:bg-[var(--color-bg-raised)]"
+      style={{ fontSize: "12px" }}
+    >
+      <div className="flex items-center gap-[8px]">
+        <span
+          className="font-mono text-[var(--color-fg-primary)]"
+          style={{ fontSize: "11px" }}
+        >
+          {model.id}
+        </span>
+        <span className="text-[var(--color-fg-tertiary)]">{model.name}</span>
+        {isLocal && (
+          <span
+            className="px-[4px] py-[1px] rounded text-[10px] font-medium bg-[var(--color-success-muted)] text-[var(--color-success)]"
+          >
+            Free
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-[4px] opacity-0 group-hover:opacity-100 transition-opacity">
+        <button
+          type="button"
+          onClick={onToggleEdit}
+          className="p-[4px] rounded text-[var(--color-fg-tertiary)] hover:text-[var(--color-fg-primary)] hover:bg-[var(--color-bg-base)]"
+          title="Edit model"
+        >
+          <Settings2 size={12} />
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleDelete()}
+          className="p-[4px] rounded text-[var(--color-fg-tertiary)] hover:text-[var(--color-error)] hover:bg-[var(--color-bg-base)]"
+          title="Remove model"
+        >
+          <X size={12} />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Props
@@ -78,6 +231,8 @@ export function ProviderRow({
   const [showModels, setShowModels] = useState(false);
   const [newModelId, setNewModelId] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [modelSearch, setModelSearch] = useState("");
+  const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [endpoint, setEndpoint] = useState(
     provider.endpoint ?? LOCAL_ENDPOINT_DEFAULTS[provider.id] ?? "",
   );
@@ -85,6 +240,15 @@ export function ProviderRow({
   const hintId = useId();
   const isActive = provider.status === "active";
   const isLocal = provider.kind === "local";
+
+  // Filter models by search query
+  const filteredModels = useMemo(() => {
+    if (!modelSearch.trim()) return provider.models;
+    const q = modelSearch.toLowerCase();
+    return provider.models.filter(
+      (m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
+    );
+  }, [provider.models, modelSearch]);
 
   // -------------------------------------------------------------------------
   // Handlers
@@ -444,39 +608,53 @@ export function ProviderRow({
 
               {showModels && (
                 <div className="space-y-[4px]">
-                  {/* Model list */}
-                  {provider.models.map((model) => (
-                    <div
-                      key={model.id}
-                      className="flex items-center justify-between py-[6px] px-[8px] rounded bg-[var(--color-bg-raised)]"
-                    >
-                      <div className="flex flex-col min-w-0">
-                        <span
-                          className="truncate"
-                          style={{ fontSize: "13px", color: "var(--color-fg-primary)" }}
-                        >
-                          {model.name}
-                        </span>
-                        <span
-                          className="truncate"
-                          style={{ fontSize: "11px", color: "var(--color-fg-tertiary)", fontFamily: "var(--font-mono)" }}
-                        >
-                          {model.id}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await commands.removeModel(provider.id, model.id);
-                          await onRefreshProviders();
+                  {/* Search filter (show if 4+ models) */}
+                  {provider.models.length >= 4 && (
+                    <div className="relative mb-[8px]">
+                      <Search
+                        size={14}
+                        className="absolute left-[8px] top-1/2 -translate-y-1/2 text-[var(--color-fg-tertiary)]"
+                      />
+                      <input
+                        type="text"
+                        value={modelSearch}
+                        onChange={(e) => setModelSearch(e.target.value)}
+                        placeholder="Filter models..."
+                        className="w-full bg-[var(--color-bg-raised)] border border-[var(--color-border-subtle)] text-[var(--color-fg-primary)] placeholder:text-[var(--color-fg-tertiary)] outline-none focus:border-[var(--color-border-strong)]"
+                        style={{
+                          height: "28px",
+                          borderRadius: "6px",
+                          padding: "0 8px 0 28px",
+                          fontSize: "12px",
                         }}
-                        className="shrink-0 p-[4px] text-[var(--color-fg-tertiary)] hover:text-[var(--color-error)]"
-                        title="Remove model"
-                      >
-                        <X size={14} />
-                      </button>
+                      />
                     </div>
+                  )}
+
+                  {/* Model list */}
+                  {filteredModels.map((model) => (
+                    <ModelRow
+                      key={model.id}
+                      model={model}
+                      providerId={provider.id}
+                      isLocal={isLocal}
+                      isEditing={editingModelId === model.id}
+                      onToggleEdit={() =>
+                        setEditingModelId(editingModelId === model.id ? null : model.id)
+                      }
+                      onRefresh={onRefreshProviders}
+                    />
                   ))}
+
+                  {/* No results */}
+                  {filteredModels.length === 0 && modelSearch && (
+                    <div
+                      className="text-center py-[8px]"
+                      style={{ fontSize: "12px", color: "var(--color-fg-tertiary)" }}
+                    >
+                      No models match "{modelSearch}"
+                    </div>
+                  )}
 
                   {/* Add custom model */}
                   <div className="flex items-center gap-[8px] mt-[8px]">

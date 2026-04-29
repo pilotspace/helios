@@ -62,7 +62,7 @@ export const commands = {
 	 * 
 	 *  Returns `Err(String)` on channel send failure or model stream error.
 	 */
-	sendMessage: (content: string, sessionId: string | null, modelId: string | null, customInstructions: string | null, channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("send_message", { content, sessionId, modelId, customInstructions, channel })),
+	sendMessage: (content: string, sessionId: string | null, modelId: string | null, customInstructions: string | null, isRegeneration: boolean | null, channel: Channel<StudioEvent>) => typedError<null, string>(__TAURI_INVOKE("send_message", { content, sessionId, modelId, customInstructions, isRegeneration, channel })),
 	/**
 	 *  Cancel the currently active session.
 	 * 
@@ -105,6 +105,17 @@ export const commands = {
 	 *  Returns `Err(String)` if the session does not exist.
 	 */
 	resumeSession: (sessionId: string, channel: Channel<StudioEvent>) => typedError<StoredMessage[], string>(__TAURI_INVOKE("resume_session", { sessionId, channel })),
+	/**
+	 *  Update sibling IDs for messages after a regeneration.
+	 * 
+	 *  This syncs the frontend's branch structure to backend storage so it persists
+	 *  across session switches.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the session does not exist.
+	 */
+	updateMessageSiblings: (sessionId: string, updates: ([string, string[]])[]) => typedError<null, string>(__TAURI_INVOKE("update_message_siblings", { sessionId, updates })),
 	/**
 	 *  Fork a session from a parent, creating a new branch at the given turn index.
 	 * 
@@ -260,6 +271,16 @@ export const commands = {
 	 *  Returns `Err(String)` if the provider or model is not found.
 	 */
 	removeModel: (providerId: string, modelId: string) => typedError<null, string>(__TAURI_INVOKE("remove_model", { providerId, modelId })),
+	/**
+	 *  Update a model's properties.
+	 * 
+	 *  Allows editing context_window, supports_vision, supports_tools, and name.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the provider or model is not found.
+	 */
+	updateModel: (providerId: string, modelId: string, name: string | null, contextWindow: number | null, supportsVision: boolean | null, supportsTools: boolean | null) => typedError<ModelInfo, string>(__TAURI_INVOKE("update_model", { providerId, modelId, name, contextWindow, supportsVision, supportsTools })),
 	/**
 	 *  Refresh models for a local provider by re-fetching from the endpoint.
 	 * 
@@ -1009,6 +1030,10 @@ export type StoredMessage = {
 	model: string | null,
 	// Unix timestamp (ms).
 	created_at: number,
+	// Parent message ID for branch context.
+	parent_id?: string | null,
+	// Sibling message IDs at this branch point.
+	sibling_ids?: string[] | null,
 };
 
 /**

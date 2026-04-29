@@ -249,6 +249,8 @@ mod tests {
                 content: "Hello".to_string(),
                 model: None,
                 created_at: 1_000_000,
+                parent_id: None,
+                sibling_ids: None,
             }],
         }
     }

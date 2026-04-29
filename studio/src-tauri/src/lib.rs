@@ -76,6 +76,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::session::list_sessions,
             ipc::session::create_session,
             ipc::session::resume_session,
+            ipc::session::update_message_siblings,
             ipc::session::fork_session,
             ipc::session::rename_session,
             ipc::session::delete_session,
@@ -89,6 +90,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ipc::model::set_default_model,
             ipc::model::add_model,
             ipc::model::remove_model,
+            ipc::model::update_model,
             ipc::model::refresh_provider_models,
             ipc::artifact::artifact_get,
             ipc::artifact::artifact_list,
@@ -246,6 +248,31 @@ pub fn run() -> Result<(), tauri::Error> {
                             tracing::warn!(
                                 target: "helios-studio::memory",
                                 "failed to load memory entries from disk: {e}"
+                            );
+                        }
+                    }
+                }
+            });
+
+            // ── Provider config persistence: resolve path and load saved config ──
+            let models_arc = std::sync::Arc::clone(&state.models);
+            let models_dir = app.path().app_data_dir().map(|d| d.join("providers.json"));
+            tauri::async_runtime::spawn(async move {
+                if let Ok(path) = models_dir {
+                    let mut models = models_arc.write().await;
+                    models.set_persist_path(path);
+                    match models.load() {
+                        Ok(count) => {
+                            tracing::info!(
+                                target: "helios-studio::models",
+                                count,
+                                "active providers hydrated from disk"
+                            );
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                target: "helios-studio::models",
+                                "failed to load provider config from disk: {e}"
                             );
                         }
                     }
