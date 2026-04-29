@@ -1,0 +1,34 @@
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+#![deny(clippy::await_holding_lock)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+
+//! `helios-daemon` — background process providing cron schedules,
+//! Telegram notifications, and `~/.helios/` git sync.
+//!
+//! # Architecture
+//!
+//! The daemon exposes a Unix socket at `~/.helios/daemon.sock` for
+//! JSON-lines IPC with Helios Studio and other clients. It is registered
+//! as a login item (launchd on macOS, systemd user unit on Linux) so it
+//! survives Studio close and auto-starts at login.
+//!
+//! # Crate layout
+//!
+//! - [`config`] — `~/.helios/daemon.toml` loading and defaults.
+//! - [`login_item`] — launchd / systemd / Task Scheduler self-registration.
+//! - [`proto`] — JSON-lines wire protocol types and framing helpers.
+//! - [`socket`] — Unix-socket listener, per-client handler, graceful shutdown.
+//! - [`daemon`] — top-level startup / shutdown orchestration.
+
+pub mod config;
+pub mod daemon;
+pub mod login_item;
+pub mod proto;
+pub mod socket;
+
+pub use config::DaemonConfig;
+pub use daemon::Daemon;
+pub use proto::{DaemonMessage, DaemonStatus};
+pub use socket::socket_path;

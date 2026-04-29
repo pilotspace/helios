@@ -3,6 +3,7 @@ members = [
     "crates/helios-core",
     "crates/helios-skill",
     "crates/helios-memory",
+    "crates/helios-treesitter",
     "crates/helios-provider",
     "crates/helios-tools",
     "crates/helios-tools-artifact",
@@ -15,6 +16,7 @@ members = [
     "crates/helios-cli",
     "crates/helios-tui",
     "crates/helios-sdk-py",
+    "crates/helios-daemon",
     "xtask",
     "studio/src-tauri",
 ]
@@ -61,6 +63,7 @@ thiserror   = "2.0.18"
 tokio       = { version = "1.48.0", features = ["macros", "rt-multi-thread", "sync"] }
 tokio-stream = "0.1.17"
 tokio-util  = { version = "0.7.18", features = ["rt"] }
+toml        = "0.8"
 tracing     = "0.1.41"
 tracing-test = "0.2.6"
 ulid        = { version = "1.2.1", features = ["serde"] }

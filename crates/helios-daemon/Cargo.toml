@@ -1,0 +1,32 @@
+[package]
+name         = "helios-daemon"
+description  = "Helios background daemon — cron schedules, Telegram bridge, and ~/.helios/ git sync."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[[bin]]
+name = "helios-daemon"
+path = "src/main.rs"
+
+[lib]
+name = "helios_daemon"
+path = "src/lib.rs"
+
+[dependencies]
+chrono      = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+thiserror   = { workspace = true }
+tokio       = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "net", "io-util", "time", "fs", "process", "signal"] }
+tokio-util  = { workspace = true }
+toml        = { workspace = true }
+tracing     = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid        = { workspace = true }
+
+[dev-dependencies]
+tempfile    = { workspace = true }
+tokio       = { workspace = true, features = ["test-util"] }
