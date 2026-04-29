@@ -4669,6 +4669,7 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "blake3",
  "criterion",
+ "filetime",
  "lru 0.18.0",
  "proptest",
  "serde",

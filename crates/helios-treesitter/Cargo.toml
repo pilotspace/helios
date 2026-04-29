@@ -64,6 +64,7 @@ tree-sitter-md-025      = { version = "0.5.6",  optional = true }
 
 # Cache + hashing
 blake3      = "1.8.5"
+filetime    = "0.2.25"
 lru         = "0.18.0"
 
 # Serialization (cache + IPC)
