@@ -28,6 +28,7 @@ use tracing::{info, warn};
 
 use crate::config::DaemonConfig;
 use crate::login_item;
+use crate::schedule_loop::run_schedule_loop;
 use crate::socket::{ServerState, run_listener, socket_path};
 
 /// Version string exported from the crate.
@@ -113,7 +114,11 @@ impl Daemon {
         // Shared server state.
         let state = Arc::new(RwLock::new(ServerState::new(DAEMON_VERSION)));
 
-        // Start the socket listener.
+        // Start the cron scheduler loop.
+        let scheduler_cancel = self.cancel.child_token();
+        tokio::spawn(run_schedule_loop(scheduler_cancel));
+
+        // Start the socket listener (blocks until cancelled).
         let listener_cancel = self.cancel.clone();
         let socket_path = self.socket_path.clone();
         run_listener(&socket_path, state, listener_cancel).await

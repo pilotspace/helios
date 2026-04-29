@@ -26,11 +26,13 @@ pub mod config;
 pub mod daemon;
 pub mod login_item;
 pub mod proto;
+pub mod schedule_loop;
 pub mod scheduler;
 pub mod socket;
 
 pub use config::DaemonConfig;
 pub use daemon::Daemon;
 pub use proto::{DaemonMessage, DaemonStatus};
+pub use schedule_loop::run_schedule_loop;
 pub use scheduler::{RecurringSchedule, ScheduleStore, SchedulerError, next_fire};
 pub use socket::socket_path;

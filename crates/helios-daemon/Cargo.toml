@@ -18,6 +18,7 @@ path = "src/lib.rs"
 [dependencies]
 chrono      = { workspace = true }
 cron        = { workspace = true }
+helios-engine = { version = "0.1.0-alpha.0", path = "../helios-engine" }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
 thiserror   = { workspace = true }

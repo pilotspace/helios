@@ -16,6 +16,7 @@
 pub mod context;
 pub mod dispatch;
 mod error_ext;
+pub mod headless;
 pub mod helios_md;
 pub mod hooks;
 pub mod policy;
@@ -28,6 +29,7 @@ pub mod watchdog;
 
 pub use context::{AgentContext, Mode};
 pub use dispatch::{FilteredDispatcher, dispatch_parallel, dispatch_parallel_with_session};
+pub use headless::{HeadlessConfig, HeadlessOutcome, run_headless};
 pub use helios_md::{HeliosMd, MAX_COMPOSED_BYTES};
 // B1: do NOT re-export `Mode` from `policy` — `Mode` is canonically re-exported
 // from `context` above. Duplicating would be an ambiguous re-export.
