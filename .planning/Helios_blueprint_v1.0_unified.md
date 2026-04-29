@@ -1058,6 +1058,12 @@ This is preserved from existing engine work (`crates/helios-engine/src/helios_md
 
 ## 15. UI Architecture
 
+> **Design Source**: This section summarizes the UI architecture; the full per-component contract, token system, accessibility gates, motion ladder, and Mermaid flow catalog for WF-01..WF-30 live in **`.planning/UI-SPEC.md`**.
+>
+> **Implementation stack (v1.0)**: shadcn/ui + Tailwind CSS, with CSS custom properties (`--helios-*`) as ground truth and Tailwind aliases consuming them. Radix primitives (Tooltip, Popover, ScrollArea, Command) where shadcn doesn't fit. lucide-react icons. Vaul for mobile sheets. See UI-SPEC.md §2 Design Tokens and §6 Component Matrix.
+>
+> **Conflict rule**: when this section and `.planning/UI-design.pen` (visual canon) disagree, `.pen` wins for visual decisions; this section wins for behavioral contracts (events, IPC, performance gates). Conflicts are logged in UI-SPEC.md §8 Reconciliation.
+
 ### Layout (three-pane + collapsible)
 
 ```
