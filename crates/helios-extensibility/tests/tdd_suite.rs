@@ -8,7 +8,7 @@ use std::fs;
 
 use helios_extensibility::{
     agent_loader::AgentLoader,
-    hook_registry::{HookConfig, HookEntry, HookRegistry, HookTrigger},
+    hook_registry::{HookConfig, HookEntry, HookEvent, HookRegistry},
     output_style::OutputStyleLoader,
     settings::{LocalOverrides, ProjectSettings, UserSettings},
     slash_command::SlashCommandLoader,
@@ -130,7 +130,7 @@ fn test_hook_registry_loads_hooks_json() {
     );
 
     let registry = HookRegistry::load(dir.path().join("hooks.json")).unwrap();
-    let pre = registry.hooks_for(HookTrigger::PreToolUse);
+    let pre = registry.hooks_for(HookEvent::PreToolUse);
     assert_eq!(pre.len(), 1);
     assert_eq!(pre[0].matcher, "Bash:*");
 }

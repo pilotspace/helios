@@ -23,35 +23,12 @@ use crate::{ExtensibilityError, Result};
 
 /// Re-export the canonical `HookEvent` from `helios-core`.
 ///
-/// We do NOT re-define it — the 9-variant pinned enum lives in `helios-core`
-/// and is authoritative (D-07).
+/// `HookEvent` is the authoritative 9-variant enum pinned by D-07 against
+/// `claude-code/entrypoints/sdk/coreSchemas.ts:355-383`. It already carries
+/// `Hash + Eq + Copy + Serialize + Deserialize` with `rename_all = "PascalCase"`,
+/// making it a direct drop-in as the `hooks.json` top-level key and `HashMap`
+/// key. No separate `HookTrigger` alias is needed.
 pub use helios_core::hook::HookEvent;
-
-/// The hook lifecycle trigger used as the top-level key in `hooks.json`.
-///
-/// This mirrors the `HookEvent` variants but uses the JSON key names as they
-/// appear in claude-code's `hooks.json` format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-pub enum HookTrigger {
-    /// Before a tool is dispatched.
-    PreToolUse,
-    /// After a tool succeeded.
-    PostToolUse,
-    /// After a tool failed.
-    PostToolUseFailure,
-    /// User submitted a prompt.
-    UserPromptSubmit,
-    /// Session initialized.
-    SessionStart,
-    /// Session stopping.
-    Stop,
-    /// Subagent being spawned.
-    SubagentStart,
-    /// Context about to be compacted.
-    PreCompact,
-    /// Permission request being evaluated.
-    PermissionRequest,
-}
 
 /// A single hook action declaration.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -109,11 +86,11 @@ impl HookConfig {
     }
 }
 
-/// Loaded and indexed hook registry, keyed by [`HookTrigger`].
+/// Loaded and indexed hook registry, keyed by [`HookEvent`].
 ///
 /// Deserialised directly from `hooks.json`.
 pub struct HookRegistry {
-    inner: HashMap<HookTrigger, Vec<HookConfig>>,
+    inner: HashMap<HookEvent, Vec<HookConfig>>,
 }
 
 /// Raw deserialization shape for `hooks.json`.
@@ -154,25 +131,22 @@ impl HookRegistry {
                 reason: e.to_string(),
             })?;
 
-        let mut inner: HashMap<HookTrigger, Vec<HookConfig>> = HashMap::new();
-        inner.insert(HookTrigger::PreToolUse, parsed.pre_tool_use);
-        inner.insert(HookTrigger::PostToolUse, parsed.post_tool_use);
-        inner.insert(
-            HookTrigger::PostToolUseFailure,
-            parsed.post_tool_use_failure,
-        );
-        inner.insert(HookTrigger::UserPromptSubmit, parsed.user_prompt_submit);
-        inner.insert(HookTrigger::SessionStart, parsed.session_start);
-        inner.insert(HookTrigger::Stop, parsed.stop);
-        inner.insert(HookTrigger::SubagentStart, parsed.subagent_start);
-        inner.insert(HookTrigger::PreCompact, parsed.pre_compact);
-        inner.insert(HookTrigger::PermissionRequest, parsed.permission_request);
+        let mut inner: HashMap<HookEvent, Vec<HookConfig>> = HashMap::new();
+        inner.insert(HookEvent::PreToolUse, parsed.pre_tool_use);
+        inner.insert(HookEvent::PostToolUse, parsed.post_tool_use);
+        inner.insert(HookEvent::PostToolUseFailure, parsed.post_tool_use_failure);
+        inner.insert(HookEvent::UserPromptSubmit, parsed.user_prompt_submit);
+        inner.insert(HookEvent::SessionStart, parsed.session_start);
+        inner.insert(HookEvent::Stop, parsed.stop);
+        inner.insert(HookEvent::SubagentStart, parsed.subagent_start);
+        inner.insert(HookEvent::PreCompact, parsed.pre_compact);
+        inner.insert(HookEvent::PermissionRequest, parsed.permission_request);
 
         Ok(Self { inner })
     }
 
     /// Return all hook configs registered for the given trigger.
-    pub fn hooks_for(&self, trigger: HookTrigger) -> &[HookConfig] {
+    pub fn hooks_for(&self, trigger: HookEvent) -> &[HookConfig] {
         self.inner.get(&trigger).map(Vec::as_slice).unwrap_or(&[])
     }
 
@@ -180,7 +154,7 @@ impl HookRegistry {
     ///
     /// Iterates every `PreToolUse` (or the given trigger) config and returns
     /// the union of entries whose matcher fires for `tool_name`.
-    pub fn matching_hooks(&self, trigger: HookTrigger, tool_name: &str) -> Vec<&HookEntry> {
+    pub fn matching_hooks(&self, trigger: HookEvent, tool_name: &str) -> Vec<&HookEntry> {
         self.hooks_for(trigger)
             .iter()
             .filter(|cfg| cfg.matches_tool(tool_name))
@@ -222,6 +196,6 @@ mod tests {
         let p = dir.path().join("hooks.json");
         std::fs::write(&p, "{}").unwrap();
         let registry = HookRegistry::load(&p).unwrap();
-        assert!(registry.hooks_for(HookTrigger::PreToolUse).is_empty());
+        assert!(registry.hooks_for(HookEvent::PreToolUse).is_empty());
     }
 }
