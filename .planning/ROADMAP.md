@@ -439,9 +439,9 @@ Plans:
 | 13. Accessibility & Onboarding | 5/5 | **DONE** (a11y primitives, auto-updater, onboarding, ARIA hardening, contextual tips) | v1.0-alpha | 2026-04-29 |
 | 14a. Workspace Scaffold + Min Artifact VCS | 8/8 | **DONE** (helios-vcs crate + gix backend + diff + WorkspaceService + IPC + ProjectPicker + sidebar toggle + integration) | **v1.0-alpha** | 2026-04-29 |
 | 17a. ConversationId Newtype + Bridge | 5/5 | **DONE** (newtype + Session fields + trait bridges + LunarisPort impl + migration tests) | **v1.0-alpha** | 2026-04-29 |
-| 14b. Full Artifact VCS + ProjectRepoIntel | 0/TBD | Not started — plan needed | v1.0-beta | — |
-| 16. Extensibility Surface | 0/TBD | **Planning** (plan in progress) | v1.0-beta | — |
-| 17b. Recipes 2-5 + Compaction + Drop Bridges | 0/TBD | **Planning** (plan in progress) | v1.0-beta | — |
+| 14b. Full Artifact VCS + ProjectRepoIntel | 6/6 | **DONE** (branch+log, restore+hunks, blame, ProjectRepoIntel scanner, RepoIntelService+IPC w/60s TTL, FileTreePanel intel section) | **v1.0-beta** | 2026-04-29 |
+| 16. Extensibility Surface | 8/8 | **DONE** (helios-skill, helios-extensibility, hook dispatcher, subagent runtime w/4+16 caps, plugin manager+marketplace, skills chip, e2e suite) | **v1.0-beta** | 2026-04-29 |
+| 17b. Recipes 2-5 + Compaction + Drop Bridges | 8/8 | **DONE** (bridge-drop, EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge, LongAct+Subagent compactors, citation chips+MemoryInspector, perf gates+/compact+/unpack) | **v1.0-beta** | 2026-04-29 |
 | 15. Code Intelligence | 0/TBD | Not planned | **v1.1 (demoted)** | — |
 | 18. Office Files & Streaming Polish | 0/TBD | Not planned | **v1.1 (demoted)** | — |
 | 19. Sidecar daemon + Schedules + Telegram | 0/TBD | Not planned (NEW v1.1) | v1.1 | — |
