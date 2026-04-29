@@ -68,6 +68,7 @@ pub struct QueuedTask {
 /// are permitted.  When it is `Some(id)`, only that exact `id` passes.
 ///
 /// Non-whitelisted messages are dropped silently by the caller.
+#[must_use]
 pub fn is_allowed(sender_id: i64, allowed_user_id: Option<i64>) -> bool {
     match allowed_user_id {
         None => true,
@@ -97,11 +98,13 @@ impl std::fmt::Debug for InboundQueue {
 
 impl InboundQueue {
     /// Create a new `InboundQueue` with the default capacity (128).
+    #[must_use]
     pub fn new() -> Arc<Self> {
         Self::with_capacity(DEFAULT_CAPACITY)
     }
 
     /// Create a new `InboundQueue` with a specific capacity.
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Arc<Self> {
         let (tx, rx) = mpsc::channel(capacity);
         Arc::new(Self {
@@ -161,6 +164,7 @@ impl Default for InboundQueue {
 ///
 /// Generates a UUID v7 task ID. Callers must have already applied the
 /// whitelist check with [`is_allowed`].
+#[must_use]
 pub fn make_task(prompt: &str, reply_chat_id: i64, sender_id: i64) -> QueuedTask {
     QueuedTask {
         task_id: Uuid::new_v7(uuid::Timestamp::now(uuid::NoContext)).to_string(),

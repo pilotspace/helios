@@ -98,8 +98,8 @@ pub async fn run_schedule_loop(cancel: CancellationToken) {
                     // last-fired time or epoch) is ≤ now.
                     let reference = sc
                         .last_fired
-                        .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
-                        .unwrap_or_else(|| chrono::DateTime::UNIX_EPOCH.into());
+                        .and_then(chrono::DateTime::from_timestamp_millis)
+                        .unwrap_or(chrono::DateTime::UNIX_EPOCH);
                     next_fire(&sc.cron, reference)
                         .map(|fire| fire <= now)
                         .unwrap_or(false)
@@ -209,8 +209,8 @@ mod tests {
             .filter(|s| {
                 let reference = s
                     .last_fired
-                    .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
-                    .unwrap_or_else(|| chrono::DateTime::UNIX_EPOCH.into());
+                    .and_then(chrono::DateTime::from_timestamp_millis)
+                    .unwrap_or(chrono::DateTime::UNIX_EPOCH);
                 next_fire(&s.cron, reference)
                     .map(|fire| fire <= now)
                     .unwrap_or(false)

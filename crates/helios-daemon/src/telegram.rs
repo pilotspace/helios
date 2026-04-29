@@ -105,8 +105,7 @@ pub fn delete_token() -> TelegramResult<()> {
     let entry = keyring::Entry::new(SERVICE_NAME, TOKEN_KEY)
         .map_err(|e| TelegramError::Keychain(e.to_string()))?;
     match entry.delete_credential() {
-        Ok(()) => Ok(()),
-        Err(keyring::Error::NoEntry) => Ok(()), // idempotent
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()), // idempotent — missing entry is fine
         Err(e) => Err(TelegramError::Keychain(e.to_string())),
     }
 }

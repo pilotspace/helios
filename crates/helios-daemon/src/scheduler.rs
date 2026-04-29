@@ -199,6 +199,20 @@ pub fn schedules_toml_path() -> SchedulerResult<PathBuf> {
         .map_err(|_| SchedulerError::NoHome)
 }
 
+/// Legacy one-shot task shape from `schedules.json` (pre-TOML migration).
+///
+/// Only used by [`ScheduleStore::migrate_from_json`].
+#[derive(Deserialize)]
+struct OldTask {
+    id: String,
+    prompt: String,
+    scheduled_at: i64,
+    created_at: i64,
+    session_id: Option<String>,
+    project_id: Option<String>,
+    result: Option<String>,
+}
+
 /// Persistent schedule store backed by `~/.helios/schedules.toml`.
 ///
 /// All methods are async (atomic write via `.tmp` rename) and return
@@ -358,24 +372,12 @@ impl ScheduleStore {
     /// The old format uses one-shot timestamps (`scheduled_at` Unix ms), not
     /// cron expressions. We import them with a synthetic cron that fires once
     /// (`@once` is not standard; we emit a disabled schedule with the original
-    /// scheduled_at stored in last_fired for human review) and mark the
+    /// `scheduled_at` stored in `last_fired` for human review) and mark the
     /// original JSON as `schedules.json.migrated`.
     async fn migrate_from_json(&mut self, json_path: &PathBuf) -> SchedulerResult<()> {
         let content = tokio::fs::read_to_string(json_path)
             .await
             .map_err(SchedulerError::Io)?;
-
-        // Old format: Vec<ScheduledTask> with id, prompt, scheduled_at, status, etc.
-        #[derive(Deserialize)]
-        struct OldTask {
-            id: String,
-            prompt: String,
-            scheduled_at: i64,
-            created_at: i64,
-            session_id: Option<String>,
-            project_id: Option<String>,
-            result: Option<String>,
-        }
 
         let old_tasks: Vec<OldTask> =
             serde_json::from_str(&content).map_err(|e| SchedulerError::Json(e.to_string()))?;

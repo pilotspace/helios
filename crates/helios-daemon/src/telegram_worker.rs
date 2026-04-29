@@ -135,6 +135,7 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     /// Create a new rate limiter with a minimum gap between sends.
+    #[must_use]
     pub fn new(min_gap: Duration) -> Self {
         Self {
             last_sent: None,
@@ -147,7 +148,7 @@ impl RateLimiter {
         if let Some(last) = self.last_sent {
             let elapsed = last.elapsed();
             if elapsed < self.min_gap {
-                tokio::time::sleep(self.min_gap - elapsed).await;
+                tokio::time::sleep(self.min_gap.saturating_sub(elapsed)).await;
             }
         }
         self.last_sent = Some(Instant::now());
@@ -183,6 +184,7 @@ pub struct CircuitBreaker {
 
 impl CircuitBreaker {
     /// Create a new circuit breaker.
+    #[must_use]
     pub fn new(threshold: usize, window: Duration, cooldown: Duration) -> Self {
         Self {
             threshold,
@@ -507,6 +509,11 @@ async fn route_update(
 /// - `base_url` — override the Telegram API base URL (used in tests).
 /// - `queue` — shared inbound task queue produced by the polling worker and
 ///   consumed by [`run_inbound_consumer`].
+///
+/// # Panics
+///
+/// Panics if the `reqwest` client cannot be built (invalid TLS configuration).
+/// This is considered unrecoverable at startup.
 pub async fn run_worker(
     token: String,
     config: TelegramSettings,
@@ -640,9 +647,10 @@ pub async fn run_inbound_consumer(
                 info!("Inbound consumer cancelled");
                 return;
             }
-            t = queue.recv() => match t {
-                Some(t) => t,
-                None => {
+            t = queue.recv() => {
+                if let Some(t) = t {
+                    t
+                } else {
                     info!("Inbound queue closed, consumer exiting");
                     return;
                 }

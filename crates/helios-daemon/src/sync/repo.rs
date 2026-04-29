@@ -287,51 +287,48 @@ pub async fn debounced_commit_loop(
     loop {
         // Wait for the first change event (or cancellation).
         let first = tokio::select! {
-            _ = cancel.cancelled() => {
+            () = cancel.cancelled() => {
                 debug!("debounced_commit_loop: cancelled");
                 return;
             }
             msg = rx.recv() => {
-                match msg {
-                    Some(p) => p,
-                    None => {
-                        debug!("debounced_commit_loop: sender closed");
-                        return;
-                    }
+                if let Some(p) = msg {
+                    p
+                } else {
+                    debug!("debounced_commit_loop: sender closed");
+                    return;
                 }
             }
         };
 
         debug!(?first, "debounce window started");
-        let mut _pending_paths: Vec<PathBuf> = vec![first];
+        let mut pending_paths: Vec<PathBuf> = vec![first];
 
         // Drain additional events until the debounce window expires.
         // We reset the deadline on each new event received within the window.
         loop {
-            let deadline = tokio::time::Instant::now() + debounce;
             tokio::select! {
-                _ = sleep(debounce) => {
+                () = sleep(debounce) => {
                     // Window expired — fall through to commit.
-                    let _ = deadline;
                     break;
                 }
                 msg = rx.recv() => {
-                    match msg {
-                        Some(p) => {
-                            debug!(?p, "debounce: coalescing");
-                            _pending_paths.push(p);
-                            // Reset deadline: continue draining.
-                            continue;
-                        }
-                        None => break, // sender dropped
+                    if let Some(p) = msg {
+                        debug!(?p, "debounce: coalescing");
+                        pending_paths.push(p);
+                        // Reset deadline: continue draining.
+                    } else {
+                        break; // sender dropped
                     }
                 }
-                _ = cancel.cancelled() => {
+                () = cancel.cancelled() => {
                     debug!("debounced_commit_loop: cancelled mid-window");
                     return;
                 }
             }
         }
+        // pending_paths collected but not consumed here — commit covers all staged changes.
+        let _ = pending_paths;
 
         let home = home_dir.clone();
         match tokio::task::spawn_blocking(move || commit_all_sync(&home)).await {
@@ -388,7 +385,7 @@ pub async fn push_via_cli(home_dir: &Path, remote_url: &str) -> RepoResult<()> {
         result = child.wait_with_output() => {
             result?
         }
-        _ = tokio::time::sleep(Duration::from_secs(PUSH_TIMEOUT_SECS)) => {
+        () = tokio::time::sleep(Duration::from_secs(PUSH_TIMEOUT_SECS)) => {
             return Err(RepoError::PushTimeout);
         }
     };

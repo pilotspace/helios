@@ -9,7 +9,7 @@
 //! 2. Attempt a fast-forward merge of `FETCH_HEAD` into `HEAD`.
 //! 3. If the merge is non-fast-forward:
 //!    - **Structured files** (`*.json`, `*.toml`): read adjacent `.hlc` sidecar
-//!      files (`<name>.hlc`) containing `{ "wall_ms": i64 }`. Higher wall_ms
+//!      files (`<name>.hlc`) containing `{ "wall_ms": i64 }`. Higher `wall_ms`
 //!      wins; the loser is tagged as `helios/conflict/<wall_ms>-<short_sha>`.
 //!    - **Prose files** (`*.md`): leave git's conflict markers in place and emit
 //!      a tracing warning. The Studio Settings → Sync banner reads these.
@@ -114,6 +114,15 @@ fn sidecar_path_for(file_path: &Path) -> PathBuf {
 /// Write an HLC sidecar for `file_path`.
 ///
 /// Used by tests to set up fixture state.
+///
+/// # Errors
+///
+/// Returns an I/O error if the sidecar file cannot be written.
+///
+/// # Panics
+///
+/// Panics if [`HlcSidecar`] cannot be serialized to JSON (should be
+/// impossible given its simple `i64` field).
 pub fn write_hlc(file_path: &Path, wall_ms: i64) -> std::io::Result<()> {
     let sidecar = HlcSidecar { wall_ms };
     let json = serde_json::to_string(&sidecar).expect("serialize HlcSidecar");
@@ -173,8 +182,7 @@ async fn run_git(
         };
         let code = output.status.code().unwrap_or(-1);
         return Err(ConflictError::Git(format!(
-            "git {:?} exit {code}: {stderr}",
-            args
+            "git {args:?} exit {code}: {stderr}"
         )));
     }
 
@@ -300,8 +308,8 @@ pub async fn pull_and_resolve(home_dir: &Path, remote_url: &str) -> ConflictResu
 /// Strategy:
 /// 1. Read the local version's HLC sidecar (`<file>.hlc`) — falls back to
 ///    mtime if absent, or uses `i64::MIN` if neither is available (remote wins).
-/// 2. Read the remote version's HLC sidecar from the FETCH_HEAD tree.
-/// 3. The higher wall_ms wins. The loser is tagged as a
+/// 2. Read the remote version's HLC sidecar from the `FETCH_HEAD` tree.
+/// 3. The higher `wall_ms` wins. The loser is tagged as a
 ///    `helios/conflict/<wall_ms>-<short_sha>` branch.
 /// 4. Write the winning content to disk and stage it with `git add`.
 async fn resolve_structured_conflict(home_dir: &Path, file_path: &Path) -> ConflictResult<()> {
@@ -381,7 +389,7 @@ async fn resolve_structured_conflict(home_dir: &Path, file_path: &Path) -> Confl
     Ok(())
 }
 
-/// Read the HLC sidecar for a path from the FETCH_HEAD tree.
+/// Read the HLC sidecar for a path from the `FETCH_HEAD` tree.
 async fn read_remote_hlc(home_dir: &Path, sidecar_rel_path: &str) -> Option<i64> {
     let output = Command::new("git")
         .current_dir(home_dir)
@@ -401,7 +409,7 @@ async fn read_remote_hlc(home_dir: &Path, sidecar_rel_path: &str) -> Option<i64>
     Some(sidecar.wall_ms)
 }
 
-/// Get the short SHA of FETCH_HEAD.
+/// Get the short SHA of `FETCH_HEAD`.
 async fn get_fetch_head_sha(home_dir: &Path) -> Option<String> {
     let output = Command::new("git")
         .current_dir(home_dir)
@@ -441,7 +449,9 @@ fn mtime_wall_ms(path: &Path) -> Option<i64> {
     let meta = std::fs::metadata(path).ok()?;
     let mtime = meta.modified().ok()?;
     let ms = mtime.duration_since(UNIX_EPOCH).ok()?.as_millis();
-    Some(ms as i64)
+    // Unix epoch ms fits comfortably in i64 for any real-world timestamp;
+    // saturate on the (unreachable) overflow rather than truncating silently.
+    Some(i64::try_from(ms).unwrap_or(i64::MAX))
 }
 
 // ---------------------------------------------------------------------------

@@ -19,7 +19,7 @@
 //! observes the token and exits its loop; the main task joins all workers
 //! before the process exits.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::RwLock;
@@ -172,8 +172,7 @@ impl Daemon {
             let helios_home = self
                 .socket_path
                 .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| PathBuf::from("."));
+                .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
 
             // Init the git repo (idempotent).
             match tokio::task::spawn_blocking({
