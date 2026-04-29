@@ -830,51 +830,322 @@ Adding a new icon requires a design-review entry plus an update to the union typ
 
 ### 6.9 Composite: Cmd-K palette (WF-05)
 
-_FILL: shadcn `<Command>` (cmdk) inside Radix Dialog. Sections actions/conversations/artifacts/skills/settings/agents. Anatomy `[search input][group "Recent"][group "Actions"][group "Conversations"][shortcut hints footer]`. Props open/onOpenChange/initialQuery. Events onSelect(id, kind)→StudioEvent::PaletteAction. Tokens bg-panel + lg shadow + 12px backdrop-blur + radius-lg. A11y role=dialog modal, focus trap, Esc closes returns focus to invoker, arrow keys + Enter; aria-activedescendant for highlighted row. Motion: open emphasized 250ms scale 0.98→1 + opacity. Source `[cVwPm]`._
+**Source**: `[cVwPm]`. **Primitive**: shadcn `<Command>` (cmdk) inside Radix `<Dialog>`. **Used in**: WF-05.
+
+**Anatomy**:
+
+```
+┌─────────────────────────────────────────┐
+│ 🔎 search input                         │
+├─────────────────────────────────────────┤
+│ Recent                                  │
+│   ↳ row · row · row                     │
+│ Actions                                 │
+│   ↳ row · row                           │
+│ Conversations · Artifacts · Skills      │
+│   · Settings · Agents                   │
+├─────────────────────────────────────────┤
+│ ↑↓ navigate   ↵ select   esc close      │
+└─────────────────────────────────────────┘
+```
+
+**Props**: `open: boolean`, `onOpenChange: (b)=>void`, `initialQuery?: string`.
+
+**Events**: `onSelect(id, kind)` → `StudioEvent::PaletteAction { kind, id }`.
+
+**A11y**: `role="dialog"` + `aria-modal="true"`, focus trap, Esc closes and returns focus to invoker. Result list is a virtual `listbox`; arrow keys + Enter; highlighted row mirrored to `aria-activedescendant`.
+
+**Tokens**: `bg-panel` + `shadow-overlay` + 12 px `backdrop-blur` + `--helios-radius-lg`. Selected row uses `bg-accent-weak`. Motion: open emphasized 250 ms scale 0.98 → 1 + opacity 0 → 1 (workhorse).
 
 ### 6.10 Composite: SlashMenu (WF-03)
 
-_FILL: bespoke on Radix Popover anchored to Composer. Triggered by leading `/`. Sections built-in/project/user. Each row `[icon][name][args hint mono][description]`. Props open/anchor/query/onSelect. Events onSelect→insert command into Composer + close. Tokens bg-panel + md shadow + 8px blur + radius-md. A11y role=listbox aria-controls Composer, arrow keys + Enter, Esc returns focus to Composer. Motion: open quick 150ms slide-up 4px + fade. Source `[TWQUy]`._
+**Source**: `[TWQUy]`. **Primitive**: bespoke on Radix `<Popover>` anchored to Composer caret. **Used in**: WF-03.
+
+**Anatomy**:
+
+```
+┌────────────────────────────────────────┐
+│ Built-in                               │
+│  /plan       (intent)   Run plan-only  │
+│  /verify     (artifact) Force verify   │
+│ Project                                │
+│  /deploy     (env)      Project hook   │
+│ User                                   │
+│  /summarize  …          User skill     │
+└────────────────────────────────────────┘
+```
+
+**Props**: `open`, `anchor`, `query`, `onSelect`.
+
+**Events**: `onSelect(command)` → inserts `/<command>` preamble into Composer and closes the popover.
+
+**A11y**: `role=listbox`, `aria-controls` → Composer textarea id; arrow keys move highlight; Enter selects; Esc returns focus to Composer at the caret position.
+
+**Tokens**: `bg-panel` + `shadow-md` + 8 px backdrop-blur + `--helios-radius-md`. Section headers use `text-xs` + `text-fg-secondary`. Motion: open quick 150 ms slide-up 4 px + fade.
 
 ### 6.11 Composite: MentionPicker (WF-04)
 
-_FILL: bespoke on Radix Popover anchored to Composer caret. Triggered by `@`. Sections agents/files/artifacts/conversations/memories. Each row `[icon][name][type label][last-seen HLC]`. Props open/anchor/query/onSelect. Events onSelect→insert mention chip into Composer (renders as MemoryChip when type=memory). Tokens same as SlashMenu but accent-weak header per section. A11y role=listbox, type-ahead filtering, arrow + Enter, Esc cancel. Motion: identical to SlashMenu (quick 150ms). Source `[t4ZDv]`._
+**Source**: `[t4ZDv]`. **Primitive**: bespoke on Radix `<Popover>` anchored at Composer caret. **Used in**: WF-04.
+
+**Anatomy**:
+
+```
+┌────────────────────────────────────────┐
+│ Agents       — analyst · 14:02         │
+│ Files        — README.md · 13:55       │
+│ Artifacts    — chart.tsx (v3) · 12:40  │
+│ Conversations — "Pricing model" · 11:02│
+│ Memories     — episodic · 10:18        │
+└────────────────────────────────────────┘
+```
+
+**Props**: `open`, `anchor`, `query`, `onSelect`.
+
+**Events**: `onSelect(target)` → inserts a mention chip into Composer; if `target.kind === "memory"`, the chip renders as a `MemoryChip` (CL-7), otherwise as a plain reference chip.
+
+**A11y**: `role=listbox`, type-ahead filter, arrow keys + Enter; Tab cycles between section groups; Esc cancels and restores caret.
+
+**Tokens**: same surface as SlashMenu but each section header has a 1 px `accent-weak` underline so groups stay visually distinct under fast filtering. Motion: identical to SlashMenu (quick 150 ms slide-up + fade).
 
 ### 6.12 Composite: BranchTree (WF-07)
 
-_FILL: bespoke. Renders Conversation lineage as a vertical tree: each node = Session, with fork edges as curved connectors (SVG). Variants compact-rail/expanded-pane. States current/historical/incognito-shadow. Anatomy `[node circle][session label][HLC][fork chevron]` per row, edges drawn between parents/forks. Props sessions (SessionMeta[])/currentSessionId/onSelect. Events onSelect→StudioEvent::SessionSwitch; onFork→SessionFork. Tokens accent for current, fg-tertiary for past, agent-purple for incognito. A11y role=tree aria-label=Conversation lineage, vertical arrow keys, Enter to select. Motion: standard 220ms when adding/removing branches. Source `[2eqZZ]`._
+**Source**: `[2eqZZ]`. **Primitive**: bespoke (SVG edges + node rows). **Used in**: WF-07. Maps to `ConversationId` lineage from ADR-0003.
+
+**Anatomy**:
+
+```
+● main · 14:02                  ← current Session
+│
+├─● fork "regression" · 13:48   ← child Session, same Conversation
+│ │
+│ └─● incognito · 13:55         ← shadow stripe (no Episodes persisted)
+│
+└─● fork "v2 prompt" · 13:30
+```
+
+Each node = one Session; edges = fork relationships drawn as quadratic-bezier curves.
+
+**Props**: `sessions: SessionMeta[]`, `currentSessionId: SessionId`, `onSelect: (id) => void`, `onFork: (parentId) => void`, `variant: "rail" | "pane"`.
+
+**Events**: `onSelect` → `StudioEvent::SessionSwitch { sessionId }`; `onFork` → `StudioEvent::SessionFork { parentSessionId }`. Note: ConversationId stays the same on fork; SessionId changes (ADR-0003).
+
+**A11y**: `role=tree` `aria-label="Conversation lineage"`, rows are `treeitem` with `aria-level`. Up/Down arrows move between visible nodes; Left collapses; Right expands; Enter selects.
+
+**Tokens**: current Session node = `accent` filled circle; historical = `fg-tertiary` outlined; incognito = `agent-purple` filled with diagonal-stripe pattern. Edge stroke `border-strong` 1.5 px. Motion: branch add/remove standard 220 ms — node scales in 0.6 → 1; reduced-motion → opacity-only.
 
 ### 6.13 Composite: ArtifactTabStrip (WF-08)
 
-_FILL: bespoke composing CL-6 ArtifactTab. Horizontal scrollable strip with overflow chevron + dropdown of hidden tabs. Sticky `+` to spawn from current message context. Props tabs (ArtifactTabModel[])/activeId/onSelect/onClose/onReorder. States no-overflow/overflow-left/overflow-right/dragging-reorder. Events onReorder→StudioEvent::ArtifactReorder; onOverflowOpen→popover. Tokens border-subtle bottom hairline; active tab gets accent underline 2px. A11y role=tablist aria-orientation=horizontal; left/right arrow cycles; Home/End jump; reorder via Cmd-arrow. Motion: standard 220ms slide-into-view on activate; quick 150ms tab close fade. Source `[wTVIh]`._
+**Source**: `[wTVIh]`. **Primitive**: bespoke composing CL-6 ArtifactTab; `ResizeObserver` for overflow detection. **Used in**: WF-08.
+
+**Anatomy**:
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ ‹ [tab][tab][tab][active]…[tab]  ›  ⋯ overflow  +        │
+└──────────────────────────────────────────────────────────┘
+```
+
+**Props**: `tabs: ArtifactTabModel[]`, `activeId`, `onSelect`, `onClose`, `onReorder`.
+
+**States**: no-overflow / overflow-left / overflow-right / both / dragging-reorder.
+
+**Events**: `onSelect/onClose` → as CL-6; `onReorder(from, to)` → `StudioEvent::ArtifactReorder`; overflow chevron opens a popover listing hidden tabs.
+
+**A11y**: `role=tablist` `aria-orientation="horizontal"`. Left/Right arrow cycles tabs; Home/End jump to ends. Cmd-Shift-Left/Right reorders the active tab (announces "moved to position N" via polite live region). Middle-click and Cmd-W close the active tab.
+
+**Tokens**: bottom 1 px `border-subtle` hairline acts as the strip baseline; active tab's 2 px `accent` underline replaces this hairline locally. Overflow chevron `bg-bg-hover` on hover. Motion: scroll-into-view standard 220 ms on activate; tab close quick 150 ms fade-out + width-collapse.
 
 ### 6.14 Composite: VersionTimeline (WF-11)
 
-_FILL: bespoke. Vertical timeline of an Artifact's VersionRefs (gitoxide commit oids). Each entry `[HLC | semantic description | author=Session | toggle preview]` with diff dot indicator. Props artifactId/versions (VersionRef[])/onCheckout/onCompare/onCheckpointRestore. States idle/comparing/checked-out-historical. Events onCheckout→StudioEvent::ArtifactCheckout; onCompare→side-by-side WF-09. Tokens accent dot on HEAD, success on passing-verify versions, error on failed-verify. A11y role=feed aria-busy on stream, vertical arrow keys, Enter checkout. Motion: standard 220ms expand/collapse preview; emphasized 350ms on checkout swap. Source `[bkdzx]`._
+**Source**: `[bkdzx]`. **Primitive**: bespoke (gitoxide commit log). **Used in**: WF-11, WF-19.
+
+**Anatomy**:
+
+```
+● HEAD · 14:02 · "fix off-by-one"   ✓ verified
+│       ↳ Session: planner-α
+○ v3   · 13:48 · "add edge case"    ✗ failed
+│       ↳ Session: executor-β
+○ v2   · 13:30 · "initial draft"    — skipped
+```
+
+**Props**: `artifactId`, `versions: VersionRef[]`, `onCheckout`, `onCompare`, `onCheckpointRestore`.
+
+**States**: idle / comparing (two picked) / checked-out-historical (HEAD≠tip).
+
+**Events**: `onCheckout(versionRef)` → `StudioEvent::ArtifactCheckout`; `onCompare(left, right)` → opens WF-09 sxs diff; `onCheckpointRestore` → `[v1.1-elastic]` no-op in v1.0.
+
+**A11y**: `role=feed` (when streaming new commits), `aria-busy` while engine writes. Vertical arrow keys move highlight; Enter checks out; Shift-Enter adds to comparison set.
+
+**Tokens**: dot — `accent` on HEAD, `success` on passing-verify, `error` on failed-verify, `border-strong` on skipped. Connecting line `border-subtle` 1 px. Motion: preview expand/collapse standard 220 ms; checkout swap emphasized 350 ms (artifact pane crossfade).
 
 ### 6.15 Composite: ArtifactGallery (WF-12)
 
-_FILL: bespoke grid of `<Card>` thumbnails — one per Artifact in the Project. Filters by Artifact kind chip row (md/code/diagram/svg/sheet/slides/pdf/notebook/mermaid). Sort by recent/edited/pinned. Anatomy card `[kind icon][title][last-edit HLC][version count][thumb]`. Props artifacts (ArtifactSummary[])/filter/sort/onOpen. Events onOpen→ArtifactFocus; onPin→pin chip top of strip. Tokens bg-raised cards with border-subtle; hover lifts to shadow-md. A11y role=grid aria-rowcount, arrow keys 2D navigation. Motion: stagger fade-up 80ms × index on first paint, capped at 12. Source `[wRpqS]`._
+**Source**: `[wRpqS]`. **Primitive**: bespoke grid of shadcn `<Card>`. **Used in**: WF-12 (Project home).
+
+**Anatomy** (each card):
+
+```
+┌───────────────────────┐
+│  [kind-icon] title    │
+│  ┌─────────────────┐  │
+│  │ thumbnail       │  │
+│  └─────────────────┘  │
+│  v3 · 14:02           │
+└───────────────────────┘
+```
+
+**Props**: `artifacts: ArtifactSummary[]`, `filter: KindFilter[]`, `sort: "recent" | "edited" | "pinned"`, `onOpen`, `onPin`.
+
+**Events**: `onOpen(artifactId)` → `StudioEvent::ArtifactFocus`; `onPin(artifactId)` → pin chip moves to top of strip.
+
+**A11y**: `role=grid` with `aria-rowcount` / `aria-colcount`. Arrow keys do 2-D navigation; Home/End jump to row ends; Page-Up/Down jump rows.
+
+**Tokens**: cards `bg-raised` + 1 px `border-subtle`; hover lifts to `shadow-md` and `border-strong`. Pinned cards get a 2 px `accent` top edge. Filter chip row uses CL-5 Badges. Motion: first paint staggers fade-up at 80 ms × index, capped at 12 (no longer than ~960 ms total even with 100 cards).
 
 ### 6.16 Composite: SettingsHome (WF-30)
 
-_FILL: shadcn `<Tabs>` (vertical) + `<Form>` panes. Tabs: General / Providers / Models / Memory / Skills / Hooks / Plugins / Output styles / Agents / Permissions / About. Each pane uses react-hook-form + zod schema → settings.toml writeback through `commands::settings_update`. States dirty/saving/saved/error. Events onSave→StudioEvent::SettingsSaved. Tokens left rail bg-panel; pane bg-deep. A11y role=tablist vertical orientation, aria-controls→panel id, focus moves into pane on Tab. Cascade indicator: each field shows source icon (user/project/local/session). Source `[KYqLz]`._
+**Source**: `[KYqLz]`. **Primitive**: shadcn `<Tabs>` (vertical) + shadcn `<Form>` (react-hook-form + zod). **Used in**: WF-30, WF-18, WF-24, WF-25.
+
+**Anatomy**:
+
+```
+┌──────────────┬────────────────────────────────┐
+│ General      │ Pane content                   │
+│ Providers ◀  │  ┌──────────────────────────┐  │
+│ Models       │  │ Field [user]            │  │
+│ Memory       │  │ Field [project]         │  │
+│ Skills       │  │ Field [local]           │  │
+│ Hooks        │  └──────────────────────────┘  │
+│ Plugins      │                                │
+│ Output styles│  [Cancel]            [Save]    │
+│ Agents       │                                │
+│ Permissions  │                                │
+│ About        │                                │
+└──────────────┴────────────────────────────────┘
+```
+
+**Props**: `activeTab`, `onTabChange`, `onSave`. Each pane has its own zod schema and writes back via `commands::settings_update`.
+
+**States**: clean / dirty / saving / saved / error.
+
+**Events**: `onSave(tab, payload)` → `StudioEvent::SettingsSaved { tab, scope }`.
+
+**A11y**: `role=tablist` `aria-orientation="vertical"`. Tabs map to panels via `aria-controls`. Tab key from rail enters the pane focus order. Each field has visible label + `aria-describedby` for the cascade-source hint.
+
+**Tokens**: left rail `bg-panel`; pane `bg-deep`; active tab gets a 2 px `accent` left strip. Cascade indicator: small icon next to each field — `<User>` user-level, `<Folder>` project-level, `<HardDrive>` local-level, `<Circle>` session-only — colored `fg-secondary`. Motion: tab switch quick 180 ms underline slide; pane content crossfade quick 150 ms.
 
 ### 6.17 Composite: ProviderGrid (WF-24)
 
-_FILL: shadcn `<Card>` grid, 3-column at ≥1024 / 2 at 768-1024 / 1 below. One Card per Provider (Anthropic / OpenAI / Gemini / Ollama / vLLM / OpenAI-compat). Card anatomy `[logo][provider name][BYOK status][model count chip][edit]`. States missing-key / configured / error / verifying. Props providers (ProviderConfig[])/onConfigure/onTest. Events onConfigure→opens BYOK form (keychain ref only); onTest→Provider-ping with Recall on success/fail. Tokens success border on configured, error border on key-fail. A11y role=region aria-label="Providers", Tab order top-row→bottom-row. Source `[uUiJE]`._
+**Source**: `[uUiJE]`. **Primitive**: shadcn `<Card>` grid (responsive). **Used in**: WF-24.
+
+**Anatomy** (per provider card):
+
+```
+┌─────────────────────────────┐
+│  [logo]  Anthropic          │
+│          ✓ Configured       │
+│  ┌───────────────────────┐  │
+│  │ 5 models  · ping 142ms│  │
+│  └───────────────────────┘  │
+│         [Edit]  [Test]      │
+└─────────────────────────────┘
+```
+
+Layout: 3-col `≥1024 px` / 2-col `768–1023` / 1-col `<768`.
+
+**Props**: `providers: ProviderConfig[]`, `onConfigure`, `onTest`.
+
+**States**: missing-key / verifying / configured / error.
+
+**Events**: `onConfigure(providerId)` → opens BYOK form storing only a keychain reference (never plaintext); `onTest(providerId)` → Provider-ping with retry; success/failure both write a Recall episode.
+
+**A11y**: container `role=region` `aria-label="Providers"`. Tab order traverses the visual grid row-by-row (DOM matches grid). Each card is a region with `aria-labelledby` → provider name.
+
+**Tokens**: card `bg-raised` + 1 px `border-subtle`; configured = 1 px `success` left strip; error = 1 px `error` border + warning icon. Logo color = currentColor (provider-monochrome). Motion: ping result quick 150 ms badge crossfade.
 
 ### 6.18 Composite: ModelPicker (WF-25)
 
-_FILL: shadcn `<Select>` with custom item rows. Modes single / two-tier (Planner+Executor). Each row `[provider logo][model id mono][context window][$ in/out per Mtok][latency badge]`. Props value/onChange/role (planner|executor|single)/availableModels. Events onChange→StudioEvent::ModelChanged. States loading-from-Provider/empty/error. Tokens accent-weak active row; agent-purple chip on planner; agent-blue on executor. A11y role=combobox aria-expanded, listbox uses arrow + Enter; two-tier mode renders two stacked Selects with linked aria-describedby. Source `[KAxQ4]`._
+**Source**: `[KAxQ4]`. **Primitive**: shadcn `<Select>` with custom row renderer. **Used in**: WF-25, Composer model pill, Settings → Models.
+
+**Anatomy** (each row):
+
+```
+[logo] claude-opus-4-7      200k  $15/$75   ~340ms
+[logo] claude-haiku-4-5     200k   $1/$5    ~110ms
+```
+
+**Modes**: `single` (one Select) or `two-tier` (two stacked Selects: Planner + Executor) per `TwoTierModel<P,E>`.
+
+**Props**: `value`, `onChange`, `role: "planner" | "executor" | "single"`, `availableModels`.
+
+**States**: loading-from-Provider / empty (no providers configured) / error / ready.
+
+**Events**: `onChange(modelId, role)` → `StudioEvent::ModelChanged { role, modelId }`.
+
+**A11y**: trigger `role=combobox` `aria-expanded`; listbox uses arrow keys + Enter. In two-tier mode, the two Selects share an `aria-describedby` linking to a "Two-tier orchestration: Planner directs Plan/Reflect; Executor handles Act" hint.
+
+**Tokens**: active row `bg-accent-weak`; planner chip uses `agent-purple` border; executor chip uses `agent-blue`. Pricing values render `font-mono`. Latency badge color: `success` <200 ms, `warning` 200–500 ms, `error` >500 ms. Motion: dropdown open quick 180 ms slide + fade.
 
 ### 6.19 Composite: SubagentOverlay (CH-3)
 
-_FILL: bespoke overlay (fixed bottom-right). Stacked cards, one per active Subagent child Session. Card anatomy `[avatar/agent name][running phase pill][elapsed time][cancel]`. Props subagents (SubagentSummary[])/onFocus/onCancel. Events onFocus→StudioEvent::SubagentFocus; onCancel→cooperative cancellation token. States running/complete/cancelling/failed. Tokens bg-raised + lg shadow + agent-purple accent strip. A11y role=region aria-label="Active subagents", aria-live=polite per card append/remove. Motion: emphasized 320ms slide-in-from-right + spring. Source `[tyqB2]`._
+**Source**: `[tyqB2]`. **Primitive**: bespoke overlay (`position: fixed`, bottom-right). **Used in**: WF-21 long-running flows; surfaces during Subagent dispatch.
+
+**Anatomy**:
+
+```
+                                ┌─────────────────────┐
+                                │ ◉ analyst-α    Act  │
+                                │ 00:42                │
+                                │            [Cancel]  │
+                                └─────────────────────┘
+                                ┌─────────────────────┐
+                                │ ◉ scout-β     Plan  │
+                                │ 00:08                │
+                                │            [Cancel]  │
+                                └─────────────────────┘
+```
+
+**Props**: `subagents: SubagentSummary[]`, `onFocus`, `onCancel`.
+
+**States** (per card): running / complete / cancelling / failed.
+
+**Events**: `onFocus(subagentId)` → `StudioEvent::SubagentFocus`; `onCancel(subagentId)` → cooperative cancellation token (signals child Session, does not kill).
+
+**A11y**: container `role=region` `aria-label="Active subagents"` `aria-live="polite"` so card append/remove is announced. Each card is a Tab stop with two interior buttons (Focus, Cancel).
+
+**Tokens**: card `bg-raised` + `shadow-lg` + 2 px `agent-purple` left strip. Running phase pill uses CL-5 with `pulse` set. Cancelling fades the pill to `warning`. Motion: slide-in-from-right emphasized 320 ms with hero easing (gentle overshoot); slide-out quick 180 ms; reduced-motion → opacity-only.
 
 ### 6.20 Composite: PermissionModeCycle (WF-22)
 
-_FILL: bespoke pill in TitleBar. Cycles through 4 modes: ask (read+plan only), edit (writes scoped to Project), agent (full tool access), yolo (no permission prompts). Anatomy `[lock-icon][mode label][chevron]`. Props mode/onChange. Events onChange→StudioEvent::PermissionModeChanged + persists to Session override. States with token color: ask=neutral, edit=agent-blue, agent=accent, yolo=warning. A11y role=button aria-pressed false, click + Tab/Shift-Tab cycles, Esc cancels in-flight prompt. Motion: quick 150ms color crossfade on cycle. Source `[uJLRR]`._
+**Source**: `[uJLRR]`. **Primitive**: bespoke pill in TitleBar. **Used in**: WF-22.
+
+**Anatomy**:
+
+```
+┌──────────────────────────┐
+│ 🔒 ask  ▾                │
+└──────────────────────────┘
+```
+
+**Modes** (cycle order):
+
+| Mode | Capability | Token color |
+|---|---|---|
+| `ask` | Read + Plan only; every tool call prompts | neutral |
+| `edit` | Writes scoped to Project root only | `agent-blue` |
+| `agent` | Full tool access incl. Bash | `accent` |
+| `yolo` | No permission prompts; PreToolUse hook auto-approves | `warning` |
+
+Default: `edit` per blueprint behavioral rule (resolves §8 finding).
+
+**Props**: `mode`, `onChange`.
+
+**Events**: `onChange(mode)` → `StudioEvent::PermissionModeChanged { mode }` → persists as Session-scope override (cascade).
+
+**A11y**: `role=button`, click cycles forward; Shift-click cycles backward; Esc cancels any in-flight permission prompt that the cycle implicitly approves. First entry into `yolo` triggers a confirm dialog with `aria-modal=true`.
+
+**Tokens**: pill background = mode color at 12 % opacity; border = mode color at 100 %; icon swap (`lock` → `unlock` → `unlock` + dot → `alert-triangle`). Motion: quick 150 ms color crossfade on cycle.
 
 ---
 
