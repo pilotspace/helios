@@ -1443,27 +1443,105 @@ Each of the five v1.0 Recipes (scratchpad, episodic, digest, artifact-history, p
 
 ### 7.19 WF-19 Bi-temporal time-travel `[v1.1-elastic]`
 
-_FILL: stateDiagram-v2. States Now → AsOfPicker(HLC scrubber) → ReadOnlyReplay → ResumeFromAsOf(fork). Caption: `[v1.1-elastic]` — full UX deferred; v1.0 ships read-only as-of replay surfaced from MemoryChip + History rail; resume-from-as-of forks deferred. Source `[7qjBj]`._
+**Source**: `[7qjBj]`. **Trigger**: "Open in time-travel" from MemoryChip (WF-16) or History rail. **Surface**: full-window read-only replay. **Status**: `[v1.1-elastic]`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Now
+  Now --> AsOfPicker: open time-travel
+  AsOfPicker --> ReadOnlyReplay: pick HLC
+  ReadOnlyReplay --> Now: exit
+  ReadOnlyReplay --> ResumeFork: [v1.1] fork
+```
+
+`[v1.1-elastic]` — full UX deferred. v1.0 ships **read-only as-of replay** surfaced from MemoryChip popover and the History rail: pick an HLC and the chat re-renders the Conversation as it existed at that time-point per Lunaris bi-temporal recall. The Composer is disabled in this mode; banner reads "Viewing as of <HLC>". Resume-from-as-of forks (creating a new Session branched from a historical HLC) await Lunaris API maturity and ship in v1.1.
 
 ### 7.20 WF-20 Incognito mode
 
-_FILL: flowchart LR. Nodes: ToggleIncognito → IndicatorBanner → SessionStart(no-persist) → AutoExpireOnClose. Caption: 3 lines on isolation contract (no Episode writes; in-memory only), banner styling (agent-purple stripe), exit confirmation prevents accidental save. Source `[69dXY]`._
+**Source**: `[69dXY]`. **Trigger**: Cmd-K → "New Incognito Session" or TitleBar incognito toggle. **Surface**: chat surface with persistent banner. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  T[Toggle Incognito] --> B[Indicator Banner shown]
+  B --> SS[Session Start no-persist]
+  SS --> X[Conversation closes]
+  X --> AE[Auto-expire in-memory state]
+```
+
+Incognito Sessions write **zero** Episodes. The Scratchpad is in-memory only; nothing is sent to `MemoryPort::write`. The persistent banner uses `agent-purple` stripe + lock icon and is announced once on creation via polite live region. Closing the conversation prompts an exit confirmation if there's any uncommitted state, then auto-expires; reopening creates a fresh incognito Session, never restores prior state.
 
 ### 7.21 WF-21 Long-running agent
 
-_FILL: sequenceDiagram. Actors User / Studio / Engine / Watchdog / Sandbox. Trace: prompt submit → Plan stream → :ping keepalive 15s → Verify launch → Sandbox exec → cancel-arm via Composer Stop. Caption: 3 lines on StreamWatchdog 45s timeout, cooperative cancellation token propagation, Subagent overlay surfacing during long runs. Source `[N4c4O]`._
+**Source**: `[N4c4O]`. **Trigger**: long-running prompt (e.g. multi-step Verify with sandbox exec). **Surface**: chat + SubagentOverlay + Composer Stop. **Status**: v1.0.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant S as Studio
+  participant E as Engine
+  participant W as Watchdog
+  participant SB as Sandbox
+  U->>S: PromptSubmit
+  S->>E: dispatch
+  E-->>S: Plan stream (TokenChunks)
+  loop every 15s
+    E-->>S: :ping keepalive
+  end
+  E->>SB: Verify exec
+  SB-->>E: TestReport
+  E-->>S: PhaseTransition (Verify→Reflect)
+  U->>S: Stop click
+  S->>E: cancel token
+  E->>SB: cooperative cancel
+```
+
+`StreamWatchdog` enforces a 45 s idle timeout per `EngineEvent` arrival; absent traffic for >45 s triggers a hung-stream alert (zero false positives required on 10 k chaos runs per CLAUDE.md). The `:ping` keepalive every 15 s keeps the channel hot and resets the watchdog. User clicks Composer Stop → `StudioEvent::Cancel` → engine flips its `CancellationToken`; sandbox honors it cooperatively (in-flight tool call completes, then unwinds). SubagentOverlay surfaces any child Sessions spawned during the run.
 
 ### 7.22 WF-22 Permission mode cycle
 
-_FILL: stateDiagram-v2. States ask → edit → agent → yolo → ask. Caption: 3 lines on cycle (TitleBar pill click), per-mode rule changes (yolo skips PreToolUse hook prompts), warn dialog on yolo first-entry. Source `[uJLRR]`._
+**Source**: `[uJLRR]`. **Trigger**: TitleBar PermissionModeCycle pill click. **Surface**: TitleBar + scope-affected tool calls. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  ask --> edit: click
+  edit --> agent: click
+  agent --> yolo: click + confirm
+  yolo --> ask: click
+```
+
+Cycling forward steps through `ask → edit → agent → yolo → ask`. Per-mode hook rules: `ask` runs PreToolUse with permission prompts on every tool; `edit` allows writes scoped to Project root; `agent` enables full tool access; `yolo` auto-approves all PreToolUse prompts. First entry into `yolo` triggers a confirm dialog with "I understand — enable yolo" and a 3-second pre-press lock to prevent accidental enabling.
 
 ### 7.23 WF-23 Checkpoint rewind `[v1.1-elastic]`
 
-_FILL: stateDiagram-v2. States Checkpointing → Rewind(pickCheckpoint) → ConfirmDestructive → ApplyRewind. Caption: `[v1.1-elastic]` — v1.0 ships read-only listing in PhaseGroup; destructive rewind UX deferred. Source `[3NsuQ]`._
+**Source**: `[3NsuQ]`. **Trigger**: PhaseGroup checkpoint chevron. **Surface**: PhaseGroup expanded + confirm dialog. **Status**: `[v1.1-elastic]`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Checkpointing
+  Checkpointing --> Listing: open chevron
+  Listing --> PickCheckpoint: highlight
+  PickCheckpoint --> ConfirmDestructive: [v1.1] click rewind
+  ConfirmDestructive --> ApplyRewind: confirm
+  ApplyRewind --> [*]
+```
+
+`[v1.1-elastic]` — destructive rewind UX is deferred. v1.0 ships **read-only listing** in the PhaseGroup expanded state: each phase shows its checkpoint with HLC, summary, and verify outcome. Users can read but not act. The destructive rewind path (collapse the conversation back to a checkpoint, discarding intermediate Episodes) requires careful tombstone semantics under bi-temporal recall and is deferred to v1.1.
 
 ### 7.24 WF-24 BYOK provider grid
 
-_FILL: flowchart LR. Nodes: ProviderCard → ConfigureForm → KeychainStore → PingTest → ConfiguredBadge. Caption: 3 lines on tauri-plugin-keychain reference-only writeback, never plaintext, ping with 4s timeout + circuit breaker on repeated 401s. Source `[uUiJE]`._
+**Source**: `[uUiJE]`. **Trigger**: ProviderGrid card "Configure" / "Test". **Surface**: BYOK form modal + ping result toast. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  PC[Provider Card] --> CF[Configure Form]
+  CF --> KS[Keychain Store ref-only]
+  KS --> PT[Ping Test 4s timeout]
+  PT -->|ok| CB[Configured Badge + Recall write]
+  PT -->|fail| CF
+  PT -->|3x 401| CB2[Circuit-break + lock form]
+```
+
+The form writes via `tauri-plugin-keychain`, storing only an opaque reference (never plaintext) — settings.toml records the keychain ref, not the secret. ProviderPing has a 4 s timeout and uses an exponential-backoff circuit breaker: 3 consecutive 401s within 60 s lock the form for 5 min and write a Recall episode flagging the provider. Successful ping writes a positive Recall episode and stamps the configured badge.
 
 ### 7.25 WF-25 Model picker dropdown
 
