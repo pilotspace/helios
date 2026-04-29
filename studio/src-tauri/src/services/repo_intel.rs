@@ -126,10 +126,10 @@ impl RepoIntelService {
         // Fast path: cache hit within TTL.
         {
             let guard = self.cache.read().await;
-            if let Some(entry) = guard.as_ref() {
-                if entry.at.elapsed() < CACHE_TTL {
-                    return Ok(entry.response.clone());
-                }
+            if let Some(entry) = guard.as_ref()
+                && entry.at.elapsed() < CACHE_TTL
+            {
+                return Ok(entry.response.clone());
             }
         }
 

@@ -411,28 +411,28 @@ pub fn run() -> Result<(), tauri::Error> {
                 ];
                 let mut any_configured = false;
                 for (env_var, provider_id) in env_providers {
-                    if let Ok(key) = std::env::var(env_var) {
-                        if !key.is_empty() {
-                            if let Err(e) = keychain_arc.set_key(provider_id, &key) {
-                                tracing::warn!(
-                                    target: "helios-studio::env",
-                                    "failed to store {env_var} in keychain: {e}"
-                                );
-                                continue;
-                            }
-                            let mut store = models_arc.write().await;
-                            store.set_has_key(provider_id, true);
-                            store.update_status(
-                                provider_id,
-                                crate::services::model_config::ProviderStatus::Active,
-                            );
-                            tracing::info!(
+                    if let Ok(key) = std::env::var(env_var)
+                        && !key.is_empty()
+                    {
+                        if let Err(e) = keychain_arc.set_key(provider_id, &key) {
+                            tracing::warn!(
                                 target: "helios-studio::env",
-                                provider = provider_id,
-                                "auto-configured from {env_var}"
+                                "failed to store {env_var} in keychain: {e}"
                             );
-                            any_configured = true;
+                            continue;
                         }
+                        let mut store = models_arc.write().await;
+                        store.set_has_key(provider_id, true);
+                        store.update_status(
+                            provider_id,
+                            crate::services::model_config::ProviderStatus::Active,
+                        );
+                        tracing::info!(
+                            target: "helios-studio::env",
+                            provider = provider_id,
+                            "auto-configured from {env_var}"
+                        );
+                        any_configured = true;
                     }
                 }
                 // Notify frontend to refresh provider list

@@ -481,13 +481,13 @@ pub async fn send_message(
     };
 
     // --- Custom instructions from frontend settings -----------------------
-    if let Some(instructions) = &custom_instructions {
-        if !instructions.is_empty() {
-            if !system_instruction.is_empty() {
-                system_instruction.push_str("\n\n");
-            }
-            system_instruction.push_str(instructions);
+    if let Some(instructions) = &custom_instructions
+        && !instructions.is_empty()
+    {
+        if !system_instruction.is_empty() {
+            system_instruction.push_str("\n\n");
         }
+        system_instruction.push_str(instructions);
     }
 
     // --- Memory auto-recall (GAP-B2: thesis-critical) --------------------
