@@ -1153,27 +1153,102 @@ Default: `edit` per blueprint behavioral rule (resolves §8 finding).
 
 ### 7.1 WF-01 First-launch (BYOK / Pro trial)
 
-_FILL: flowchart LR. Trigger first launch with no `~/.helios/settings.json`. Nodes: Welcome → BYOK-or-Pro choice → KeychainStore → ProviderTest → Project picker → empty SessionStart. Caption: 3 lines tying CTAs to Tauri keychain commands and provider-ping fallback. Source `[SigW6]`._
+**Source**: `[SigW6]`. **Trigger**: first launch with no `~/.helios/settings.json`. **Surface**: Welcome modal + BYOK form. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  W[Welcome] --> C{BYOK or Pro?}
+  C -->|BYOK| K[KeychainStore]
+  C -->|Pro trial| T[Pro Token Fetch]
+  K --> P[ProviderPing]
+  T --> P
+  P -->|ok| PR[Project Picker]
+  P -->|fail| K
+  PR --> S[Empty SessionStart]
+```
+
+User picks BYOK or Pro trial; the keychain command (`tauri-plugin-keychain`) stores only a reference, never plaintext. ProviderPing runs with a 4 s timeout and falls back into the form on 401/timeout. Successful ping advances to the Project picker, which initializes a new `SessionId` under a fresh `ConversationId` and emits `EngineEvent::SessionStarted`.
 
 ### 7.2 WF-02 Empty state — suggestion chips
 
-_FILL: flowchart LR. Empty Conversation surface, suggestion chip row pulls from ProjectKnowledge recipe (recent intents) + global cold-starts. Nodes: Empty → ChipPress → PromptPrefill → Submit. Caption: 3 lines on hot-path selection criteria, focus-first chip, keyboard cycle. Source `[yzeGC]`._
+**Source**: `[yzeGC]`. **Trigger**: new Conversation with no messages. **Surface**: Chat canvas. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  E[Empty Conversation] --> R[Recall ProjectKnowledge]
+  R --> CR[Suggestion chip row]
+  CR --> CP[Chip Press]
+  CP --> PF[Prompt Prefill]
+  PF --> SU[PromptSubmit]
+```
+
+The chip row blends 3 hot suggestions from the ProjectKnowledge recipe (recent intents in the same Project) with 2 global cold-starts (e.g. "Summarize this codebase"). First chip auto-focuses on mount; left/right arrows cycle. Pressing a chip writes the suggestion text into the Composer (does not auto-submit) and emits `StudioEvent::SuggestionAccepted` for the engine to log as ProjectKnowledge feedback.
 
 ### 7.3 WF-03 Slash menu
 
-_FILL: stateDiagram-v2. States Idle → SlashOpen → Filtering → Selected → Inserted → Idle (Esc → Idle). Caption: 3 lines on / trigger, type-ahead filter against built-in/project/user command lists, Enter inserts as command preamble. Source `[TWQUy]`._
+**Source**: `[TWQUy]`. **Trigger**: leading `/` in Composer. **Surface**: SlashMenu popover. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> SlashOpen: type "/"
+  SlashOpen --> Filtering: type chars
+  Filtering --> Selected: ↑/↓
+  Selected --> Inserted: Enter
+  Inserted --> Idle
+  SlashOpen --> Idle: Esc
+  Filtering --> Idle: Esc
+```
+
+Typing `/` at the Composer caret opens the popover anchored to the caret. Type-ahead filters across three command sources (built-in, project, user); arrow keys move highlight; Enter inserts `/<command>` as a Composer preamble and closes the popover. Esc cancels and returns focus to the Composer at the caret position; no event fires.
 
 ### 7.4 WF-04 @-mention picker
 
-_FILL: stateDiagram-v2. States Idle → MentionOpen → SectionPick(agents/files/artifacts/conversations/memories) → ResolveTarget → InsertChip → Idle. Caption: 3 lines on `@` trigger, async section resolution from MemoryPort + filesystem, Tab cycles section. Source `[t4ZDv]`._
+**Source**: `[t4ZDv]`. **Trigger**: `@` in Composer. **Surface**: MentionPicker popover. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> MentionOpen: type "@"
+  MentionOpen --> SectionPick: Tab
+  SectionPick --> ResolveTarget: ↑/↓ + Enter
+  ResolveTarget --> InsertChip
+  InsertChip --> Idle
+  MentionOpen --> Idle: Esc
+```
+
+`@` opens the picker with sections agents / files / artifacts / conversations / memories resolved asynchronously (MemoryPort for memory + conversations, filesystem for files, registry for agents/artifacts). Tab cycles the active section; arrow keys + Enter resolve the target and insert a typed chip — memories render as `MemoryChip` (CL-7), others as a generic reference chip. Esc cancels and clears the `@` trigger character.
 
 ### 7.5 WF-05 Cmd-K palette
 
-_FILL: stateDiagram-v2. States Hidden → Open(no-query) → Filtering → ActionDispatch → Hidden. Sections: actions / conversations / artifacts / skills / settings / agents. Caption: 3 lines on global Cmd-K, focus-restore on close, action-dispatch returns StudioEvent::PaletteAction with kind+id. Source `[cVwPm]`._
+**Source**: `[cVwPm]`. **Trigger**: Cmd/Ctrl-K from anywhere. **Surface**: modal palette overlay. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Hidden
+  Hidden --> Open: Cmd-K
+  Open --> Filtering: type
+  Filtering --> ActionDispatch: Enter
+  ActionDispatch --> Hidden
+  Open --> Hidden: Esc
+  Filtering --> Hidden: Esc
+```
+
+Cmd-K opens a modal `<Dialog>` containing the cmdk Command. Sections: actions, conversations, artifacts, skills, settings, agents. On open, the previously-focused element is recorded; on close (Esc, backdrop click, or selection), focus returns to the recorded element. Selecting a row emits `StudioEvent::PaletteAction { kind, id }` and the engine dispatches accordingly (open conversation, focus artifact, navigate settings, etc.).
 
 ### 7.6 WF-06 Keyboard shortcuts
 
-_FILL: flowchart LR. Static cheatsheet surfaced from `?` press or Settings→Keyboard. Nodes: Shortcut press → Surface match → Action dispatch → Toast confirm (low priority). Caption: 3 lines on shortcut taxonomy, customization (deferred to v1.1), reduced-motion respect on transitions. Source `[CiKz0]`._
+**Source**: `[CiKz0]`. **Trigger**: `?` press anywhere or Settings → Keyboard. **Surface**: cheatsheet dialog. **Status**: v1.0 (customization `[v1.1-elastic]`).
+
+```mermaid
+flowchart LR
+  P[Shortcut press] --> M[Surface match]
+  M -->|match| A[Action dispatch]
+  M -->|no match| N[No-op]
+  A --> T[Toast confirm low-pri]
+```
+
+Cheatsheet groups shortcuts by taxonomy: Navigation / Editing / Phase / Artifact / Permission / Memory. Customization (rebinding) is deferred to v1.1; v1.0 ships static defaults. Reduced-motion suppresses the dialog entrance transform; toast confirm is low-priority and announces via polite live region only.
 
 ### 7.7 WF-07 Branching arrows + tree
 
