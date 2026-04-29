@@ -1,0 +1,40 @@
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+#![deny(clippy::await_holding_lock)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+
+//! `helios-vcs` — byte-level artifact versioning with the [`ArtifactStore`]
+//! trait and supporting domain types.
+//!
+//! This crate defines the storage contract for artifact versioning. The
+//! gitoxide-backed implementation (`GixArtifactStore`) arrives in Task 2;
+//! this scaffold ships the trait, types, and error enum so downstream crates
+//! can depend on the interface immediately.
+//!
+//! # Crate layout
+//!
+//! - [`error`] — [`VcsError`] enum covering all failure modes.
+//! - [`types`] — [`VersionRef`], [`DiffPlan`], [`DiffHunk`].
+//! - [`store`] — [`ArtifactStore`] async trait (3 methods).
+
+pub mod error;
+pub mod store;
+pub mod types;
+
+pub use error::{VcsError, VcsResult};
+pub use store::ArtifactStore;
+pub use types::{DiffHunk, DiffPlan, VersionRef};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verify that `ArtifactStore` is object-safe — `Box<dyn ArtifactStore>`
+    /// must compile. This is a compile-time check; the test body is trivial.
+    #[test]
+    fn test_artifact_store_trait_is_object_safe() {
+        fn _assert_object_safe(_: &dyn ArtifactStore) {}
+        // If this compiles, the trait is object-safe.
+    }
+}

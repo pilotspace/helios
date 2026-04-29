@@ -5,6 +5,7 @@ members = [
     "crates/helios-provider",
     "crates/helios-tools",
     "crates/helios-tools-artifact",
+    "crates/helios-vcs",
     "crates/helios-mcp",
     "crates/helios-engine",
     "crates/helios-sandbox",

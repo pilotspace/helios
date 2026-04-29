@@ -1,0 +1,21 @@
+[package]
+name         = "helios-vcs"
+description  = "Byte-level artifact versioning with ArtifactStore trait and gitoxide backend."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+async-trait  = { workspace = true }
+helios-core  = { path = "../helios-core" }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+thiserror    = { workspace = true }
+tokio        = { workspace = true }
+tracing      = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio    = { workspace = true, features = ["test-util"] }

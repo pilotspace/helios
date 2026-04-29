@@ -3541,6 +3541,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "helios-vcs"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "async-trait",
+ "helios-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
