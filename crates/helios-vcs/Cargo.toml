@@ -9,6 +9,8 @@ authors.workspace      = true
 
 [dependencies]
 async-trait  = { workspace = true }
+chrono.workspace = true
+gix = { version = "0.83.0", default-features = false, features = ["max-performance-safe", "sha1", "tree-editor", "revision"] }
 helios-core  = { path = "../helios-core" }
 serde        = { workspace = true }
 serde_json   = { workspace = true }

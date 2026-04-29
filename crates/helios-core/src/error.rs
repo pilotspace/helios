@@ -104,6 +104,13 @@ pub enum HeliosError {
         reason: String,
     },
 
+    /// Artifact versioning (VCS) failure.
+    #[error("vcs error: {reason}")]
+    Vcs {
+        /// Human-readable reason (already formatted from `VcsError::Display`).
+        reason: String,
+    },
+
     /// Underlying I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),

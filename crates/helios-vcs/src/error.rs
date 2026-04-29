@@ -39,6 +39,14 @@ pub enum VcsError {
 /// Result alias for VCS operations.
 pub type VcsResult<T> = Result<T, VcsError>;
 
+impl From<VcsError> for helios_core::error::HeliosError {
+    fn from(e: VcsError) -> Self {
+        Self::Vcs {
+            reason: e.to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::VcsError;
