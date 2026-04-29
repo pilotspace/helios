@@ -310,6 +310,7 @@ Plans:
 **Goal**: Project is a Codex-style folder on disk with a `.helios/` scaffold owning all project state; the agent can version artifacts in a dedicated gitoxide repo distinct from the user's project `.git/`; the user can navigate the file tree via an IDE-style sidebar toggle; HELIOS.md is loaded as the project memory file
 **Depends on**: Phase 1 (engine loop), Phase 2 (AppState scaffolding)
 **Requirements**: WS-01, WS-02, WS-03, WS-04, WS-05, WS-06, WS-07, WS-08, VCS-01, VCS-02, VCS-03, VCS-04, VCS-05, VCS-06
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §4 (Workspace Model), §6 (Architecture), §9 (Artifact System), §15 (Settings & Persistence); `.planning/adr/0001-embedded-engine-no-sidecar.md`, `.planning/adr/0002-gitoxide-artifact-mvcc.md`; `.planning/CONTEXT.md` terms: Project, Artifact, File, VersionRef, ArtifactSnapshot, Settings cascade, HELIOS.md
 **Success Criteria** (what must be TRUE):
   1. Studio launches into an Open-Project dialog with Open / Create / Recents; picking a folder either reads or scaffolds `<project>/.helios/` with the full subtree (settings.toml, .local.toml, HELIOS.md, sessions/, scratchpads/, memory/, skills/, commands/, agents/, hooks/, plugins/, output-styles/, artifacts/, mcp/, .cache/) plus the shipped `.gitignore`; "scratch" auto-creates `~/Documents/Helios/scratch/<timestamp>/`
   2. New `crates/helios-vcs/` exposes `ArtifactStoreApi` over a gitoxide repo at `<project>/.helios/artifacts/.git/`; `VersionRef` is a gitoxide commit oid; every artifact mutation creates a commit with a synthetic Helios author; `list_versions` joins with ArtifactHistory recipe rows; `diff(from, to)` returns a structured DiffPlan
@@ -323,6 +324,7 @@ Plans:
 **Goal**: Helios understands code structure for the top-10 supported languages and Markdown text-trees — symbol outlines for navigation, semantic chunking for retrieval, AST-aware diff for accurate per-hunk accept boundaries, in-file go-to-def for the file-tree panel
 **Depends on**: Phase 14 (file-tree panel needs outline)
 **Requirements**: CI-01, CI-02, CI-03, CI-04, CI-05, CI-06, CI-07
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §10 (Code Intelligence), §9 (Artifact System — AST-aware diff); `.planning/CONTEXT.md` terms: Artifact, File (tree-sitter parser registration to be added to CONTEXT vocabulary if recurring across phases)
 **Success Criteria** (what must be TRUE):
   1. New `crates/helios-treesitter/` registers parsers for Rust, TypeScript / JavaScript, Python, Go, Java, C / C++, Ruby, Swift, Kotlin (10 langs) plus a Markdown text-tree; parser registration is feature-gated per language so unused langs don't bloat the binary
   2. `outline(file) → Vec<SymbolNode>` returns a hierarchical outline (functions, types, methods); `chunks(file, target_tokens)` splits by AST nodes; `defn_at(file, position) → Option<Range>` resolves in-file declarations
@@ -336,6 +338,7 @@ Plans:
 **Goal**: Full claude-code-shaped extensibility lands in v1.0 — project + user-level skills, slash commands, named agents, hooks, plugins, output styles, plus a marketplace registry hook; subagent runtime with typed brief/summary, hybrid invocation, scoped recipes, and concurrency caps
 **Depends on**: Phase 14 (`.helios/` scaffold owns the loader paths), Phase 10 (subagent UI pills already shipped)
 **Requirements**: EXT-01, EXT-02, EXT-03, EXT-04, EXT-05, EXT-06, EXT-07, EXT-08, EXT-09, EXT-10, EXT-11, EXT-12, SUB-01, SUB-02, SUB-03, SUB-04, SUB-05, SUB-06
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §11 (Extensibility Surface), §12 (Subagent Runtime), §14 (MCP Integration); `.planning/CONTEXT.md` terms: Skill, Agent, Subagent, Slash command, Hook, Plugin, Output style
 **Success Criteria** (what must be TRUE):
   1. New `crates/helios-skill/` loads SKILL.md from `<project>/.helios/skills/` and `~/.helios/skills/`; project overrides user; skills are model-invoked and surfaced in the cmdk picker; activation produces a Skill Episode and a UI chip
   2. New `crates/helios-extensibility/` loads slash commands, named agents, hooks (PreToolUse / PostToolUse / UserPromptSubmit / SessionStart / Stop / SubagentStart / SubagentStop, command-handler only), plugins (`plugin.toml` bundles), and output styles; settings cascade resolution works (user → project → local can disable individual items)
@@ -350,6 +353,7 @@ Plans:
 **Goal**: Lunaris-backed memory recipes ship in v1.0 (5 of 11 designed): scratchpad re-keyed off the new ConversationId primitive, plus EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge; 4 task-type compaction policies (Conversation, Long-running Act, Subagent, Schedule-stub); citation chips with jump-to-source for both Episodes and Artifact versions
 **Depends on**: Phase 9 (memory surface UI), Phase 14 (gitoxide artifact MVCC for ArtifactHistory), Phase 16 (subagent runtime for Subagent compaction policy)
 **Requirements**: REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, REC-08, REC-09, REC-10, CONV-01, CONV-02, CONV-03, CONV-04
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §7 (Memory System), §16 (Streaming & Event Model — compaction triggers); `.planning/adr/0003-conversation-supra-session.md` (READ FIRST — note Breaking Changes section: 51-file caller surface, atomic-per-crate cutover; reconcile against SC-1's `#[deprecated]` bridge wording during discuss-phase); `.planning/CONTEXT.md` terms: Conversation, Session, Scratchpad, Episode, Recipe, HLC
 **Success Criteria** (what must be TRUE):
   1. `ConversationId` newtype lands in `helios-core::id` (uuid-backed via `id_type!` macro) with serde / display / parse / roundtrip tests; `ScratchpadPort::scratchpad` is re-keyed off `ConversationId`; `Episode` and `MemoryPort` carry `conversation_id`; `MemoryPort::recall` gains `by_conversation`; `SessionMeta` gains `conversation_id`; the deprecated SessionId-keyed signatures continue to work behind `#[deprecated]`
   2. Migration test `test_scratchpad_persists_across_sessions_in_conversation` passes: open Conversation A as Session 1, write scratchpad notes, close, open Session 2 with same `conversation_id` → scratchpad loaded with same content
@@ -364,6 +368,7 @@ Plans:
 **Goal**: Office-file artifacts (DOCX / XLSX / PPTX structured edit, PDF read, Jupyter notebooks with Pyodide) round out the artifact matrix; the engine event bus, agent-per-thread isolation, Tauri Channel projection, and bounded broadcast with TokenChunk-only drop become the backbone for streaming; ModelRouter ships with per-phase overrides, fallback chain, ProviderRateLimiter, circuit breaker, and CostTracker
 **Depends on**: Phase 7 (artifact pane + renderers), Phase 5 (BYOK), Phase 14 (gitoxide for round-tripped office-file MVCC)
 **Requirements**: OFF-01, OFF-02, OFF-03, OFF-04, OFF-05, OFF-06, OFF-07, OFF-08, MDL-11, MDL-12, MDL-13, MDL-14, MDL-15, MDL-16, EVT-01, EVT-02, EVT-03, EVT-04, EVT-05, EVT-06
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §8 (Provider & Model Layer), §9 (Artifact System — office files), §16 (Streaming & Event Model); `.planning/multi-provider-overview.md` (mirrors §8); `.planning/CONTEXT.md` terms: Provider, Model, TwoTierModel, Artifact, EngineEvent, StudioEvent
 **Success Criteria** (what must be TRUE):
   1. DOCX (docx-rs) round-trips OOXML through a typed tree; XLSX (calamine + umya-spreadsheet) edits at cell level; PPTX (pptx-rs / pandoc-bridge) edits slide title / body / bullets; PDF (pdfium-render) is read-only with text + image extraction; .ipynb runs cells via Pyodide with diff at cell granularity; Mermaid + SVG renderers and source-diff land
   2. Office-file size limits enforced (DOCX 10 MB, XLSX 25 MB, PPTX 50 MB, PDF 100 MB, .ipynb 5 MB); over-limit shows banner + "open externally" action
