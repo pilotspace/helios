@@ -22,6 +22,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::RwLock;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
@@ -35,6 +36,11 @@ use crate::proto::{DaemonMessage, DaemonStatus, decode, encode};
 pub struct ServerState {
     /// Daemon version string.
     pub version: String,
+    /// Optional sender for triggering a debounced commit of `~/.helios/`.
+    ///
+    /// Set when cloud sync is enabled. IPC handlers send on this channel to
+    /// notify the debounced commit loop that settings have changed.
+    pub sync_commit_tx: Option<mpsc::Sender<std::path::PathBuf>>,
 }
 
 impl ServerState {
@@ -42,6 +48,7 @@ impl ServerState {
     pub fn new(version: impl Into<String>) -> Self {
         Self {
             version: version.into(),
+            sync_commit_tx: None,
         }
     }
 }

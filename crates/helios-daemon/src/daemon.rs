@@ -31,6 +31,8 @@ use crate::inbound_queue::InboundQueue;
 use crate::login_item;
 use crate::schedule_loop::run_schedule_loop;
 use crate::socket::{ServerState, run_listener, socket_path};
+use crate::sync::conflict::pull_and_resolve;
+use crate::sync::repo::{debounced_commit_loop, init_if_absent};
 use crate::telegram::load_token;
 use crate::telegram_worker::{run_inbound_consumer, run_worker};
 
@@ -162,6 +164,57 @@ impl Daemon {
                     warn!("Telegram token load failed (bridge disabled): {e}");
                 },
             }
+        }
+
+        // Start cloud sync when enabled.
+        if self.config.sync.enabled {
+            // Determine the ~/.helios/ home directory from the socket path parent.
+            let helios_home = self
+                .socket_path
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from("."));
+
+            // Init the git repo (idempotent).
+            match tokio::task::spawn_blocking({
+                let home = helios_home.clone();
+                move || init_if_absent(&home)
+            })
+            .await
+            {
+                Ok(Ok(())) => info!("~/.helios/ git repo ready"),
+                Ok(Err(e)) => warn!("sync: git init failed (non-fatal): {e}"),
+                Err(e) => warn!("sync: spawn_blocking join error on init: {e}"),
+            }
+
+            // Pull + conflict-resolve on startup.
+            if let Some(remote_url) = &self.config.sync.remote_url {
+                let url = remote_url.clone();
+                let home = helios_home.clone();
+                match pull_and_resolve(&home, &url).await {
+                    Ok(outcome) => info!("sync pull outcome: {outcome:?}"),
+                    Err(e) => warn!("sync pull failed (non-fatal): {e}"),
+                }
+            }
+
+            // Debounced commit loop (change events wired incrementally).
+            let (commit_tx, commit_rx) = tokio::sync::mpsc::channel(64);
+            let sync_cancel = self.cancel.child_token();
+            let debounce_secs = self.config.sync.commit_debounce_secs;
+            tokio::spawn(debounced_commit_loop(
+                helios_home.clone(),
+                commit_rx,
+                std::time::Duration::from_secs(debounce_secs),
+                sync_cancel,
+            ));
+
+            // Expose the commit sender on the state so IPC handlers can trigger commits.
+            {
+                let mut s = state.write().await;
+                s.sync_commit_tx = Some(commit_tx);
+            }
+
+            info!("cloud sync worker started");
         }
 
         // Start the socket listener (blocks until cancelled).
