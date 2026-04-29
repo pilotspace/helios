@@ -22,7 +22,7 @@ const SERVICE_NAME: &str = "dev.helios.daemon";
 /// Username (key name) for the Telegram bot token entry.
 const TOKEN_KEY: &str = "telegram_bot_token";
 /// Telegram Bot API base URL.
-const TELEGRAM_API_BASE: &str = "https://api.telegram.org";
+pub(crate) const TELEGRAM_API_BASE: &str = "https://api.telegram.org";
 
 // ---------------------------------------------------------------------------
 // Errors

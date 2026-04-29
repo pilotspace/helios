@@ -30,6 +30,7 @@ pub mod schedule_loop;
 pub mod scheduler;
 pub mod socket;
 pub mod telegram;
+pub mod telegram_worker;
 
 pub use config::DaemonConfig;
 pub use daemon::Daemon;
