@@ -24,6 +24,7 @@
 
 pub mod config;
 pub mod daemon;
+pub mod inbound_queue;
 pub mod login_item;
 pub mod proto;
 pub mod schedule_loop;
