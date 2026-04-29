@@ -1,0 +1,29 @@
+[package]
+name         = "helios-extensibility"
+description  = "Slash command loader, named agent loader, hook registry, output style loader, and settings cascade for Helios."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+
+[dependencies]
+helios-core = { path = "../helios-core" }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+thiserror   = { workspace = true }
+tracing     = { workspace = true }
+# gray_matter: purpose-built YAML/TOML/JSON frontmatter parser for .md files.
+# Chosen over serde_yaml (archived) and serde_yaml_ng for its native frontmatter
+# split semantics (--- delimiter) which match our .md spec exactly.
+gray_matter = "0.3.2"
+# walkdir: recursive directory walking for loader scan paths.
+walkdir     = "2.5.0"
+# toml: settings cascade uses .local.toml files (serde_json covers hooks.json).
+toml        = "0.8"
+# glob: hook matcher wildcard patterns (Bash:* pattern matching).
+glob        = { workspace = true }
+
+[dev-dependencies]
+tempfile    = { workspace = true }
+tokio       = { workspace = true }
