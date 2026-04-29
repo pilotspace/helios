@@ -608,6 +608,46 @@ export const commands = {
 	 */
 	scheduleClearCompleted: () => typedError<null, string>(__TAURI_INVOKE("schedule_clear_completed")),
 	/**
+	 *  Add a new recurring cron schedule.
+	 * 
+	 *  Validates the cron expression (5-field standard or @alias) and persists
+	 *  to `~/.helios/schedules.toml`. The daemon picks up the new schedule on
+	 *  its next check cycle.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(RecurringSchedulerError)` on invalid cron or storage failure.
+	 */
+	scheduleAddRecurring: (prompt: string, cron: string, sessionId: string | null, projectId: string | null) => typedError<RecurringScheduleEntry, RecurringSchedulerError>(__TAURI_INVOKE("schedule_add_recurring", { prompt, cron, sessionId, projectId })),
+	/**
+	 *  List all recurring cron schedules.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(RecurringSchedulerError)` on storage failure (practically
+	 *  unreachable for the list operation).
+	 */
+	scheduleListRecurring: () => typedError<RecurringScheduleEntry[], RecurringSchedulerError>(__TAURI_INVOKE("schedule_list_recurring")),
+	/**
+	 *  Cancel (remove) a recurring schedule by ID.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(RecurringSchedulerError::NotFound)` if the ID is unknown.
+	 */
+	scheduleCancelRecurring: (id: string) => typedError<null, RecurringSchedulerError>(__TAURI_INVOKE("schedule_cancel_recurring", { id })),
+	/**
+	 *  Trigger a recurring schedule to run immediately (override next fire time).
+	 * 
+	 *  Sets the schedule's `last_fired` to Unix epoch, making it immediately
+	 *  due on the daemon's next check cycle (within 60s max).
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(RecurringSchedulerError::NotFound)` if the ID is unknown.
+	 */
+	scheduleRunNow: (id: string) => typedError<null, RecurringSchedulerError>(__TAURI_INVOKE("schedule_run_now", { id })),
+	/**
 	 *  Open a project directory, scaffolding `.helios/` if needed.
 	 * 
 	 *  Canonicalizes the path, checks for pre-existing `.helios/` directory,
@@ -743,6 +783,26 @@ export const commands = {
 	 *  Returns `Err(String)` on internal state error (future: agent loader failure).
 	 */
 	agentList: () => typedError<NamedAgentResponse[], string>(__TAURI_INVOKE("agent_list")),
+	/**
+	 *  Return cached or freshly-scanned project-repo intelligence.
+	 * 
+	 *  # Parameters
+	 * 
+	 *  - `workspace_path`: Absolute path to the project root (the directory
+	 *    containing `.git/`). Pass the active workspace path from the frontend.
+	 * 
+	 *  # Returns
+	 * 
+	 *  [`ProjectRepoIntelResponse`] with `has_project_repo = false` when no `.git/`
+	 *  directory is found at `workspace_path`. All other fields are empty/zero in
+	 *  that case — the caller should hide the Repo Intel section in the UI.
+	 * 
+	 *  # Errors
+	 * 
+	 *  Returns `Err(String)` if the scan fails for reasons other than a missing
+	 *  `.git/` (e.g., gitoxide open failure, I/O error inside spawn_blocking).
+	 */
+	repoIntelGet: (workspacePath: string) => typedError<ProjectRepoIntelResponse, string>(__TAURI_INVOKE("repo_intel_get", { workspacePath })),
 	/**
 	 *  Check whether a signed update is available from the configured endpoint.
 	 * 
@@ -932,6 +992,14 @@ export type ExportResult = {
 	mime_type: string,
 };
 
+// IPC-safe language stat (mirrors [`LanguageStat`]).
+export type LanguageStatResponse = {
+	// Language name (e.g. `"Rust"`, `"TypeScript"`).
+	language: string,
+	// Number of files with this extension.
+	count: number,
+};
+
 /**
  *  Input payload for adding a new external MCP server.
  * 
@@ -1092,6 +1160,29 @@ export type ProjectInfo = {
 };
 
 /**
+ *  IPC-safe snapshot of project repo state.
+ * 
+ *  `has_project_repo` is `false` when the workspace has no `.git/` directory.
+ *  In that case all other fields carry zero-values.
+ */
+export type ProjectRepoIntelResponse = {
+	// Whether a `.git/` directory was found at the workspace path.
+	has_project_repo: boolean,
+	// Current branch name (`"HEAD"` for detached HEAD, `""` when absent).
+	branch: string,
+	// Short (7-char) HEAD SHA (`""` when absent).
+	head_sha: string,
+	// Whether the working tree has uncommitted changes.
+	dirty: boolean,
+	// Commit count reachable from HEAD (capped at 1000).
+	recent_commits: number,
+	// Language histogram sorted descending by count.
+	languages: LanguageStatResponse[],
+	// Top-level directory/file names (sorted, hidden excluded).
+	top_dirs: string[],
+};
+
+/**
  *  A registered provider with its models and status.
  * 
  *  The `has_key` field is a boolean flag -- the actual key material
@@ -1154,6 +1245,39 @@ export type RecentProjectResponse = {
 	// Unix timestamp (ms) when last opened.
 	last_opened: number,
 };
+
+// A single recurring schedule entry (cron-driven).
+export type RecurringScheduleEntry = {
+	// Unique identifier (`sched_<uuid>`).
+	id: string,
+	// Human-readable prompt to execute on each fire.
+	prompt: string,
+	// Standard 5-field cron expression (already expanded from aliases).
+	cron: string,
+	// Whether this schedule is active.
+	enabled: boolean,
+	// Unix ms when the schedule was created.
+	created_at: number,
+	// Unix ms of the last successful fire (null if never fired).
+	last_fired: number | null,
+	// Result summary from the last execution.
+	last_result: string | null,
+	// Optional session ID for thread-context preservation.
+	session_id: string | null,
+	// Optional project ID for memory recall.
+	project_id: string | null,
+};
+
+// Errors from recurring schedule operations.
+export type RecurringSchedulerError = 
+// Cron expression is invalid.
+({ BadCron: string }) & { NotFound?: never; Storage?: never } | 
+// Schedule ID not found.
+({ NotFound: string }) & { BadCron?: never; Storage?: never } | 
+// I/O or serialization error.
+({ Storage: string }) & { BadCron?: never; NotFound?: never } | 
+// Home directory not available.
+"NoHome";
 
 // Response type for IPC.
 export type ScheduledTaskResponse = {

@@ -24,6 +24,7 @@ use crate::services::memory::MemoryService;
 use crate::services::model_config::ProviderConfigStore;
 use crate::services::persistence::SessionPersistence;
 use crate::services::project::ProjectService;
+use crate::services::recurring_scheduler::RecurringSchedulerService;
 use crate::services::repo_intel::RepoIntelService;
 use crate::services::scheduler::Scheduler;
 use crate::services::workspace::WorkspaceService;
@@ -339,6 +340,9 @@ pub struct AppState {
     /// Backend task scheduler — fires scheduled tasks via tokio timer
     /// even when the webview is minimized (GAP-B2).
     pub scheduler: Arc<Scheduler>,
+    /// Recurring cron schedule service — reads/writes `~/.helios/schedules.toml`.
+    /// Shared with the helios-daemon which reads the same file on its check cycle.
+    pub recurring_scheduler: Arc<RecurringSchedulerService>,
     /// Workspace service for `.helios/` scaffold, recents, settings, HELIOS.md.
     ///
     /// Uses `Arc` (not `Arc<RwLock>`) because all methods are `&self` —
@@ -387,6 +391,13 @@ impl AppState {
             persistence: Arc::new(OnceCell::new()),
             // Scheduler persist path set during setup() — None in unit tests.
             scheduler: Arc::new(Scheduler::new(None)),
+            // Recurring scheduler: load path from $HOME/.helios/schedules.toml.
+            // Falls back to a /dev/null path if HOME is not set (test environments).
+            recurring_scheduler: Arc::new({
+                let path = RecurringSchedulerService::default_path()
+                    .unwrap_or_else(|_| std::path::PathBuf::from("/dev/null/schedules.toml"));
+                RecurringSchedulerService::new(path)
+            }),
             // WorkspaceService uses real system dirs in production. Falls back
             // to a degraded state if home/documents dirs cannot be resolved —
             // recents and scratch creation will return errors, but open/scaffold

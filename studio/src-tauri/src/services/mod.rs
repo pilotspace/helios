@@ -17,6 +17,7 @@ pub mod memory;
 pub mod model_config;
 pub mod persistence;
 pub mod project;
+pub mod recurring_scheduler;
 pub mod repo_intel;
 pub mod resilience;
 pub mod scheduler;

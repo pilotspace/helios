@@ -4576,6 +4576,7 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "cron",
  "dirs 6.0.0",
  "futures",
  "helios-core",
