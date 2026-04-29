@@ -1349,27 +1349,97 @@ The gallery is the Project's home surface when no Conversation is active. Thumbn
 
 ### 7.13 WF-13 Detached artifact window
 
-_FILL: flowchart LR. Nodes: TabContext → DetachClick → SpawnTauriWindow(artifact route) → SyncStudioEvent. Caption: 3 lines on Tauri 2 multi-window invariants (own broadcast subscription scoped to artifactId), close→re-attach to main window without state loss, prefers-reduced-motion suppresses spawn animation. Source `[ZjgQs]`._
+**Source**: `[ZjgQs]`. **Trigger**: ArtifactTab context menu → Detach. **Surface**: new Tauri window. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  T[Tab context menu] --> D[Detach click]
+  D --> S[Spawn Tauri Window]
+  S --> R[Route /artifact/:id]
+  R --> SE[Subscribe StudioEvent scope=artifactId]
+  SE --> C[Close window]
+  C --> RA[Re-attach to main]
+```
+
+Each detached window opens its own Tauri 2 webview with route `/artifact/:id`, subscribes to a scoped broadcast filtered by `artifactId`, and shares the same engine via the embedded `helios-engine` (ADR-0001). Closing the detached window re-attaches the artifact tab to the main window without state loss (active version, scroll, selection are persisted in the engine). `prefers-reduced-motion` suppresses the spawn animation; the new window appears at full opacity.
 
 ### 7.14 WF-14 Pyodide Python artifact
 
-_FILL: flowchart LR. Nodes: ArtifactCreate(kind=notebook) → PyodideBoot → CellRun → StdoutCapture → DisplayChartOrTable. Caption: 3 lines on Pyodide worker isolation (separate JS Worker, message-port to UI), package install via micropip allowed list, runs gated by sandbox-equivalent permissions. Source `[tsHM5]`._
+**Source**: `[tsHM5]`. **Trigger**: ArtifactCreate with `kind=notebook`. **Surface**: Pyodide notebook pane. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  C[ArtifactCreate notebook] --> B[Pyodide Boot]
+  B --> R[Cell Run]
+  R --> O[stdout/stderr capture]
+  O --> D[Display chart or table]
+  D --> R
+```
+
+Pyodide runs in a dedicated `Web Worker` with a `MessagePort` bridge to the UI; the main thread never blocks. Package installation uses `micropip` against an allow-list (numpy, pandas, matplotlib, plotly, scipy, scikit-learn) — anything else fails closed. Cell execution is gated by the active permission mode: `ask` prompts before each run; `edit`/`agent` allow auto-run. `yolo` warning banner persists in the notebook header.
 
 ### 7.15 WF-15 React component (Marcus)
 
-_FILL: flowchart LR. Nodes: ArtifactCreate(kind=code/tsx) → SandpackBoot → LiveRender → ElementPick(WF-10) → IterativeEdit. Caption: 3 lines on the iteration loop (UC-2 Marcus), Sandpack iframe-isolation, prop-edit rounds via @element-ref + diff. Source `[uEOUc]`._
+**Source**: `[uEOUc]`. **Trigger**: ArtifactCreate with `kind=code` (TSX). **Surface**: Sandpack iframe + Composer. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  C[ArtifactCreate tsx] --> SB[Sandpack Boot]
+  SB --> LR[Live Render]
+  LR --> EP[Element Pick WF-10]
+  EP --> CE[Composer edit + @element-ref]
+  CE --> D[Diff applied]
+  D --> LR
+```
+
+This is the UC-2 (Marcus) iteration loop. Sandpack runs the TSX inside an `iframe` sandbox isolated from the main window via `MessagePort`. The user picks an element via WF-10, references it in the Composer (`@artifact:<id>#<selector>`), and the engine emits a patch; the diff applies to the artifact source, gitoxide commits a new VersionRef, Sandpack hot-reloads. Loop continues until accepted.
 
 ### 7.16 WF-16 Memory citation expanded
 
-_FILL: stateDiagram-v2. States ChipIdle → HoverPreview → PinnedExpansion → AsOfTimeTravel → Closed. Caption: 3 lines on Recall hop from chip → Episode body → optional WF-19 pivot, accessible focus management on expansion (focus moves into popover), close returns focus to chip. Source `[bT7OE]`._
+**Source**: `[bT7OE]`. **Trigger**: hover or focus on `MemoryChip` / `CitationChip`. **Surface**: HoverCard popover. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> ChipIdle
+  ChipIdle --> HoverPreview: hover/focus
+  HoverPreview --> PinnedExpansion: click "Pin"
+  PinnedExpansion --> AsOfTimeTravel: click "Open in time-travel"
+  AsOfTimeTravel --> [*]
+  HoverPreview --> ChipIdle: blur/Esc
+  PinnedExpansion --> ChipIdle: close pin
+```
+
+Hovering the chip Recalls the underlying Episode and renders an 8-line preview in the HoverCard; on focus, the same path runs synchronously off Episode-cached body. Pinning expands the popover into a docked panel for longer reads. Clicking "Open in time-travel" pivots into WF-19 with the chip's `asOfHlc` pre-selected. Focus moves into the popover on expand (first focusable child) and returns to the originating chip on close, even if dismissed by backdrop click.
 
 ### 7.17 WF-17 Memory toast-with-undo
 
-_FILL: flowchart LR. Nodes: MemoryWriteEvent → ToastSurface(8s) → UndoClick? → ConsolidatorRollback / Dismiss → Settle. Caption: 3 lines on opt-out UX (every memory write surfaces a toast), undo window writes a tombstone Episode, accessible aria-live=polite + 8s exposure honors prefers-reduced-motion. Source `[eGcvf]`._
+**Source**: `[eGcvf]`. **Trigger**: any `MemoryWrite` EngineEvent. **Surface**: bottom-right toast stack. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  M[MemoryWrite EngineEvent] --> T[Toast 8s exposure]
+  T -->|Undo| RB[Consolidator rollback]
+  T -->|timeout/dismiss| S[Settle]
+  RB --> ST[Tombstone Episode written]
+  ST --> S
+```
+
+Every memory write — episodic, digest, project-knowledge — surfaces a toast: "Memory saved · [Undo]" with 8 s exposure. The opt-out UX guarantees the user can always retract a write before consolidation runs. Clicking Undo writes a tombstone Episode (Lunaris bi-temporal model preserves the original write but renders it invisible to recall ≥ tombstone HLC). Toast container is `aria-live="polite"`; reduced-motion suppresses slide animation while preserving the 8 s exposure window.
 
 ### 7.18 WF-18 Settings → Memory
 
-_FILL: flowchart LR. Nodes: SettingsOpen → MemoryTab → RecipeToggleRow → ConfirmRetainOrPurge → Apply. Caption: 3 lines on per-Recipe enable/disable, retention windows per Recipe, "Forget conversation X" surface that writes Lunaris tombstones via ConsolidatorPort. Source `[ip8Em]`._
+**Source**: `[ip8Em]`. **Trigger**: Settings → Memory tab. **Surface**: SettingsHome Memory pane. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  SO[Settings Open] --> MT[Memory Tab]
+  MT --> RR[Recipe Toggle Rows]
+  RR --> CR[Confirm Retain or Purge]
+  CR --> AP[Apply]
+  AP --> CP[ConsolidatorPort writes]
+```
+
+Each of the five v1.0 Recipes (scratchpad, episodic, digest, artifact-history, project-knowledge) has a toggle row plus a retention-window slider (1 d / 7 d / 30 d / forever). Disabling a Recipe prompts a Retain-or-Purge confirm: Retain keeps existing Episodes but stops new writes; Purge writes tombstones for every Episode under that Recipe via `ConsolidatorPort::tombstone`. "Forget conversation X" is a separate surface (filter by `ConversationId`) that writes scoped tombstones without disabling the Recipe globally.
 
 ### 7.19 WF-19 Bi-temporal time-travel `[v1.1-elastic]`
 
