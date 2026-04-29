@@ -96,31 +96,358 @@ last_updated: 2026-04-29
 
 ### 2.1 Color tokens (light + dark, 17 colors)
 
-_FILL: 17-row × 2-mode hex table (accent, accent-fg, accent-weak, agent-blue, agent-purple, bg-deep, bg-hover, bg-panel, bg-raised, border-strong, border-subtle, error, fg-primary, fg-secondary, fg-tertiary, success, warning). Fenced CSS block: `:root` light defaults + `[data-theme="dark"]` overrides for all `--helios-*` vars. Fenced TS block: `tailwind.config.ts` `theme.extend.colors` aliasing `var(--helios-*)`. 6-bullet usage rules (never `--helios-fg-tertiary` for body text; accent text on light → swap to accent bg + accent-fg; never raw hex)._
+**Token table** — 17 colors × 2 modes. All values are sourced from `.planning/UI-design.pen` (29 tokens, themed `{mode: [dark, light]}`). Hex literals appear here once as documentation; engineering code reads `var(--helios-*)` only.
+
+| Token | Dark | Light | Role |
+|---|---|---|---|
+| `accent` | `#E8833A` | `#C06020` | Primary action, focus ring, active tab underline |
+| `accent-fg` | `#FFFFFF` | `#FFFFFF` | Foreground that paints on `accent` |
+| `accent-weak` | `#E8833A33` | `#C0602033` | Tinted fills (selected list rows, chip backgrounds) |
+| `agent-blue` | `#7AB3E8` | `#3A78C0` | Executor / Subagent (analyst class) |
+| `agent-purple` | `#A88AE0` | `#7A5CC0` | Planner / memory chip / incognito stripe |
+| `bg-deep` | `#0F0E0D` | `#FAF8F4` | App canvas |
+| `bg-panel` | `#1A1816` | `#FFFFFF` | Sidebar, settings pane, popover surface |
+| `bg-raised` | `#24211E` | `#F2EEE7` | Card, message bubble (assistant), tab body |
+| `bg-hover` | `#2A2724` | `#EDE8DF` | Pointer-hover surface tint |
+| `border-subtle` | `#2A2724` | `#E5E0D6` | Hairline within a panel |
+| `border-strong` | `#3A3633` | `#C9C2B4` | Cross-panel division, focus halo base |
+| `fg-primary` | `#F5F1EB` | `#1A1816` | Body & headings |
+| `fg-secondary` | `#A8A29A` | `#5A554E` | Captions, metadata, secondary labels |
+| `fg-tertiary` | `#6E6963` | `#8C8780` | Decoration / large text only — fails AA (see §5.3) |
+| `success` | `#5FB580` | `#3F8A5C` | Verify-pass, configured provider |
+| `warning` | `#E0B050` | `#A8761A` | Yolo mode, expiring trial, dirty unsaved |
+| `error` | `#D96565` | `#B23838` | Verify-fail, BYOK auth fail, destructive |
+
+**CSS custom properties** — single source of truth; light is the default, `[data-theme="dark"]` overrides.
+
+```css
+:root {
+  --helios-accent: #C06020;
+  --helios-accent-fg: #FFFFFF;
+  --helios-accent-weak: #C0602033;
+  --helios-agent-blue: #3A78C0;
+  --helios-agent-purple: #7A5CC0;
+  --helios-bg-deep: #FAF8F4;
+  --helios-bg-panel: #FFFFFF;
+  --helios-bg-raised: #F2EEE7;
+  --helios-bg-hover: #EDE8DF;
+  --helios-border-subtle: #E5E0D6;
+  --helios-border-strong: #C9C2B4;
+  --helios-fg-primary: #1A1816;
+  --helios-fg-secondary: #5A554E;
+  --helios-fg-tertiary: #8C8780;
+  --helios-success: #3F8A5C;
+  --helios-warning: #A8761A;
+  --helios-error: #B23838;
+}
+
+[data-theme="dark"] {
+  --helios-accent: #E8833A;
+  --helios-accent-fg: #FFFFFF;
+  --helios-accent-weak: #E8833A33;
+  --helios-agent-blue: #7AB3E8;
+  --helios-agent-purple: #A88AE0;
+  --helios-bg-deep: #0F0E0D;
+  --helios-bg-panel: #1A1816;
+  --helios-bg-raised: #24211E;
+  --helios-bg-hover: #2A2724;
+  --helios-border-subtle: #2A2724;
+  --helios-border-strong: #3A3633;
+  --helios-fg-primary: #F5F1EB;
+  --helios-fg-secondary: #A8A29A;
+  --helios-fg-tertiary: #6E6963;
+  --helios-success: #5FB580;
+  --helios-warning: #E0B050;
+  --helios-error: #D96565;
+}
+```
+
+**Tailwind alias layer** — every Tailwind utility resolves through CSS vars so theme switching is a one-attribute flip with no JS reflow.
+
+```ts
+// tailwind.config.ts (extract)
+import type { Config } from "tailwindcss";
+
+export default {
+  theme: {
+    extend: {
+      colors: {
+        accent: {
+          DEFAULT: "var(--helios-accent)",
+          fg: "var(--helios-accent-fg)",
+          weak: "var(--helios-accent-weak)",
+        },
+        agent: {
+          blue: "var(--helios-agent-blue)",
+          purple: "var(--helios-agent-purple)",
+        },
+        bg: {
+          deep: "var(--helios-bg-deep)",
+          panel: "var(--helios-bg-panel)",
+          raised: "var(--helios-bg-raised)",
+          hover: "var(--helios-bg-hover)",
+        },
+        border: {
+          subtle: "var(--helios-border-subtle)",
+          strong: "var(--helios-border-strong)",
+        },
+        fg: {
+          primary: "var(--helios-fg-primary)",
+          secondary: "var(--helios-fg-secondary)",
+          tertiary: "var(--helios-fg-tertiary)",
+        },
+        success: "var(--helios-success)",
+        warning: "var(--helios-warning)",
+        error: "var(--helios-error)",
+      },
+    },
+  },
+} satisfies Config;
+```
+
+**Usage rules** (enforced by ESLint + design review):
+
+- **Never raw hex** in component code — only `var(--helios-*)` or Tailwind alias. The hex table above is documentation, not API.
+- **Never `--helios-fg-tertiary` for body or label text** — AA fails in both modes (§5.3). Allowed for ≥18pt large text and non-text decoration only.
+- **Never paint accent-colored text on `bg-deep` light** (4.01:1, fails AA) — use `bg-accent` + `text-accent-fg` instead.
+- **Never paint `agent-blue` text on `bg-deep` light** (4.28:1, fails AA) — use the chip pattern (`bg-accent-weak` + `text-fg-primary`).
+- **Borders cross panels with `border-strong`, divide within with `border-subtle`** — no exceptions; strong-on-strong creates a double-line artifact at panel joins.
+- **Theme switching is a `data-theme` attribute on `<html>`** — components must not branch on theme in JS; CSS variables resolve everything.
 
 ### 2.2 Typography tokens
 
-_FILL: 3 font-family declarations (`--helios-font-sans: Geist`, `--helios-font-serif: Fraunces`, `--helios-font-mono: Geist Mono`). Type-scale table: 7 sans steps (12/13/14/16/20/24/30/36 px) with line-height + use-case; 3 serif display steps (28/40/56 px) for landing/empty-state hero; mono 13 px inline + 14 px block. font-feature-settings rules per family. `clamp()` fluid-type formula for hero. Vertical-rhythm note (line-heights snap to 4px grid)._
+**Font families.**
+
+```css
+:root {
+  --helios-font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --helios-font-serif: "Fraunces", ui-serif, Georgia, serif;
+  --helios-font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+```
+
+**Sans scale (Geist) — body, controls, navigation.**
+
+| Step | Size | Line-height | Use |
+|---|---|---|---|
+| `text-xs` | 12 px | 1.4 (16.8) | Cost pill, frame ID, mono-paired captions |
+| `text-sm` | 13 px | 1.45 (18.85) | Metadata, citation timestamps |
+| `text-base` | 14 px | 1.5 (21) | Default body, button label |
+| `text-md` | 16 px | 1.5 (24) | MessageBubble body, Composer input |
+| `text-lg` | 20 px | 1.4 (28) | Section headers, ArtifactTab title |
+| `text-xl` | 24 px | 1.35 (32) | Page-level headers, settings tab labels |
+| `text-2xl` | 30 px | 1.25 (37.5) | Empty-state subhead, dialog titles |
+| `text-3xl` | 36 px | 1.2 (43.2) | Rare; modal hero only |
+
+**Serif display (Fraunces) — hero & section labels only.**
+
+| Step | Size | Line-height | Use |
+|---|---|---|---|
+| `display-sm` | 28 px | 1.15 (32.2) | Empty-state CTA hero subline |
+| `display-md` | 40 px | 1.1 (44) | First-launch welcome hero |
+| `display-lg` | 56 px | 1.05 (58.8) | Marketing-style empty Conversation hero |
+
+Fluid hero scaling: `font-size: clamp(2rem, 1.5rem + 2.5vw, 3.5rem);` (28 → 56 px between 360 px and 1440 px viewports).
+
+**Mono (Geist Mono) — code, tokens, IDs.**
+
+| Step | Size | Line-height | Use |
+|---|---|---|---|
+| `mono-sm` | 13 px | 1.5 (19.5) | Inline code, frame IDs, model identifiers |
+| `mono-md` | 14 px | 1.55 (21.7) | Code blocks, diff body, terminal output |
+
+**Font-feature settings.**
+
+```css
+.font-sans  { font-feature-settings: "ss01", "cv11"; }   /* Geist alt-a + tabular metrics */
+.font-serif { font-feature-settings: "ss01", "lnum"; }   /* Fraunces opt-soft + lining nums */
+.font-mono  { font-feature-settings: "calt" 0, "zero"; } /* no ligatures, slashed zero */
+```
+
+**Vertical rhythm.** Every line-height resolves to a multiple of 4 px (the spacing grid in §2.3). Mixed scales on a single surface must align at 8 px multiples to preserve the baseline.
 
 ### 2.3 Spacing & radius
 
-_FILL: spacing token table — `--helios-space-1..6` mapping to 4/8/12/16/24/32 px, plus where each applies (1=icon-padding, 2=inline gap, 3=control padding, 4=card padding, 5=section gap, 6=panel gutter). Radius table — `--helios-radius-sm/md/lg` mapping to 6/10/12 px (sm=pills/badges, md=buttons/inputs, lg=cards/panels) + `radius-full` for avatars. Max-measure rules (66ch body / 72ch chat / 90ch code)._
+**Spacing scale.** 4 px grid; do not invent intermediate values.
+
+| Token | Value | Use |
+|---|---|---|
+| `--helios-space-1` | 4 px | Icon padding, focus-ring offset |
+| `--helios-space-2` | 8 px | Inline gap (icon↔label), badge inner-x |
+| `--helios-space-3` | 12 px | Control padding (button px, input py) |
+| `--helios-space-4` | 16 px | Card padding, message bubble gutter |
+| `--helios-space-5` | 24 px | Section gap, dialog content padding |
+| `--helios-space-6` | 32 px | Panel gutter, page-level top margin |
+
+**Radius.**
+
+| Token | Value | Use |
+|---|---|---|
+| `--helios-radius-sm` | 6 px | Pills, badges, chips |
+| `--helios-radius-md` | 10 px | Buttons, inputs, ArtifactTab |
+| `--helios-radius-lg` | 12 px | Cards, panels, modals, popovers |
+| `--helios-radius-full` | 9999 px | Avatars, dot indicators |
+
+**Max-measure** (max-width on text containers; readability gate).
+
+- Body prose: `66ch`
+- Chat MessageBubble: `72ch`
+- Code/diff blocks: `90ch`
+- Hero / display text: `56ch`
 
 ### 2.4 Shadow & blur tokens
 
-_FILL: 4 shadow tokens with rgba values (sm=hairline border-shadow for raised cards; md=hover/active state lift; lg=floating popover; overlay=Cmd-K + modal). 2 backdrop-blur tokens (popover 8px, palette 12px). Elevation map (z-0 surface, z-10 sticky, z-20 popover, z-30 modal, z-40 toast). border-subtle for division within panel; border-strong for cross-panel hairlines._
+**Shadow tokens.**
+
+```css
+:root {
+  --helios-shadow-sm: 0 1px 0 rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.04);
+  --helios-shadow-md: 0 4px 8px rgba(0,0,0,0.06), 0 2px 4px rgba(0,0,0,0.04);
+  --helios-shadow-lg: 0 12px 24px rgba(0,0,0,0.10), 0 4px 8px rgba(0,0,0,0.06);
+  --helios-shadow-overlay: 0 24px 48px rgba(0,0,0,0.18), 0 8px 16px rgba(0,0,0,0.10);
+  --helios-blur-popover: 8px;
+  --helios-blur-palette: 12px;
+}
+
+[data-theme="dark"] {
+  --helios-shadow-sm: 0 1px 0 rgba(0,0,0,0.30), 0 1px 2px rgba(0,0,0,0.30);
+  --helios-shadow-md: 0 4px 8px rgba(0,0,0,0.40), 0 2px 4px rgba(0,0,0,0.30);
+  --helios-shadow-lg: 0 12px 24px rgba(0,0,0,0.50), 0 4px 8px rgba(0,0,0,0.40);
+  --helios-shadow-overlay: 0 24px 48px rgba(0,0,0,0.65), 0 8px 16px rgba(0,0,0,0.45);
+}
+```
+
+| Token | Use |
+|---|---|
+| `shadow-sm` | Hairline lift on `bg-raised` cards, ArtifactTab strip |
+| `shadow-md` | Hover/active lift on Cards, ProviderGrid item |
+| `shadow-lg` | Floating popovers (SlashMenu, MentionPicker, HoverCard) |
+| `shadow-overlay` | Cmd-K palette, Settings modal, confirm dialogs |
+
+**Elevation (z-index map).** No ad-hoc z values.
+
+| Layer | z | Examples |
+|---|---|---|
+| Surface | 0 | App canvas, panels |
+| Sticky | 10 | TitleBar, ArtifactTab strip |
+| Popover | 20 | SlashMenu, MentionPicker, HoverCard |
+| Modal | 30 | Cmd-K palette, Settings, confirm dialogs |
+| Toast | 40 | Memory toast, error banner, SubagentOverlay |
+
+**Border policy.** `border-subtle` divides within a panel (e.g. settings-row separators). `border-strong` divides across panels (e.g. sidebar↔chat hairline). Never combine — strong-on-strong creates a 2 px artifact at panel joins.
 
 ---
 
 ## 3. Motion Ladder
 
-_FILL: 5-rung ladder table (instant 80-120ms / quick 150-200ms / standard 200-300ms / emphasized 300-450ms / hero 500-650ms) with use-case + default rung. 3-easing table (workhorse, hero, resize) with `cubic-bezier()` literals. CSS custom-property block declaring `--helios-motion-instant`..`--helios-motion-hero`. Per-component default-rung map (Button=quick, Modal=emphasized, Composer-resize=resize-easing, PhaseGroup-collapse=standard). prefers-reduced-motion contract: collapse to instant + cross-fade only, no transforms._
+**Motion ladder.** Five duration rungs, three easings. Single dialect across the app.
+
+| Rung | Duration | Use |
+|---|---|---|
+| `instant` | 80–120 ms | Hover tint, focus ring, pressed state |
+| `quick` | 150–200 ms | Button click, tab activate, dropdown open |
+| `standard` | 200–300 ms | PhaseGroup expand, ArtifactTab swap, popover slide |
+| `emphasized` | 300–450 ms | Modal open, side-panel slide, SubagentOverlay enter |
+| `hero` | 500–650 ms | First-launch welcome, empty-state reveal |
+
+**Easings.**
+
+| Token | `cubic-bezier()` | Use |
+|---|---|---|
+| `ease-workhorse` | `cubic-bezier(0.20, 0.00, 0.10, 1.00)` | All rungs by default |
+| `ease-hero` | `cubic-bezier(0.16, 1.00, 0.30, 1.00)` | Hero rung; gentle overshoot |
+| `ease-resize` | `cubic-bezier(0.40, 0.00, 0.20, 1.00)` | Composer textarea autosize, panel resize |
+
+**CSS custom properties.**
+
+```css
+:root {
+  --helios-motion-instant: 100ms;
+  --helios-motion-quick: 180ms;
+  --helios-motion-standard: 240ms;
+  --helios-motion-emphasized: 360ms;
+  --helios-motion-hero: 560ms;
+  --helios-ease-workhorse: cubic-bezier(0.20, 0.00, 0.10, 1.00);
+  --helios-ease-hero: cubic-bezier(0.16, 1.00, 0.30, 1.00);
+  --helios-ease-resize: cubic-bezier(0.40, 0.00, 0.20, 1.00);
+}
+```
+
+**Per-component default rung.**
+
+| Component | Rung | Easing |
+|---|---|---|
+| Button hover/press | instant | workhorse |
+| Button click | quick | workhorse |
+| Cmd-K palette open | emphasized | workhorse |
+| SlashMenu / MentionPicker | quick | workhorse |
+| ArtifactTab activate | quick | workhorse |
+| PhaseGroup expand/collapse | standard | workhorse |
+| MessageBubble append | quick | workhorse |
+| Composer textarea autosize | (200 ms) | resize |
+| Modal / dialog open | emphasized | workhorse |
+| SubagentOverlay slide-in | emphasized | hero |
+| Empty-state hero | hero | hero |
+| Toast enter / exit | quick | workhorse |
+
+**Reduced-motion contract.**
+
+```css
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --helios-motion-instant: 0ms;
+    --helios-motion-quick: 0ms;
+    --helios-motion-standard: 0ms;
+    --helios-motion-emphasized: 0ms;
+    --helios-motion-hero: 0ms;
+  }
+  /* All transforms suppressed; cross-fade only via opacity 0↔1. */
+}
+```
+
+When `prefers-reduced-motion: reduce`: no transforms, no parallax, no scroll-pinned reveals, no spring/overshoot. Components animate via opacity only and may freeze duration to 0 ms (instant swap).
 
 ---
 
 ## 4. Type & Spacing Scales
 
-_FILL: visual-rhythm rules — Fraunces only on landing/empty-state hero + section labels in dsBadge style; Geist for all body, controls, navigation; Geist Mono for code blocks, inline tokens, cost pills, frame IDs. Max-measure: 66ch body / 72ch chat / 90ch code / 56ch hero. Line-height stacks per scale (12/13: 1.4; 14/16: 1.5; 20/24: 1.4; 30/36: 1.25; serif 28/40/56: 1.1). Vertical rhythm: every margin/padding multiple of space-2 (8px) so leading aligns to the baseline grid. Container-query breakpoints (sidebar 1280→1024 collapse, artifact pane 768 stack)._
+**Family-by-surface.**
+
+- **Fraunces (serif)**: landing/empty-state hero, section labels rendered in `dsBadge` style, marketing-style first-launch screens. Never body or controls.
+- **Geist (sans)**: every body, control, navigation, label, button, and form element. Default everywhere except the two specified surfaces above and code.
+- **Geist Mono (mono)**: code blocks, inline `<code>`, cost pills (`$0.42`), frame IDs (`[w2SC9]`), HLC timestamps, model identifiers, terminal output, diff bodies.
+
+**Max-measure.**
+
+| Surface | Max-width |
+|---|---|
+| Body prose | 66ch |
+| Chat MessageBubble | 72ch |
+| Code / diff blocks | 90ch |
+| Hero / display | 56ch |
+
+**Line-height stack.**
+
+| Size range | Line-height ratio | Notes |
+|---|---|---|
+| 12 / 13 px | 1.4 | Captions, mono-paired metadata |
+| 14 / 16 px | 1.5 | Body, button label, message bubble |
+| 20 / 24 px | 1.4 | Section header, ArtifactTab title |
+| 30 / 36 px | 1.25 | Page header, dialog title |
+| Serif 28 / 40 / 56 px | 1.1 | Hero only |
+
+**Vertical rhythm rule.** Every margin and padding is a multiple of `--helios-space-2` (8 px). Leading therefore lands on the 8 px baseline grid for all sans steps and at 8 px multiples for serif (40 → 44, 56 → 56).
+
+**Responsive breakpoints / container queries.**
+
+| Breakpoint | Width | Collapse |
+|---|---|---|
+| `xl` | ≥ 1280 px | Sidebar pinned, ArtifactPane side-by-side |
+| `lg` | 1024–1279 px | Sidebar collapsed to rail (icons-only); ArtifactPane side-by-side |
+| `md` | 768–1023 px | ArtifactPane stacks below chat; rail remains |
+| `sm` | < 768 px | `[v1.1-elastic]` Vaul sheet replaces sidebar (WF-28) |
+
+Container queries: ArtifactGallery uses `@container (min-width: 64rem)` to switch between 1/2/3-column grids independent of viewport — keeps the gallery legible inside a detached window.
 
 ---
 
