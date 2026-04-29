@@ -3,15 +3,25 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: Helios Studio
 status: executing
-stopped_at: Phase 3 complete (7/7 plans), Phase 4 context written
-last_updated: "2026-04-28T00:00:00.000Z"
-last_activity: 2026-04-28 -- v1.0 scope expanded (unified blueprint applied, phases 14-18 added)
+stopped_at: Phase 12 partial (plans 02-06 SUMMARY on disk); P2-03/P3-05/P3-06/P3-07 still open
+last_updated: "2026-04-29T00:00:00.000Z"
+last_activity: 2026-04-29 -- v1.0 re-laddered into alpha/beta/v1.1 (PO proposal accepted; ADR-0003a written; phases 14/17 split; 15/18 demoted)
 progress:
-  total_phases: 18
-  completed_phases: 6
-  total_plans: 87
-  completed_plans: 61
-  percent: 51
+  total_phases_v1_0_alpha: 13_plus_14a_plus_17a
+  shipped_phases: [1, 4, 5, 6, 8, 9, 10, 11]
+  in_progress_phases: [2 (1 plan left), 3 (3 plans left), 12 (5 of 8 plans done), 13 (not started)]
+  not_planned_phases: [14a, 14b, 17a, 17b]
+  v1_1_phases: [15, 16, 18, 19_sidecar, 20_recipes_2_6]
+  reconciliation_2026_04_29:
+    studio_src_ui_loc: 45477
+    studio_src_tauri_loc: 15950
+    test_files: 127
+    crates_shipped: 12
+    crates_missing_for_alpha: [helios-vcs]
+    crates_for_beta: [helios-skill, helios-extensibility, helios-mcp-servers]
+    crates_for_v1_1: [helios-treesitter]
+    commits_since_2026_04_25: 50
+  alpha_target: 2026-05-27 (base; aggressive 2026-05-20)
 ---
 
 # Project State

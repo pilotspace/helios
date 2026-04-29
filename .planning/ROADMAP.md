@@ -2,7 +2,14 @@
 
 ## Overview
 
-Helios ships in two completed-and-current milestones plus a forward horizon. v0.1.0-alpha delivered the memory-first engine foundation (11 Rust crates, Plan-Act-Verify-Reflect loop, typestate session, Lunaris memory, two-tier model orchestration, microsandbox, benchmarks, CLI, TUI). v1.0 Helios Studio builds the product layer on top: a Tauri 2 desktop application with chat-first interface, multi-artifact generation with 9 renderers, real diff, inline editing, project-scoped auditable memory, agent surface with progressive disclosure, BYOK model providers, and MCP integration. **Expanded 2026-04-28 from the unified blueprint**: full Claude-Code parity (skills, slash commands, named agents, hooks, plugins, output styles, marketplace), Codex-style workspace primitive with `.helios/` scaffold, gitoxide-native artifact MVCC, tree-sitter code intelligence for 10 languages + Markdown text-tree, office-file artifacts (DOCX / XLSX / PPTX structured edit, PDF read, .ipynb Pyodide), 5 of 11 Lunaris memory recipes, ConversationId primitive (ADR-0003), 4 task-type compaction policies, ModelRouter with per-phase override + fallback chain + rate limiter + cost tracker, and a hardened event bus with agent-per-thread isolation. v1.1 adds the local sidecar daemon, scheduled tasks, Telegram bridge, the remaining 6 memory recipes, and Git-remote cloud sync. v1.2 adds full computer-use automation.
+Helios ships across three released rungs plus two forward horizons. v0.1.0-alpha (archived 2026-04-25) delivered the memory-first engine foundation. **v1.0 Helios Studio is re-laddered (2026-04-29) into v1.0-alpha → v1.0-beta → v1.1 → v1.2.**
+
+- **v1.0-alpha** (target 2026-05-27, base; aggressive 2026-05-20) — ships the chat → artifact → memory wedge end-to-end on macOS. Phases 1–13 + new Phase 14a (`.helios/` scaffold + minimal gitoxide ArtifactStore) + new Phase 17a (ConversationId via `#[deprecated]` bridges per ADR-0003a). 4 of 9 renderers (Markdown, code, Mermaid, SVG). Line-based diff. BYOK + MCP + memory surface + agent surface already shipped from earlier phases.
+- **v1.0-beta** (target ~6 weeks after alpha) — Claude-Code parity surface + ConversationId clean cutover. Phase 14b (full gitoxide §9 surface + ProjectRepoIntel) + Phase 16 (skills, slash commands, named agents, hooks, plugins, output styles, marketplace browse) + Phase 17b (drop bridges + recipes 2–5: EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge + compaction policies + Episode citation chips).
+- **v1.1** (target ~10 weeks after beta) — Phase 15 (tree-sitter for 10 langs + Markdown text-tree + AST-aware diff), Phase 18 (DOCX/XLSX/PPTX/PDF/.ipynb + ModelRouter polish + EngineEvent broadcast hardening), sidecar daemon + schedules + Telegram + cloud sync, remaining 6 memory recipes (SemanticFacts, SkillMemory, ToolOutcomes, ErrorPatterns, UserPreferences, CrossSessionRecall).
+- **v1.2** — full computer-use automation.
+
+**Re-ladder rationale (2026-04-29):** the 2026-04-28 unified-blueprint expansion doubled v1.0 scope (13 → 18 phases; +6 crates; +51-file ConversationId migration; +10-lang tree-sitter; +5 office-file pipelines) without changing the ship gate. Splitting alpha/beta keeps the wedge proof shippable while preserving the full extensibility/parity surface as the next milestone, not a v1 add-on. ADR-0001/0002/0003 unchanged; ADR-0003a (2026-04-29) records the alpha bridge strategy.
 
 ---
 
@@ -306,23 +313,37 @@ Plans:
 - [ ] 13-05-PLAN.md -- Contextual tips + first-launch BYOK screen + Settings reset (SESS-05)
 **UI hint**: yes
 
-### Phase 14: Workspace & VCS
-**Goal**: Project is a Codex-style folder on disk with a `.helios/` scaffold owning all project state; the agent can version artifacts in a dedicated gitoxide repo distinct from the user's project `.git/`; the user can navigate the file tree via an IDE-style sidebar toggle; HELIOS.md is loaded as the project memory file
+### Phase 14a: Workspace Scaffold + Minimal Artifact VCS [v1.0-alpha]
+**Goal**: Project is a Codex-style folder on disk with a `.helios/` scaffold owning all project state; the agent can version artifacts in a dedicated gitoxide repo distinct from the user's project `.git/`; the user can navigate the file tree via an IDE-style sidebar toggle; HELIOS.md is loaded as the project memory file. **Alpha-scoped slice — minimal `helios-vcs` (3-method ArtifactStore); no ProjectRepoIntel; no ArtifactHistory join (those land in 14b).**
 **Depends on**: Phase 1 (engine loop), Phase 2 (AppState scaffolding)
-**Requirements**: WS-01, WS-02, WS-03, WS-04, WS-05, WS-06, WS-07, WS-08, VCS-01, VCS-02, VCS-03, VCS-04, VCS-05, VCS-06
-**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §4 (Workspace Model), §6 (Architecture), §9 (Artifact System), §15 (Settings & Persistence); `.planning/adr/0001-embedded-engine-no-sidecar.md`, `.planning/adr/0002-gitoxide-artifact-mvcc.md`; `.planning/CONTEXT.md` terms: Project, Artifact, File, VersionRef, ArtifactSnapshot, Settings cascade, HELIOS.md
+**Requirements**: WS-01, WS-02, WS-03, WS-04, WS-05, WS-06, WS-07, WS-08, VCS-01, VCS-02 (alpha-scoped)
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §4 (Workspace Model), §6 (Architecture), §9 (Artifact System — alpha-scoped subset); `.planning/adr/0001-embedded-engine-no-sidecar.md`, `.planning/adr/0002-gitoxide-artifact-mvcc.md` (intact — gix v0.83 spike confirmed 3-method surface viable in alpha); `.planning/CONTEXT.md` terms: Project, Artifact, File, VersionRef, ArtifactSnapshot, Settings cascade, HELIOS.md; `.planning/UI-SPEC.md` §6 (composites: ProjectPicker), §7 WF-1 (open project), §15 layout
 **Success Criteria** (what must be TRUE):
   1. Studio launches into an Open-Project dialog with Open / Create / Recents; picking a folder either reads or scaffolds `<project>/.helios/` with the full subtree (settings.toml, .local.toml, HELIOS.md, sessions/, scratchpads/, memory/, skills/, commands/, agents/, hooks/, plugins/, output-styles/, artifacts/, mcp/, .cache/) plus the shipped `.gitignore`; "scratch" auto-creates `~/Documents/Helios/scratch/<timestamp>/`
-  2. New `crates/helios-vcs/` exposes `ArtifactStoreApi` over a gitoxide repo at `<project>/.helios/artifacts/.git/`; `VersionRef` is a gitoxide commit oid; every artifact mutation creates a commit with a synthetic Helios author; `list_versions` joins with ArtifactHistory recipe rows; `diff(from, to)` returns a structured DiffPlan
-  3. Read-only `ProjectRepoIntel` API surfaces user `<project>/.git/` state (HEAD, branch, dirty, recent commits) without ever writing; the agent can answer "what branch are we on" and "what changed since last commit"
-  4. Left sidebar toggles between Agent panel and File-tree panel; toggle state persists per project; HELIOS.md is always loaded into the Plan-phase prompt prefix and editable from the UI
-  5. `cargo test -p helios-vcs --all-features` passes with ≥ 12 tests covering create / update / get-by-version / list / diff / artifact repo isolation from user repo
+  2. New `crates/helios-vcs/` exposes minimal `ArtifactStore` with `open(workspace)`, `commit_artifact(id, bytes) -> VersionRef`, `list_versions(id) -> Vec<VersionRef>`, `diff(from, to) -> DiffPlan` over a gitoxide repo at `<project>/.helios/artifacts/.git/`; `VersionRef(gix::ObjectId)` per ADR-0002; every artifact mutation creates a commit with a synthetic Helios author
+  3. Left sidebar toggles between Agent panel and File-tree panel; toggle state persists per project; HELIOS.md is always loaded into the Plan-phase prompt prefix and editable from the UI
+  4. `cargo test -p helios-vcs --all-features` passes with ≥ 8 tests covering open-init, commit-roundtrip, list-versions ordering, diff-blob, artifact repo isolation from user repo, scratch-workspace auto-create, settings.toml read, scaffold idempotency
 **Plans**: TBD
 **UI hint**: yes
+**UI-SPEC**: §6 ProjectPicker composite, §7 WF-1 (open project flow), §2 design tokens
 
-### Phase 15: Code Intelligence
-**Goal**: Helios understands code structure for the top-10 supported languages and Markdown text-trees — symbol outlines for navigation, semantic chunking for retrieval, AST-aware diff for accurate per-hunk accept boundaries, in-file go-to-def for the file-tree panel
-**Depends on**: Phase 14 (file-tree panel needs outline)
+### Phase 14b: Full Artifact VCS + ProjectRepoIntel [v1.0-beta]
+**Goal**: Land the full §9 gitoxide surface — `ArtifactHistory` recipe join on `list_versions`, `ProjectRepoIntel` read-only API over user `.git/`, branch ops, full DiffPlan with structured hunks, MVCC stress tests on round-trip artifact mutation. Migrates any alpha-window flat-file fallback paths into gitoxide commits.
+**Depends on**: Phase 14a (minimal ArtifactStore), Phase 17b (ArtifactHistory recipe writeable)
+**Requirements**: VCS-03, VCS-04, VCS-05, VCS-06
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §9 (full Artifact System surface); `.planning/adr/0002-gitoxide-artifact-mvcc.md`; `.planning/CONTEXT.md` terms: VersionRef, ArtifactSnapshot, ProjectRepoIntel
+**Success Criteria** (what must be TRUE):
+  1. `list_versions` joins gitoxide commit log with `ArtifactHistory` recipe rows (semantic descriptions); UI surfaces "v3 — added pricing tier" instead of "v3 — abc123f"
+  2. Read-only `ProjectRepoIntel` API surfaces user `<project>/.git/` state (HEAD, branch, dirty, recent commits) without ever writing; the agent can answer "what branch are we on" and "what changed since last commit"
+  3. `DiffPlan` returns structured per-hunk diff with line ranges + content + AST-block-tag-stub (real AST tags arrive in Phase 15); per-hunk accept/reject works against gitoxide tree mutation
+  4. `cargo test -p helios-vcs --all-features` passes with ≥ 12 additional tests covering ArtifactHistory join, ProjectRepoIntel read-only enforcement, branch ops, MVCC round-trip on 100-version artifact
+**Plans**: TBD
+**UI hint**: yes
+**UI-SPEC**: §6 VersionTimeline + ArtifactGallery composites, §7 WF-7 (diff flow), §7 WF-19 (project-repo intel chip)
+
+### Phase 15: Code Intelligence [v1.1 — DEMOTED FROM v1.0]
+**Goal**: Helios understands code structure for the top-10 supported languages and Markdown text-trees — symbol outlines for navigation, semantic chunking for retrieval, AST-aware diff for accurate per-hunk accept boundaries, in-file go-to-def for the file-tree panel. **Demoted to v1.1 on 2026-04-29** — alpha and beta ship line-based diff only; tree-sitter is a fidelity upgrade, not a wedge feature.
+**Depends on**: Phase 14b (full ArtifactStore with structured DiffPlan)
 **Requirements**: CI-01, CI-02, CI-03, CI-04, CI-05, CI-06, CI-07
 **Source**: `.planning/Helios_blueprint_v1.0_unified.md` §10 (Code Intelligence), §9 (Artifact System — AST-aware diff); `.planning/CONTEXT.md` terms: Artifact, File (tree-sitter parser registration to be added to CONTEXT vocabulary if recurring across phases)
 **Success Criteria** (what must be TRUE):
@@ -334,9 +355,9 @@ Plans:
 **Plans**: TBD
 **UI hint**: yes
 
-### Phase 16: Extensibility Surface
-**Goal**: Full claude-code-shaped extensibility lands in v1.0 — project + user-level skills, slash commands, named agents, hooks, plugins, output styles, plus a marketplace registry hook; subagent runtime with typed brief/summary, hybrid invocation, scoped recipes, and concurrency caps
-**Depends on**: Phase 14 (`.helios/` scaffold owns the loader paths), Phase 10 (subagent UI pills already shipped)
+### Phase 16: Extensibility Surface [v1.0-beta]
+**Goal**: Full claude-code-shaped extensibility lands in v1.0-beta — project + user-level skills, slash commands, named agents, hooks, plugins, output styles, plus a marketplace registry hook; subagent runtime with typed brief/summary, hybrid invocation, scoped recipes, and concurrency caps
+**Depends on**: Phase 14a (`.helios/` scaffold owns the loader paths), Phase 10 (subagent UI pills already shipped)
 **Requirements**: EXT-01, EXT-02, EXT-03, EXT-04, EXT-05, EXT-06, EXT-07, EXT-08, EXT-09, EXT-10, EXT-11, EXT-12, SUB-01, SUB-02, SUB-03, SUB-04, SUB-05, SUB-06
 **Source**: `.planning/Helios_blueprint_v1.0_unified.md` §11 (Extensibility Surface), §12 (Subagent Runtime), §14 (MCP Integration); `.planning/CONTEXT.md` terms: Skill, Agent, Subagent, Slash command, Hook, Plugin, Output style
 **Success Criteria** (what must be TRUE):
@@ -349,24 +370,39 @@ Plans:
 **Plans**: TBD
 **UI hint**: yes
 
-### Phase 17: Memory Recipes & Conversation
-**Goal**: Lunaris-backed memory recipes ship in v1.0 (5 of 11 designed): scratchpad re-keyed off the new ConversationId primitive, plus EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge; 4 task-type compaction policies (Conversation, Long-running Act, Subagent, Schedule-stub); citation chips with jump-to-source for both Episodes and Artifact versions
-**Depends on**: Phase 9 (memory surface UI), Phase 14 (gitoxide artifact MVCC for ArtifactHistory), Phase 16 (subagent runtime for Subagent compaction policy)
-**Requirements**: REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, REC-08, REC-09, REC-10, CONV-01, CONV-02, CONV-03, CONV-04
-**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §7 (Memory System), §16 (Streaming & Event Model — compaction triggers); `.planning/adr/0003-conversation-supra-session.md` (READ FIRST — note Breaking Changes section: 51-file caller surface, atomic-per-crate cutover; reconcile against SC-1's `#[deprecated]` bridge wording during discuss-phase); `.planning/CONTEXT.md` terms: Conversation, Session, Scratchpad, Episode, Recipe, HLC
+### Phase 17a: ConversationId Newtype + Bridge [v1.0-alpha]
+**Goal**: `ConversationId` ships as the supra-Session primitive. Scratchpad is re-keyed onto Conversation. The 51-file caller surface continues to compile via `#[deprecated]` bridges per ADR-0003a — alpha-blocking work is the newtype + Scratchpad re-key + migration test green; bridge cleanup is owned by 17b.
+**Depends on**: Phase 9 (memory surface UI ships against new API)
+**Requirements**: CONV-01, CONV-02 (alpha-scoped subset)
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §7 (Memory System); `.planning/adr/0003-conversation-supra-session.md`; `.planning/adr/0003a-conversation-id-bridge-strategy.md` (READ FIRST — bridge wins for alpha); `.planning/CONTEXT.md` terms: Conversation, Session, Scratchpad, Episode, HLC
 **Success Criteria** (what must be TRUE):
-  1. `ConversationId` newtype lands in `helios-core::id` (uuid-backed via `id_type!` macro) with serde / display / parse / roundtrip tests; `ScratchpadPort::scratchpad` is re-keyed off `ConversationId`; `Episode` and `MemoryPort` carry `conversation_id`; `MemoryPort::recall` gains `by_conversation`; `SessionMeta` gains `conversation_id`; the deprecated SessionId-keyed signatures continue to work behind `#[deprecated]`
-  2. Migration test `test_scratchpad_persists_across_sessions_in_conversation` passes: open Conversation A as Session 1, write scratchpad notes, close, open Session 2 with same `conversation_id` → scratchpad loaded with same content
-  3. 4 new recipes (EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge) implemented as `helios-memory::recipes::*`; auto-write triggers from the event bus; recall integration tests cover RRF hybrid scoring, time-bounded queries, and consolidation freshness ≤ 60 s
-  4. Conversation compaction triggers at > 80 % budget and replaces oldest 50 % turns with a ConversationDigest; pinned-no-matter-what set verified (scratchpad + last 5 turns + last VerifyReport + active artifact references); Long-running Act and Subagent compaction policies have their own tests; user `/compact` and `/unpack` commands work
-  5. Citation chips render `[scratchpad:line N]`, `[ep:HLC]`, `[artifact:title#hunk]`; click navigates correctly; Episode chips open the memory inspector with surrounding context
-  6. Performance gates met on a 10 k-episode corpus: hybrid RRF p99 ≤ 200 ms; consolidation freshness ≤ 60 s; scratchpad load on session resume ≤ 50 ms p95
+  1. `ConversationId(uuid::Uuid)` newtype lands in `helios-core::id` via `id_type!` macro with serde / display / parse / roundtrip tests; alongside an explicit `ConversationId::new_single_session()` constructor used by deprecated bridges
+  2. New trait surface: `ScratchpadPort::scratchpad(&self, conversation_id)`, `MemoryPort::recall_by_conversation(...)`, `SessionMeta { conversation_id, .. }`, `Session::new(..., conversation_id)`; old SessionId-keyed signatures stay compiled, marked `#[deprecated(since = "1.0.0-alpha", note = "use *_by_conversation; removed in v1.0-beta per ADR-0003a")]`
+  3. Migration test `test_scratchpad_persists_across_sessions_in_conversation` passes against the **new** API (not the bridge): open Conversation A as Session 1, write scratchpad notes, close, open Session 2 with same `conversation_id` → scratchpad loaded with same content
+  4. Bridge invariant test: two calls to a deprecated `MemoryPort` method within the same `Session` produce the same `ConversationId` (no fresh-mint per call)
+  5. Specta TypeScript bindings regenerate; no studio frontend type breaks (frontend only ever sees the new surface; deprecated traits are backend-only)
+**Plans**: TBD
+**UI hint**: no
+**UI-SPEC**: n/a (backend-only phase)
+
+### Phase 17b: Recipes 2-5 + Compaction + Drop Bridges [v1.0-beta]
+**Goal**: Implement EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge recipes; ship the 4 task-type compaction policies; render citation chips for both Episodes and Artifact versions; drop every `#[deprecated]` bridge from 17a in atomic per-crate cutover.
+**Depends on**: Phase 17a (newtype + bridges), Phase 14a (ArtifactStore for ArtifactHistory writes)
+**Requirements**: REC-01, REC-02, REC-03, REC-04, REC-05, REC-06, REC-07, REC-08, REC-09, REC-10, CONV-03, CONV-04
+**Source**: `.planning/Helios_blueprint_v1.0_unified.md` §7 (Memory System — recipes 1-5), §16 (compaction triggers); `.planning/adr/0003-conversation-supra-session.md` (Breaking Changes — now applies as bridge-removal + new-recipe sequencing); `.planning/adr/0003a-conversation-id-bridge-strategy.md` (cleanup spec); `.planning/CONTEXT.md` terms: Recipe, Episode, Digest, ProjectKnowledge
+**Success Criteria** (what must be TRUE):
+  1. **Bridge-drop subphase first** (atomic per-crate, topo-sort: helios-core → helios-memory → helios-engine → helios-tools → studio/src-tauri): all `#[deprecated]` bridges removed; `cargo clippy --workspace -- -D deprecated` passes; grep returns zero hits for bridge sentinels
+  2. 4 new recipes (EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge) implemented as `helios-memory::recipes::*`; auto-write triggers from the event bus; recall integration tests cover RRF hybrid scoring, time-bounded queries, and consolidation freshness ≤ 60 s
+  3. Conversation compaction triggers at > 80 % budget and replaces oldest 50 % turns with a ConversationDigest; pinned-no-matter-what set verified (scratchpad + last 5 turns + last VerifyReport + active artifact references); Long-running Act and Subagent compaction policies have their own tests; user `/compact` and `/unpack` commands work
+  4. Citation chips render `[scratchpad:line N]`, `[ep:HLC]`, `[artifact:title#hunk]`; click navigates correctly; Episode chips open the memory inspector with surrounding context
+  5. Performance gates met on a 10 k-episode corpus: hybrid RRF p99 ≤ 200 ms; consolidation freshness ≤ 60 s; scratchpad load on session resume ≤ 50 ms p95
 **Plans**: TBD
 **UI hint**: yes
+**UI-SPEC**: §6 CitationChip + MemoryChip composites, §7 WF-9 (memory inspector), §7 WF-13 (compaction toast)
 
-### Phase 18: Office Files & Streaming Polish
-**Goal**: Office-file artifacts (DOCX / XLSX / PPTX structured edit, PDF read, Jupyter notebooks with Pyodide) round out the artifact matrix; the engine event bus, agent-per-thread isolation, Tauri Channel projection, and bounded broadcast with TokenChunk-only drop become the backbone for streaming; ModelRouter ships with per-phase overrides, fallback chain, ProviderRateLimiter, circuit breaker, and CostTracker
-**Depends on**: Phase 7 (artifact pane + renderers), Phase 5 (BYOK), Phase 14 (gitoxide for round-tripped office-file MVCC)
+### Phase 18: Office Files & Streaming Polish [v1.1 — DEMOTED FROM v1.0]
+**Goal**: Office-file artifacts (DOCX / XLSX / PPTX structured edit, PDF read, Jupyter notebooks with Pyodide) round out the artifact matrix; ModelRouter polish + EngineEvent broadcast hardening. **Demoted to v1.1 on 2026-04-29** — alpha and beta ship 4 of 9 renderers (Markdown, code, Mermaid, SVG); office files are breadth, not depth. Each office format is a multi-day Rust-lib integration; bundling them was over-promise from the unified-blueprint expansion.
+**Depends on**: Phase 7 (artifact pane + renderers), Phase 5 (BYOK), Phase 14b (gitoxide MVCC for round-tripped office-file commits)
 **Requirements**: OFF-01, OFF-02, OFF-03, OFF-04, OFF-05, OFF-06, OFF-07, OFF-08, MDL-11, MDL-12, MDL-13, MDL-14, MDL-15, MDL-16, EVT-01, EVT-02, EVT-03, EVT-04, EVT-05, EVT-06
 **Source**: `.planning/Helios_blueprint_v1.0_unified.md` §8 (Provider & Model Layer), §9 (Artifact System — office files), §16 (Streaming & Event Model); `.planning/multi-provider-overview.md` (mirrors §8); `.planning/CONTEXT.md` terms: Provider, Model, TwoTierModel, Artifact, EngineEvent, StudioEvent
 **Success Criteria** (what must be TRUE):
@@ -381,28 +417,35 @@ Plans:
 
 ## Progress
 
-**Execution Order:** Phase 1 -> 2 -> 3 -> 4 (parallel: 5) -> 6 -> 7 -> 8 -> 9 -> 10 -> 11 -> 12 -> 13. Phase 5 (BYOK) can execute in parallel with Phases 3-4 as it is an independent backend subsystem. All other phases are sequential.
+**Execution Order (re-laddered 2026-04-29):**
+- **v1.0-alpha** (target 2026-05-27 base / 2026-05-20 aggressive): finish 2-03 → 3-05/06/07 → 12 → 13 → 14a → 17a. P5 BYOK ran parallel; engine completion (P1) and shipped phases (4, 6, 8, 9, 10, 11) done.
+- **v1.0-beta** (~6 weeks after alpha): 14b → 16 → 17b. P14b depends on 17b for ArtifactHistory; sequence 16 first, then 17b, then 14b.
+- **v1.1** (~10 weeks after beta): 15, 18, sidecar daemon (new), remaining 6 recipes (new).
 
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 1. Engine Completion | 0/3 | Planning complete | - |
-| 2. Tauri Foundation & Shell | 2/3 | In Progress|  |
-| 3. Chat Composer & Streaming | 2/7 | In Progress|  |
-| 4. Session Management & Conversation | 0/7 | Planning complete | - |
-| 5. Model Providers (BYOK) | 0/7 | Planning complete | - |
-| 6. Artifact Tools | 0/5 | Planning complete | - |
-| 7. Artifact Pane & Renderers | 0/TBD | Not started | - |
-| 8. Artifact Editing & Diff | 0/7 | Planning complete | - |
-| 9. Memory Surface | 0/9 | Planning complete | - |
-| 10. Agent Surface | 0/12 | Planning complete | - |
-| 11. MCP Integration | 0/7 | Planning complete | - |
-| 12. Settings & System | 0/8 | Planning complete | - |
-| 13. Accessibility & Onboarding | 0/TBD | Not started | - |
-| 14. Workspace & VCS | 0/TBD | Not planned | - |
-| 15. Code Intelligence | 0/TBD | Not planned | - |
-| 16. Extensibility Surface | 0/TBD | Not planned | - |
-| 17. Memory Recipes & Conversation | 0/TBD | Not planned | - |
-| 18. Office Files & Streaming Polish | 0/TBD | Not planned | - |
+| Phase | Plans | Status | Rung | Completed |
+|-------|-------|--------|------|-----------|
+| 1. Engine Completion | 3/3 | **DONE** | v1.0-alpha | 2026-04-25 |
+| 2. Tauri Foundation & Shell | 2/3 | **In Progress** (1 plan left: design tokens 2-03) | v1.0-alpha | — |
+| 3. Chat Composer & Streaming | 4/7 | **In Progress** (3 plans left: slash, mention, attach) | v1.0-alpha | — |
+| 4. Session Management | 7/7 | **DONE** | v1.0-alpha | 2026-04-26 |
+| 5. Model Providers (BYOK) | 7/7 | **DONE** | v1.0-alpha | 2026-04-26 |
+| 6. Artifact Tools | 5/5 | **DONE** (helios-tools-artifact crate exists) | v1.0-alpha | 2026-04-27 |
+| 7. Artifact Pane & Renderers | TBD/TBD | **DONE** (4 of 9 renderers shipped: Markdown, code, Mermaid, SVG; office renderers deferred to v1.1) | v1.0-alpha | 2026-04-27 |
+| 8. Artifact Editing & Diff | 7/7 | **DONE** (line diff only; AST-aware → Phase 15 in v1.1) | v1.0-alpha | 2026-04-27 |
+| 9. Memory Surface | 9/9 | **DONE** | v1.0-alpha | 2026-04-27 |
+| 10. Agent Surface | 12/12 | **DONE** | v1.0-alpha | 2026-04-28 |
+| 11. MCP Integration | 7/7 | **DONE** | v1.0-alpha | 2026-04-28 |
+| 12. Settings & System | 5/8 partial (plans 02-06 SUMMARY on disk; 01/07/08 still open) | **In Progress** | v1.0-alpha | — |
+| 13. Accessibility & Onboarding | 0/5 | Not started | v1.0-alpha | — |
+| 14a. Workspace Scaffold + Min Artifact VCS | 0/TBD | Not planned (`/gsd-discuss-phase 14a` next) | **v1.0-alpha** | — |
+| 14b. Full Artifact VCS + ProjectRepoIntel | 0/TBD | Not planned | v1.0-beta | — |
+| 16. Extensibility Surface | 0/TBD | Not planned | v1.0-beta | — |
+| 17a. ConversationId Newtype + Bridge | 0/TBD | Not planned | **v1.0-alpha** | — |
+| 17b. Recipes 2-5 + Compaction + Drop Bridges | 0/TBD | Not planned | v1.0-beta | — |
+| 15. Code Intelligence | 0/TBD | Not planned | **v1.1 (demoted)** | — |
+| 18. Office Files & Streaming Polish | 0/TBD | Not planned | **v1.1 (demoted)** | — |
+| 19. Sidecar daemon + Schedules + Telegram | 0/TBD | Not planned (NEW v1.1) | v1.1 | — |
+| 20. Recipes 6-11 + Cloud Sync | 0/TBD | Not planned (NEW v1.1) | v1.1 | — |
 
 ---
 

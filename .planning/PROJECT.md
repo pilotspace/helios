@@ -95,6 +95,8 @@ Authoritative per-requirement list lives in `.planning/REQUIREMENTS.md`.
 | Mobile apps (iOS/Android) | Desktop-first; responsive web covers mobile access in v1.1 |
 | Enterprise features (SSO, SCIM, RBAC, audit) | Different product motion; v2 |
 | Skills catalog & marketplace | v1.1; core artifact flow must stabilize first |
+| Office-file artifacts (DOCX / XLSX / PPTX / PDF / .ipynb) | **Demoted to v1.1 on 2026-04-29** — 5 multi-day Rust-lib integrations (~15 engineer-days). Alpha + beta ship 4 renderers (Markdown / code / Mermaid / SVG); office is breadth, not the wedge. |
+| Tree-sitter code intelligence (10 langs + Markdown text-tree, AST-aware diff) | **Demoted to v1.1 on 2026-04-29** — 10 parsers + AST diff + semantic chunking are fidelity upgrades; alpha + beta ship line-based diff. |
 | Ghost text in composer | v1.1; adds scope without defining the product |
 | Agent mentions (@component-builder, etc.) | v1.1; requires skills engine |
 | Community skill registry | v2 |
@@ -180,6 +182,9 @@ Authoritative per-requirement list lives in `.planning/REQUIREMENTS.md`.
 | **ADR-0001: Embedded engine, no sidecar in v1.0** (2026-04-28) | Tauri backend imports Helios crates as path deps; only IPC is the UI ↔ backend `Channel<StudioEvent>` projection. Sidecar daemon arrives in v1.1 for schedules/Telegram/computer-use, not for the in-Studio loop. See `.planning/adr/0001-embedded-engine-no-sidecar.md`. | ✓ Locked |
 | **ADR-0002: gitoxide-native artifact MVCC** (2026-04-28) | Every artifact is versioned in a dedicated gitoxide repo at `<project>/.helios/artifacts/.git/`, distinct from the user's project repo. `VersionRef` is a gitoxide commit oid. Pure-Rust, no shell-out to `git` CLI, user history stays clean. See `.planning/adr/0002-gitoxide-artifact-mvcc.md`. | ✓ Locked |
 | **ADR-0003: Conversation as supra-Session primitive** (2026-04-28) | New `ConversationId` newtype; `ScratchpadPort` re-keyed off `SessionId`; `Episode` and `SessionMeta` carry `conversation_id`; resuming chat days later in a fresh Session loads the same Scratchpad. v1.0 migration of `helios-core` traits + `LunarisPort`. See `.planning/adr/0003-conversation-supra-session.md`. | ✓ Locked |
+| **ADR-0003a: ConversationId migration — bridge in alpha, clean cutover in beta** (2026-04-29) | Phase 17a (alpha) ships ConversationId via `#[deprecated]` bridges over the 51-file caller surface; Phase 17b (beta) drops bridges in atomic per-crate cutover. Resolves ADR-0003 §"Breaking changes" vs alpha ship-date conflict. See `.planning/adr/0003a-conversation-id-bridge-strategy.md`. | ✓ Locked |
+| **v1.0 re-ladder: alpha / beta / v1.1** (2026-04-29) | The 2026-04-28 unified-blueprint expansion doubled v1.0 scope (13 → 18 phases) without changing the ship gate. Re-ladder splits Phase 14 → 14a (alpha) + 14b (beta), Phase 17 → 17a (alpha) + 17b (beta); demotes Phase 15 (tree-sitter) and Phase 18 (office files) to v1.1. Alpha target 2026-05-27 (base) / 2026-05-20 (aggressive). gix v0.83 spike confirmed minimal `helios-vcs` viable in alpha — ADR-0002 unchanged. See `.planning/reports/MILESTONE_SUMMARY-v1.0.md`. | ✓ Locked |
+| **UI-SPEC.md is binding for every UI-touching plan** (2026-04-29) | Every phase plan with `**UI hint**: yes` MUST add a `**UI-SPEC**:` line listing the bound CL-X / WF-XX / §-numbers from `.planning/UI-SPEC.md`. Visual deviations require a §8 Reconciliation entry. PRs with hardcoded hex literals or non-canonical token names are rejected by code review. Enforcement is code-review-only initially; xtask hex-lint deferred to v1.0-beta polish. See `.planning/conventions/UI-SPEC-enforcement.md`. | ✓ Locked |
 
 ## Evolution
 
