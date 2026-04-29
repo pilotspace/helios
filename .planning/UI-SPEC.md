@@ -1252,27 +1252,100 @@ Cheatsheet groups shortcuts by taxonomy: Navigation / Editing / Phase / Artifact
 
 ### 7.7 WF-07 Branching arrows + tree
 
-_FILL: stateDiagram-v2. States Linear → ForkArmed → Forked(parent + child Session) → Switch(historical|current). Caption: 3 lines on fork trigger (edit-and-resubmit any user message), new ConversationId stays the same, SessionId changes; UI re-renders BranchTree on each fork. Source `[2eqZZ]`._
+**Source**: `[2eqZZ]`. **Trigger**: edit-and-resubmit any user message. **Surface**: chat + BranchTree rail. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Linear
+  Linear --> ForkArmed: Edit user msg
+  ForkArmed --> Forked: Resubmit
+  Forked --> Switch
+  Switch --> Linear: pick branch
+```
+
+Editing any historical user message arms a fork: the user can resubmit and the engine spawns a new Session with the same `ConversationId` (per ADR-0003) and a fresh `SessionId`. The Scratchpad is shared across the lineage; the new Session's HEAD diverges from the parent at the edited turn. UI re-renders BranchTree on every fork; switching branches calls `StudioEvent::SessionSwitch` and reloads the chat from the picked Session's HEAD.
 
 ### 7.8 WF-08 Multi-artifact tab strip + overflow
 
-_FILL: flowchart LR. Nodes: ArtifactCreate → TabAppend → OverflowDetect → OverflowMenu → SelectFromOverflow → Activate. Caption: 3 lines on overflow heuristic (responsive `ResizeObserver`), reorder via Cmd-Shift-Arrow, close via mouse middle-click + keyboard Cmd-W. Source `[wTVIh]`._
+**Source**: `[wTVIh]`. **Trigger**: ArtifactCreate or open. **Surface**: ArtifactTabStrip. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  C[ArtifactCreate] --> A[Tab Append]
+  A --> O{Overflow?}
+  O -->|no| F[Focus tab]
+  O -->|yes| D[Overflow chevron]
+  D --> M[Overflow menu]
+  M --> S[Select hidden tab]
+  S --> F
+```
+
+A `ResizeObserver` on the strip recomputes overflow on every tab append, viewport resize, or sidebar toggle; hidden tabs land in the overflow popover. Cmd-Shift-Left/Right reorders the active tab; the change emits `StudioEvent::ArtifactReorder { from, to }` and is announced via polite live region. Close paths: mouse middle-click on a tab, keyboard Cmd-W on the active tab, or × button — all emit `StudioEvent::ArtifactClose`.
 
 ### 7.9 WF-09 Side-by-side full diff
 
-_FILL: stateDiagram-v2. States Inline → Compare(pickL, pickR) → DiffRendered → Synced(scroll-lock). Caption: 3 lines on diff source (gitoxide between two VersionRefs), Monaco diff viewer in code/md, sxs SVG/Mermaid pairs side-by-side; sync-scroll lock. Source `[lnBrI]`._
+**Source**: `[lnBrI]`. **Trigger**: pick two `VersionRef`s in VersionTimeline. **Surface**: full-width Diff pane. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Inline
+  Inline --> Compare: pick L
+  Compare --> Compare: pick R
+  Compare --> DiffRendered: render
+  DiffRendered --> Synced: scroll
+  Synced --> Inline: close
+```
+
+Diff source is gitoxide computing the patch between two `VersionRef` oids on the artifact's content blob. Code/markdown render in Monaco's diff viewer; SVG and Mermaid render as side-by-side panels with their underlying source diffed inline. A scroll-lock toggle synchronizes the two sides; on by default for code/markdown, off for SVG/Mermaid where the visual diff is the point.
 
 ### 7.10 WF-10 Element picker
 
-_FILL: stateDiagram-v2. States Off → ArmedFromComposer → Hovering(react-component bbox) → Picked → InsertReferenceChip. Caption: 3 lines on overlay rendering on Pyodide/React Artifact pane, ESC cancel, picked element resolves to a `@artifact:<id>#<selector>` chip. Source `[kqEaE]`._
+**Source**: `[kqEaE]`. **Trigger**: Composer toolbar element-pick button or `Cmd/Ctrl-Shift-P`. **Surface**: overlay on active React/Pyodide Artifact pane. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Off
+  Off --> Armed: pick toggle
+  Armed --> Hovering: pointer move
+  Hovering --> Picked: click
+  Picked --> Off: insert chip
+  Armed --> Off: Esc
+  Hovering --> Off: Esc
+```
+
+The picker overlays a translucent inspector on the React/Sandpack iframe (or Pyodide canvas) with bounding-box highlights driven by `elementFromPoint` postMessage proxy. Esc cancels at any state. Clicking resolves the picked element to a CSS-selector path and inserts a typed reference chip in the form `@artifact:<id>#<selector>` into the Composer.
 
 ### 7.11 WF-11 Version timeline
 
-_FILL: stateDiagram-v2. States Closed → Opened → PreviewVersion → Checkout(historical) → BackToHead. Caption: 3 lines on right-rail panel for active Artifact, lists all gitoxide commits with semantic descriptions from ArtifactHistory recipe, checkout swaps the Artifact pane content + sets a HEAD-historical badge. Source `[bkdzx]`._
+**Source**: `[bkdzx]`. **Trigger**: VersionTimeline button on Artifact toolbar. **Surface**: right rail panel pinned to active Artifact. **Status**: v1.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Closed
+  Closed --> Opened: open rail
+  Opened --> Preview: highlight version
+  Preview --> Checkout: Enter
+  Checkout --> BackToHead: pick HEAD
+  BackToHead --> Opened
+  Opened --> Closed: close rail
+```
+
+The rail lists all gitoxide commits for the Artifact, each annotated with a semantic description sourced from the ArtifactHistory recipe ("fix off-by-one", "add edge case"). Hover/highlight previews diff in-place; Enter checks out the historical version, swaps the Artifact pane content, and sets a `HEAD-historical` badge in the tab. Returning to HEAD clears the badge and re-arms write operations (historical view is read-only).
 
 ### 7.12 WF-12 Artifact gallery (home)
 
-_FILL: flowchart LR. Nodes: ProjectOpen → GalleryFetch → FilterChips → SortPick → CardOpen. Caption: 3 lines on home surface for a Project (no active Conversation), thumbnail strategy per kind, pin/unpin via right-click context. Source `[wRpqS]`._
+**Source**: `[wRpqS]`. **Trigger**: open Project with no active Conversation. **Surface**: full-width gallery. **Status**: v1.0.
+
+```mermaid
+flowchart LR
+  P[Project Open] --> G[Gallery Fetch]
+  G --> FC[Filter Chips]
+  FC --> SP[Sort Pick]
+  SP --> CO[Card Open]
+  CO --> A[ArtifactFocus]
+```
+
+The gallery is the Project's home surface when no Conversation is active. Thumbnail strategy per kind: code = first 8 lines syntax-highlighted; mermaid/svg = direct render at 256 px width; pdf/slides = first page; sheet = sparkline of first column; notebook = stack of cell-type icons. Right-click context menu pins/unpins; pinned cards float to a separate row at top with a 2 px `accent` edge.
 
 ### 7.13 WF-13 Detached artifact window
 
