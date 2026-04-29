@@ -39,6 +39,7 @@ pub mod model;
 pub mod permission;
 pub mod plan;
 pub mod session;
+pub mod subagent;
 pub mod tool;
 pub mod traits;
 pub mod verify;
@@ -52,9 +53,10 @@ pub mod testing;
 
 pub use error::{HeliosError, HeliosResult, PathEscapeReason, ToolError};
 pub use id::{
-    AgentId, ConversationId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId, TaskId,
-    ToolCallId, VerifyReportId,
+    AgentId, ArtifactId, ConversationId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId,
+    TaskId, ToolCallId, VerifyReportId,
 };
+pub use subagent::{RecipeKind, SubagentBrief, SubagentOutcome, SubagentSummary};
 pub use memory::ScratchpadHit;
 pub use model::{
     ContentBlock, Message, ModelRequest, ModelSpec, Phase, Pricing, Provider, Role, StopReason,

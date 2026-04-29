@@ -118,6 +118,7 @@ id_type!(PlanNodeId, "plan", Uuid, Uuid::now_v7);
 id_type!(VerifyReportId, "vrpt", Uuid, Uuid::now_v7);
 
 id_type!(ConversationId, "conv", Uuid, Uuid::now_v7);
+id_type!(ArtifactId, "art", Uuid, Uuid::now_v7);
 
 impl ConversationId {
     /// Mint a conversation ID for a single-session conversation.
