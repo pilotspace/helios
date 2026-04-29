@@ -18,6 +18,7 @@ use helios_core::error::HeliosResult;
 use tokio::sync::Mutex;
 use tracing::instrument;
 
+use crate::diff::compute_diff;
 use crate::error::VcsError;
 use crate::store::ArtifactStore;
 use crate::types::{DiffPlan, VersionRef};
@@ -160,20 +161,24 @@ impl ArtifactStore for GixArtifactStore {
         Ok(versions)
     }
 
+    #[instrument(skip(self), fields(artifact_id))]
     async fn diff(
         &self,
-        _artifact_id: &str,
+        artifact_id: &str,
         from: VersionRef,
         to: VersionRef,
     ) -> HeliosResult<DiffPlan> {
-        // Stub — Task 3 implements the real diff.
-        Ok(DiffPlan {
-            from,
-            to,
-            hunks: vec![],
-            lines_added: 0,
-            lines_removed: 0,
+        let repo_handle = self.repo.clone();
+        let artifact_id = artifact_id.to_owned();
+
+        let plan = tokio::task::spawn_blocking(move || {
+            diff_sync(&repo_handle, &artifact_id, from, to)
         })
+        .await
+        .map_err(|e| VcsError::GitError(format!("spawn_blocking join error: {e}")))?
+        ?;
+
+        Ok(plan)
     }
 }
 
@@ -372,6 +377,62 @@ fn tree_contains_path(_repo: &gix::Repository, tree: &gix::Tree<'_>, path: &str)
         .is_some()
 }
 
+/// Read the blob content for an artifact at a specific commit version.
+///
+/// Resolves `version.oid` → commit → tree → `<artifact_id>/content` → blob bytes.
+fn read_blob_at_version(
+    repo: &gix::Repository,
+    artifact_id: &str,
+    version: &VersionRef,
+) -> Result<Vec<u8>, VcsError> {
+    let oid = gix::ObjectId::from_bytes_or_panic(&version.oid);
+
+    let commit_obj = repo
+        .find_object(oid)
+        .map_err(|e| VcsError::NotFound(format!("commit {oid}: {e}")))?;
+
+    let commit = commit_obj
+        .try_into_commit()
+        .map_err(|e| VcsError::NotFound(format!("decode commit {oid}: {e}")))?;
+
+    let tree_id = commit
+        .tree_id()
+        .map_err(|e| VcsError::GitError(format!("tree_id from commit {oid}: {e}")))?;
+
+    let tree = repo
+        .find_object(tree_id.detach())
+        .map_err(|e| VcsError::GitError(format!("find tree: {e}")))?
+        .try_into_tree()
+        .map_err(|e| VcsError::GitError(format!("decode tree: {e}")))?;
+
+    let entry_path = format!("{artifact_id}/content");
+    let entry = tree
+        .lookup_entry_by_path(&entry_path)
+        .map_err(|e| VcsError::GitError(format!("lookup {entry_path}: {e}")))?
+        .ok_or_else(|| VcsError::NotFound(format!("entry {entry_path} in commit {oid}")))?;
+
+    let blob = repo
+        .find_object(entry.object_id())
+        .map_err(|e| VcsError::GitError(format!("find blob: {e}")))?;
+
+    Ok(blob.data.clone())
+}
+
+/// Compute a line-level diff between two committed versions of an artifact.
+fn diff_sync(
+    repo_handle: &gix::ThreadSafeRepository,
+    artifact_id: &str,
+    from: VersionRef,
+    to: VersionRef,
+) -> Result<DiffPlan, VcsError> {
+    let repo = repo_handle.to_thread_local();
+
+    let old_content = read_blob_at_version(&repo, artifact_id, &from)?;
+    let new_content = read_blob_at_version(&repo, artifact_id, &to)?;
+
+    Ok(compute_diff(&old_content, &new_content, from, to))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -556,7 +617,38 @@ mod tests {
         );
     }
 
-    // ── 10. test_concurrent_commits_do_not_corrupt ──
+    // ── 10. test_diff_invalid_version_ref_errors ──
+
+    #[tokio::test]
+    async fn test_diff_invalid_version_ref_errors() {
+        let tmp = tempfile::tempdir().expect("tmpdir");
+        let store = store_in_tmp(&tmp);
+        // Commit something so HEAD exists.
+        let v1 = store
+            .commit_artifact("diff-err", b"content", "v1")
+            .await
+            .expect("commit");
+
+        // Use a fabricated VersionRef with an oid that doesn't exist.
+        let fake = VersionRef {
+            oid: [0xFF; 20],
+            timestamp: 0,
+        };
+
+        let result = store.diff("diff-err", v1, fake).await;
+        assert!(
+            result.is_err(),
+            "diff with non-existent VersionRef should error"
+        );
+        let err_msg = format!("{}", result.unwrap_err());
+        // Should surface as a NotFound (or at least a VCS error).
+        assert!(
+            err_msg.contains("not found") || err_msg.contains("vcs"),
+            "error should indicate not-found, got: {err_msg}"
+        );
+    }
+
+    // ── 11. test_concurrent_commits_do_not_corrupt ──
 
     #[tokio::test]
     async fn test_concurrent_commits_do_not_corrupt() {

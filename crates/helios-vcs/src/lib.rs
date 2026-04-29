@@ -18,6 +18,7 @@
 //! - [`types`] — [`VersionRef`], [`DiffPlan`], [`DiffHunk`].
 //! - [`store`] — [`ArtifactStore`] async trait (3 methods).
 
+pub mod diff;
 pub mod error;
 pub mod gix_store;
 pub mod store;
