@@ -455,27 +455,109 @@ Container queries: ArtifactGallery uses `@container (min-width: 64rem)` to switc
 
 ### 5.1 WCAG 2.2 AA gates (enforced on every shipped component)
 
-_FILL: 8-bullet enforced-gate list (4.5:1 normal text / 3:1 large + non-text / 2px focus-visible ring on `--helios-accent` / 44×44 min touch / no info-by-color-alone / Tab order matches DOM / Esc closes top-most overlay / form labels and error announcements). Reference: WCAG 2.2 SC 1.4.3, 1.4.11, 2.4.7, 2.4.11 (focus not obscured), 2.5.8 (target size 24×24 minimum, 44×44 recommended), 3.3.7 (redundant entry), 3.3.8 (accessible auth)._
+Every shipped component must pass these gates. CI runs `axe-core` on Storybook stories and Playwright pages; failures block release.
+
+- **Contrast — normal text ≥ 4.5:1** on its rendered background (SC 1.4.3). Validated against §5.3 audit.
+- **Contrast — large text and non-text ≥ 3:1** (SC 1.4.3 large, 1.4.11 non-text). Icons, focus rings, and ≥18pt text count as large/non-text.
+- **Focus indicator — 2 px solid ring** in `var(--helios-accent)` with 2 px offset, never removed (SC 2.4.7); plus an inner 1 px halo on `border-strong` so the ring is visible on accent-colored controls (SC 2.4.11 focus-not-obscured).
+- **Touch target ≥ 44×44 px** on coarse pointers (SC 2.5.8 recommended). 24×24 px minimum on fine pointers; we ship the recommended size everywhere.
+- **No information by color alone** (SC 1.4.1) — every status uses color + icon + label.
+- **Tab order matches DOM order**, which matches reading order. Roving-tabindex (PhaseGroup, BranchTree, ArtifactTabStrip) is the only exception, and Tab still escapes the widget.
+- **Esc closes the top-most overlay** and restores focus to its invoker (SC 2.1.2 no-keyboard-trap; SC 3.2.1 on-focus).
+- **Form fields have associated labels and inline error messages** announced via `aria-describedby` (SC 3.3.1, 3.3.7 redundant entry, 3.3.8 accessible auth — BYOK never asks the user to retype a key already on record).
 
 ### 5.2 AAA aspirational on chat surface (dark-mode only)
 
-_FILL: scope — AAA aspirational only on chat surfaces (`MessageBubble` body, `Composer` placeholder, `PhaseGroup` headers) and only in dark mode; cite §5.3 audit numbers (fg-primary on bg-deep dark = 17.14:1; fg-secondary = 7.62:1; both pass AAA 7:1). Light mode capped at AA because accent (4.01:1) and agent-blue (4.28:1) fail AAA on light bg. Honest disclaimer: this is not a global AAA claim — fg-tertiary fails AA in both modes._
+**Scope.** AAA (7:1 normal, 4.5:1 large) is aspirational on the chat surface only — `MessageBubble` body, `Composer` placeholder and value, `PhaseGroup` cell labels — and **only in dark mode**.
+
+**Evidence (§5.3 audit).** In dark mode, `fg-primary` on `bg-deep` measures 17.14:1 and `fg-secondary` on `bg-deep` measures 7.62:1 — both clear AAA. `accent` on `bg-deep` dark is 7.11:1 (clears AAA, but accent paints chips, not body text).
+
+**Light mode is capped at AA.** Light-mode `accent` on `bg-deep` is 4.01:1 (fails AAA and AA-large-only) and `agent-blue` on `bg-deep` light is 4.28:1 (fails AAA, body-text-AA fails too). Light-mode chat therefore makes no AAA claim.
+
+**Honest disclaimer.** This is **not** a global AAA claim. `fg-tertiary` fails AA in both modes (3.55:1 dark, 3.36:1 light) and is restricted accordingly (§5.3 enforcement note (a)). Surfaces outside chat (settings, gallery, sidebar) target AA only. Contrast claims by surface: chat dark = AAA aspirational; chat light = AA; everywhere else = AA both modes.
 
 ### 5.3 Contrast audit results
 
-_FILL: 10-row contrast table verbatim (pair / ratio / AA / AAA columns) covering fg-primary, fg-secondary, fg-tertiary, accent, agent-blue, error pairs across dark/light. 3-bullet enforcement notes: (a) fg-tertiary restricted to ≥18pt large text or non-text decoration only — never body or label text; (b) accent and agent-blue forbidden as light-mode body text — components must paint on accent background using accent-fg; (c) error on bg-deep dark (5.51:1) passes AA but fails AAA — error toasts use bold weight + icon redundancy._
+| Pair | Ratio | AA | AAA |
+|---|---|---|---|
+| `fg-primary` on `bg-deep` (dark) | 17.14:1 | ✓ | ✓ |
+| `fg-secondary` on `bg-deep` (dark) | 7.62:1 | ✓ | ✓ |
+| `fg-tertiary` on `bg-deep` (dark) | **3.55:1** | **✗** | ✗ |
+| `fg-primary` on `bg-deep` (light) | 16.69:1 | ✓ | ✓ |
+| `fg-secondary` on `bg-deep` (light) | 6.96:1 | ✓ | ✗ |
+| `fg-tertiary` on `bg-deep` (light) | **3.36:1** | **✗** | ✗ |
+| `accent` on `bg-deep` (dark) | 7.11:1 | ✓ | ✓ |
+| `accent` on `bg-deep` (light) | **4.01:1** | **✗** | ✗ |
+| `agent-blue` on `bg-deep` (light) | **4.28:1** | **✗** | ✗ |
+| `error` on `bg-deep` (dark) | 5.51:1 | ✓ | ✗ |
+
+**Enforcement notes.**
+
+- (a) `fg-tertiary` is **restricted to ≥18 pt large text or non-text decoration only** — never body or label text. Linter rule: `--helios-fg-tertiary` may only appear inside selectors that also set `font-size ≥ 18pt` or are inside an SVG/border declaration.
+- (b) `accent` and `agent-blue` are **forbidden as light-mode body text**. Components needing accent emphasis paint `bg-accent` + `text-accent-fg` (chip pattern), or use the dark-mode-only path.
+- (c) `error` on `bg-deep` dark (5.51:1) passes AA but fails AAA — **error toasts use bold weight + icon redundancy** (`<AlertTriangle>` + label) so the message survives without color discrimination.
 
 ### 5.4 Keyboard model (Cmd-K, Tab order, focus trap, escape behavior)
 
-_FILL: shortcut table (Cmd/Ctrl-K palette / Cmd-Enter submit / Cmd-/ slash / @ mention / Cmd-B sidebar / Cmd-Shift-A artifact pane / Cmd-J scroll-bottom / Esc close-overlay / `[` `]` cycle phase). Tab-order rules — DOM order matches reading order; Composer never traps; Cmd-K palette traps + Esc returns focus to invoker. Roving-tabindex on PhaseGroup ribbon and BranchTree. Focus-restore contract on dialog close._
+**Shortcut table.**
+
+| Keys | Action |
+|---|---|
+| Cmd/Ctrl-K | Open Cmd-K palette (WF-05) |
+| Cmd/Ctrl-Enter | Submit Composer prompt |
+| Cmd/Ctrl-/ | Open SlashMenu (WF-03) at caret |
+| `@` | Open MentionPicker (WF-04) at caret |
+| Cmd/Ctrl-B | Toggle sidebar pin |
+| Cmd/Ctrl-Shift-A | Toggle ArtifactPane visibility |
+| Cmd/Ctrl-J | Scroll chat to bottom (latest) |
+| Esc | Close top-most overlay; restore focus to invoker |
+| `[` / `]` | Cycle PhaseGroup focus left/right |
+| Cmd/Ctrl-W | Close active ArtifactTab |
+| Cmd/Ctrl-Shift-←/→ | Reorder active ArtifactTab |
+
+**Tab-order rules.** DOM order = reading order. Composer **never traps** focus — Tab inside the textarea inserts a tab character only when no autocomplete is open; otherwise it cycles autocomplete suggestions. Cmd-K palette **traps** focus while open; Esc closes and returns focus to the invoker recorded at open time.
+
+**Roving-tabindex.** PhaseGroup ribbon, BranchTree, and ArtifactTabStrip use roving-tabindex (one tab stop, arrow keys move within, Tab escapes the widget). The active descendant is mirrored to `aria-activedescendant` on the container.
+
+**Focus-restore contract.** Every dialog/overlay records `document.activeElement` at open time and restores it on close — even if the user dismissed via backdrop click rather than Esc. If the invoker has been removed (e.g. message edited away), focus falls back to the nearest landmark (`<main>`).
 
 ### 5.5 Screen reader contract (ARIA, live regions, announcements)
 
-_FILL: live-region map (chat = `aria-live=polite` + `aria-atomic=false`, debounced 200ms over `TokenChunk` StudioEvents; phase ribbon = polite single-line "Plan started"/"Verify passed"; tool-card = assertive on error only; subagent spawn/finish = polite). Role assignments per component (MessageBubble role=article; PhaseGroup role=region aria-label=phase; ArtifactTab role=tab; Composer role=textbox aria-multiline). aria-describedby for citations + memory chips (linked to popover content)._
+**Live-region map.**
+
+| Surface | `aria-live` | `aria-atomic` | Debounce | Notes |
+|---|---|---|---|---|
+| Chat token stream | `polite` | `false` | 200 ms | Coalesces `TokenChunk` StudioEvents; announces sentence-ish boundaries, not per-token |
+| PhaseGroup ribbon | `polite` | `true` | n/a | Single-line announce: "Plan started", "Verify passed (3 checks)", "Reflect failed" |
+| Tool-card outcome | `assertive` | `true` | n/a | **Errors only**; success goes to polite chat region |
+| Subagent overlay | `polite` | `true` | n/a | Spawn / finish / cancel-acknowledged each emit one announcement |
+| Memory toast (WF-17) | `polite` | `true` | n/a | "Memory saved. Undo within 8 seconds." |
+| BYOK ping result | `polite` | `true` | n/a | "Anthropic key verified" / "Anthropic key failed: 401" |
+
+**Role assignments.**
+
+| Component | Role | Notes |
+|---|---|---|
+| MessageBubble | `article` | `aria-labelledby` → header (role + timestamp) |
+| PhaseGroup container | `region` | `aria-label="Loop phases"` |
+| PhaseGroup cell | `button` | inside roving-tabindex group |
+| ArtifactTab | `tab` | inside `tablist`, paired with `tabpanel` |
+| Composer textarea | `textbox` | `aria-multiline="true"`, `aria-autocomplete="list"` while menu open |
+| Cmd-K palette | `dialog` | modal, `aria-label="Command palette"` |
+| BranchTree | `tree` | rows are `treeitem`, `aria-expanded` on fork nodes |
+| MemoryChip / CitationChip | `button` | `aria-haspopup="dialog"`, `aria-expanded` mirrors HoverCard state |
+
+**Describedby chains.** Citations and memory chips set `aria-describedby` to the HoverCard content `id` while the popover is open, so screen readers can navigate from chip → recipe summary → episode preview without losing context. The chain is removed on close to avoid stale descriptions.
 
 ### 5.6 Reduced motion / forced colors / high contrast
 
-_FILL: `prefers-reduced-motion: reduce` collapses all rungs to instant + opacity-only transitions, suppresses parallax/scroll-pinned reveals; `forced-colors: active` falls back to system tokens (`Canvas`/`CanvasText`/`LinkText`/`Highlight`), all custom shadows/borders → `1px solid CanvasText`; `prefers-contrast: more` swaps fg-secondary→fg-primary for body, border-subtle→border-strong, removes accent-weak fills. Test fixture: emulate each in Storybook + Playwright._
+**`prefers-reduced-motion: reduce`** — all rungs collapse to 0 ms (§3 contract), transforms are suppressed, parallax and scroll-pinned reveals disabled. Components use opacity-only crossfade. Spring-based motion (SubagentOverlay, hero) becomes an instant swap.
+
+**`forced-colors: active`** (Windows High Contrast) — all custom colors are dropped in favor of system tokens: `Canvas` for surfaces, `CanvasText` for fg, `LinkText` for accent, `Highlight` for selection, `ButtonFace`/`ButtonText` for controls. All shadows are removed; every border becomes `1px solid CanvasText`. Focus ring uses `Highlight`.
+
+**`prefers-contrast: more`** — `fg-secondary` is promoted to `fg-primary` for body and label text; `border-subtle` is promoted to `border-strong`; `accent-weak` fills are removed (replaced by 1 px `accent` outline so the chip silhouette survives).
+
+**Test fixtures.** Each preference has a matching Storybook decorator (`withForcedColors`, `withReducedMotion`, `withMoreContrast`) and a Playwright `emulateMedia()` test. CI runs the matrix `{ light, dark } × { default, reduce, more, forced-colors }` on a representative page set (chat, settings, gallery).
 
 ---
 
