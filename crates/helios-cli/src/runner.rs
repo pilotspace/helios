@@ -155,14 +155,16 @@ impl CliRunnerBuilder {
     ///
     /// # Errors
     ///
-    /// - `HeliosError::Model("OpenRouter live wiring is Phase 9 — …")` when
+    /// - `HeliosError::Model("OpenRouter is not supported for the -p prompt path …")` when
     ///   `--model openrouter:…` / `--planner openrouter:…` / `--executor
-    ///   openrouter:…` is supplied (R-3).
+    ///   openrouter:…` is supplied. OpenRouter is wired for `helios eval` (Phase 9b);
+    ///   the `-p` prompt path is deferred to Phase 9c+.
     /// - `HeliosError::Model("set ANTHROPIC_API_KEY")` when the resolved
     ///   provider is Anthropic and `ANTHROPIC_API_KEY` is unset.
     /// - Any error produced by the engine run.
     pub async fn build_and_run_prompt(prompt: String, flags: CliFlags) -> HeliosResult<PromptRun> {
-        // OpenRouter precheck (R-3) — before any other resolution.
+        // OpenRouter gate for the -p prompt path — eval path is wired (Phase 9b);
+        // prompt path is deferred to Phase 9c+.
         for candidate in [&flags.model, &flags.planner, &flags.executor] {
             if candidate
                 .as_deref()
@@ -170,7 +172,10 @@ impl CliRunnerBuilder {
                 .unwrap_or(false)
             {
                 return Err(HeliosError::Model(ModelError(
-                    "OpenRouter live wiring is Phase 9 — see REQUIREMENTS.md".into(),
+                    "OpenRouter is not supported for the -p prompt path — \
+                     use `helios eval --model openrouter:…` instead (Phase 9b). \
+                     Prompt-path OpenRouter wiring is Phase 9c+."
+                        .into(),
                 )));
             }
         }

@@ -642,34 +642,39 @@ mod tests {
     }
 
     #[test]
-    fn test_12_openrouter_factory_invalid_spec_returns_shaped_error() {
-        // Pass an Anthropic spec to the OpenRouter factory — must error invalid_spec.
-        let mut r = ProviderRegistry::new();
-        r.register_openrouter(SecretString::from("sk-or-test-key".to_owned()));
-        // Manually register OpenRouter factory then call build with a mismatched spec.
-        // We do this by registering a custom Anthropic factory that calls the openrouter
-        // factory with the wrong spec — instead, exercise directly via a non-OpenRouter
-        // spec routed through register (replace the openrouter factory with a test version).
-        let mut r2 = ProviderRegistry::new();
-        r2.register(Provider::OpenRouter, |_spec| {
-            // The real factory would get an Anthropic spec here and return invalid_spec.
-            Err(shape_error(
-                "openrouter",
-                "invalid_spec",
-                "expected Single/OpenRouter spec",
-            ))
-        });
-        let res = r2.build(&or_spec("any-model"));
+    fn test_12_build_twotier_spec_returns_invalid_spec() {
+        // `build()` explicitly rejects TwoTier specs with provider=registry
+        // code=invalid_spec rather than silently routing to the planner tier.
+        // Callers must use `build_two_tier()` for TwoTier specs.
+        let r = ProviderRegistry::new();
+        let two_tier_spec = ModelSpec::TwoTier {
+            planner: Box::new(ModelSpec::Single {
+                provider: Provider::Anthropic,
+                name: "claude-opus-4-7".into(),
+                version: None,
+            }),
+            executor: Box::new(ModelSpec::Single {
+                provider: Provider::OpenAI,
+                name: "gpt-4o-mini".into(),
+                version: None,
+            }),
+        };
+        let res = r.build(&two_tier_spec);
         match res {
             Err(HeliosError::Model(e)) => {
                 assert!(
                     e.0.contains("invalid_spec"),
-                    "must carry invalid_spec: {}",
+                    "TwoTier via build() must carry invalid_spec: {}",
+                    e.0
+                );
+                assert!(
+                    e.0.contains("registry"),
+                    "TwoTier invalid_spec must identify the registry provider: {}",
                     e.0
                 );
             },
             Err(e) => panic!("expected HeliosError::Model, got {e:?}"),
-            Ok(_) => panic!("invalid_spec factory must error"),
+            Ok(_) => panic!("build() must reject TwoTier spec"),
         }
     }
 }
