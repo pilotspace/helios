@@ -60,11 +60,13 @@ Helios ships across three released rungs plus two forward horizons. v0.1.0-alpha
 - [x] **Phase 11: MCP Integration** - External client (stdio + HTTP + OAuth), in-process MCP servers (artifact, session, memory), config UI, namespacing
 - [x] **Phase 12: Settings & System** - Command palette, shortcut overlay, settings panel, themes, project management, session export, system tray
 - [x] **Phase 13: Accessibility & Onboarding** - Keyboard navigation, screen reader labels, colorblind-safe indicators, auto-updater, onboarding flow
-- [ ] **Phase 14: Workspace & VCS** - Codex-style project = folder, `.helios/` scaffold, recents, HELIOS.md, IDE-style sidebar toggle, gitoxide artifact MVCC, `helios-vcs` crate, project repo introspection (added 2026-04-28 from unified blueprint)
-- [ ] **Phase 15: Code Intelligence** - `helios-treesitter` crate, top-10 language parsers + Markdown text-tree, symbol outline, in-file go-to-def, semantic chunking, AST-aware diff, parsed-AST cache (added 2026-04-28)
-- [ ] **Phase 16: Extensibility Surface** - `helios-skill` + `helios-extensibility` crates, full claude-code parity (skills, slash commands, named agents, hooks, plugins, output styles, marketplace registry), subagent runtime with typed brief/summary + hybrid invocation + concurrency caps (added 2026-04-28)
-- [ ] **Phase 17: Memory Recipes & Conversation** - ConversationId primitive (ADR-0003 migration), 4 new recipes (EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge), 3 task-type compaction policies, citation chips with jump-to-source, performance gates (added 2026-04-28)
-- [ ] **Phase 18: Office Files & Streaming Polish** - DOCX/XLSX/PPTX structured edit, PDF read+extract, .ipynb Pyodide, content size limits; ModelRouter + per-phase override + fallback chain + ProviderRateLimiter + CostTracker; event bus + agent-per-thread + Tauri Channel projection + backpressure (added 2026-04-28)
+- [x] **Phase 14a: Workspace Scaffold + Minimal Artifact VCS** - Codex-style project=folder, `.helios/` scaffold, recents, HELIOS.md, IDE sidebar toggle, minimal `helios-vcs` (gitoxide), ProjectPicker (v1.0-alpha)
+- [x] **Phase 14b: Full Artifact VCS + ProjectRepoIntel** - Branch ops, restore+per-hunk accept/reject, blame, ProjectRepoIntel scanner, RepoIntelService+IPC, FileTreePanel intel section (v1.0-beta)
+- [ ] **Phase 15: Code Intelligence** - `helios-treesitter` crate, top-10 language parsers + Markdown text-tree, symbol outline, in-file go-to-def, semantic chunking, AST-aware diff, parsed-AST cache (DEMOTED to v1.1)
+- [x] **Phase 16: Extensibility Surface** - `helios-skill` + `helios-extensibility` crates, full claude-code parity (skills, slash commands, named agents, hooks, plugins, output styles, marketplace registry), subagent runtime with typed brief/summary + concurrency caps (v1.0-beta)
+- [x] **Phase 17a: ConversationId Newtype + Bridge** - ConversationId primitive (ADR-0003 migration) with #[deprecated] bridges (v1.0-alpha)
+- [x] **Phase 17b: Recipes 2-5 + Compaction + Drop Bridges** - 4 recipes (EpisodicLog, ConversationDigest, ArtifactHistory, ProjectKnowledge), 3 compaction policies, citation chips with jump-to-source, /compact + /unpack, perf gates, bridge-drop (v1.0-beta)
+- [ ] **Phase 18: Office Files & Streaming Polish** - DOCX/XLSX/PPTX structured edit, PDF read+extract, .ipynb Pyodide, content size limits; ModelRouter + per-phase override + fallback chain + ProviderRateLimiter + CostTracker; event bus + agent-per-thread + Tauri Channel projection + backpressure (DEMOTED to v1.1)
 
 ## Phase Details
 
