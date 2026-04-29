@@ -37,6 +37,7 @@ use helios_core::{
 };
 
 use crate::budget::approx_tokens;
+use crate::compaction::CompactionPolicy;
 use crate::recipes::conversation_digest::{
     ConversationDigestRecipe, DigestEpisode, RECIPE_TAG_VALUE,
 };
@@ -260,6 +261,19 @@ impl ConversationCompactor {
     }
 }
 
+// ── CompactionPolicy trait impl ───────────────────────────────────────────────
+
+#[async_trait::async_trait]
+impl CompactionPolicy for ConversationCompactor {
+    fn should_compact(&self, state: &ConversationState) -> Decision {
+        self.should_compact(state)
+    }
+
+    async fn apply(&self, state: &ConversationState) -> HeliosResult<CompactionResult> {
+        self.apply(state).await
+    }
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(all(test, feature = "dev-no-lunaris"))]
@@ -316,6 +330,25 @@ mod tests {
             .await
             .expect("recall for state");
         ConversationState::new(episodes)
+    }
+
+    // ── Test 0: Arc<dyn CompactionPolicy> is constructible ───────────────────
+
+    #[test]
+    fn test_compaction_policy_dyn_constructible() {
+        use crate::compaction::CompactionPolicy;
+
+        let port = Arc::new(InMemoryPort::new());
+        let sid = SessionId::new();
+        let cid = ConversationId::new();
+
+        let compactor =
+            ConversationCompactor::new(Arc::clone(&port) as Arc<dyn MemoryPort>, cid, sid);
+
+        // The key assertion: ConversationCompactor is coercible to
+        // Arc<dyn CompactionPolicy>. This is a compile-time proof — if the
+        // impl block is missing the line below will not compile.
+        let _policy: Arc<dyn CompactionPolicy> = Arc::new(compactor);
     }
 
     // ── Test 1: triggers above token threshold ────────────────────────────────

@@ -95,20 +95,12 @@ struct InMemoryState {
 ///    sessions.
 /// 4. D-06 minimum-to-pass: no scoring, no RRF, no rerank — `score: 0.0`,
 ///    `rerank_applied: false` in every returned [`RetrievedEpisode`].
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct InMemoryPort {
     /// Shared state so the [`ConversationScratchpadAdapter`] can own a cheap
     /// `Arc<InMemoryState>` clone and route writes through the same
     /// episode map + `by_session` index the `MemoryPort` methods read.
     state: Arc<InMemoryState>,
-}
-
-impl Default for InMemoryPort {
-    fn default() -> Self {
-        Self {
-            state: Arc::default(),
-        }
-    }
 }
 
 impl InMemoryPort {
