@@ -52,8 +52,8 @@ pub mod testing;
 
 pub use error::{HeliosError, HeliosResult, PathEscapeReason, ToolError};
 pub use id::{
-    AgentId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId, TaskId, ToolCallId,
-    VerifyReportId,
+    AgentId, ConversationId, EpisodeId, HlcStamp, MessageId, PlanNodeId, SessionId, TaskId,
+    ToolCallId, VerifyReportId,
 };
 pub use memory::ScratchpadHit;
 pub use model::{

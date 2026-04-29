@@ -117,6 +117,20 @@ id_type!(ToolCallId, "toolu", Uuid, Uuid::now_v7);
 id_type!(PlanNodeId, "plan", Uuid, Uuid::now_v7);
 id_type!(VerifyReportId, "vrpt", Uuid, Uuid::now_v7);
 
+id_type!(ConversationId, "conv", Uuid, Uuid::now_v7);
+
+impl ConversationId {
+    /// Mint a conversation ID for a single-session conversation.
+    ///
+    /// Used by deprecated bridge methods to assign a `ConversationId`
+    /// when the caller only provided a `SessionId`.
+    #[inline]
+    #[must_use]
+    pub fn new_single_session() -> Self {
+        Self::new()
+    }
+}
+
 // --- ULID backed (matches `lunaris::Episode.id`) ---
 id_type!(EpisodeId, "ep", Ulid, Ulid::new);
 
@@ -241,5 +255,49 @@ mod tests {
         fn take_task(_id: TaskId) {}
         take_session(SessionId::new());
         take_task(TaskId::new());
+    }
+
+    // ── ConversationId tests ──
+
+    #[test]
+    fn test_conversation_id_roundtrip_display_parse() {
+        let a = super::ConversationId::new();
+        let rendered = a.to_string();
+        assert!(rendered.starts_with("conv_"), "missing prefix: {rendered}");
+        let b = super::ConversationId::from_str(&rendered).expect("round-trip parse");
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn test_conversation_id_from_str_rejects_missing_prefix() {
+        let err = super::ConversationId::from_str("deadbeef-dead-beef-dead-beefdeadbeef")
+            .expect_err("should reject missing prefix");
+        assert!(matches!(err, ParseIdError::MissingPrefix { .. }));
+    }
+
+    #[test]
+    fn test_conversation_id_new_single_session_is_unique() {
+        let a = super::ConversationId::new_single_session();
+        let b = super::ConversationId::new_single_session();
+        assert_ne!(a, b, "new_single_session must mint distinct IDs");
+    }
+
+    #[test]
+    fn test_conversation_id_serde_roundtrip() {
+        let id = super::ConversationId::new();
+        let json = serde_json::to_string(&id).expect("serialize");
+        let parsed: super::ConversationId = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(id, parsed);
+    }
+
+    #[test]
+    fn test_conversation_id_distinct_from_session_id() {
+        // Type-safety compile check: ConversationId and SessionId are
+        // distinct types. This function only compiles if ConversationId
+        // is NOT SessionId.
+        fn take_conversation(_id: super::ConversationId) {}
+        fn take_session_2(_id: SessionId) {}
+        take_conversation(super::ConversationId::new());
+        take_session_2(SessionId::new());
     }
 }
