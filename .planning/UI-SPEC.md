@@ -40,7 +40,55 @@ last_updated: 2026-04-29
 
 ## 1. Source & Scope
 
-_TBD: design source provenance (`.pen` frame map), locked decisions list, what's in v1.0 vs `[v1.1-elastic]` flags, how this doc is consumed by phases 2/3/7/9/10/11/12/13/14/17, vocabulary alignment with `.planning/CONTEXT.md`._
+**Provenance.**
+
+- **Visual ground truth.** `.planning/UI-design.pen` (2.9 MB, 72 top-level frames, 29 design tokens, themes `{mode: [dark, light]}`). The `.pen` is read-only from this spec's perspective — visual decisions originate there.
+- **Behavioral ground truth.** `.planning/Helios_blueprint_v1.0_unified.md` §15 (UI Architecture). Studio runtime invariants, IPC envelope shape, Tauri Channel<T> projection from `EngineEvent` → `StudioEvent`.
+- **Vocabulary.** `.planning/CONTEXT.md` is the lexicon for every term used here. When this spec writes `Conversation`, `Session`, `Scratchpad`, `EngineEvent`, `StudioEvent`, `Artifact`, `Skill`, `Subagent`, `Slash command`, `Hook`, `VersionRef`, `HLC`, it means exactly what CONTEXT.md says.
+- **Roadmap binding.** `.planning/ROADMAP.md` phases 2 / 3 / 7 / 9 / 10 / 11 / 12 / 13 / 14 / 17 cite this spec as their UI source-of-truth.
+- **ADRs.** ADR-0001 (embedded engine, no sidecar), ADR-0003 (ConversationId supra-Session) shape navigation/branch UX in §6.12 BranchTree and §7.7 WF-07.
+
+**Locked decisions.**
+
+| # | Decision | Rationale |
+|---|---|---|
+| 1 | Output: `.planning/UI-SPEC.md` only | Blueprint §15 already updated in prior pass; do not duplicate behavior here |
+| 2 | Diagram dialects: `stateDiagram-v2` for branching, `flowchart LR` for linear, `sequenceDiagram` for engine↔UI traces | Keeps Mermaid minimal and grep-able |
+| 3 | Depth: tokens + per-component matrix + Mermaid per WF | Engineering contract grade |
+| 4 | Scope: all 30 WF in v1.0; 5 carry `[v1.1-elastic]` flag with one-line note | Honest expectation-setting |
+| 5 | Matrix shape: per-component subsection (anatomy + props + states + events + a11y + tokens) **plus** appendix mega-table | Local detail + global scan |
+| 6 | Tokens: BOTH `--helios-*` CSS custom properties AND Tailwind `theme.extend.colors.*` aliases | Tailwind reads vars, vars are SSOT |
+| 7 | Conflict rule: `.pen` wins **visual**, blueprint wins **behavioral** | Clear adjudication |
+| 8 | Accessibility: WCAG 2.2 AA enforced, AAA aspirational on chat (dark mode only) | Aligned with §5.3 contrast audit |
+| 9 | Motion: 4-rung ladder + 1 hero rung, `prefers-reduced-motion` honored | Single dialect across primitives |
+| 10 | Visuals in spec: frame-ID refs + ASCII anatomy. PNG export deferred (§10) | Avoid binary churn in PRs |
+
+**v1.0 vs `[v1.1-elastic]`.**
+
+| Flow | Status | Reason |
+|---|---|---|
+| WF-19 Bi-temporal time-travel | `[v1.1-elastic]` | Read-only as-of replay ships v1.0; resume-from-as-of fork deferred (Lunaris API maturity) |
+| WF-23 Checkpoint rewind | `[v1.1-elastic]` | Read-only listing ships v1.0; destructive rewind UX deferred |
+| WF-27 Share read-only URL | `[v1.1-elastic]` | Local viewer ships v1.0; cloud-hosted reader deferred |
+| WF-28 Mobile (<768) Vaul sheet | `[v1.1-elastic]` | Desktop-first in v1.0; mobile redesign deferred |
+| WF-29 Tauri tray HUD | `[v1.1-elastic]` | Tray icon ships v1.0; HUD popover deferred |
+
+**Downstream consumers.**
+
+| Phase | Reads § |
+|---|---|
+| Phase 2 (Tauri shell + IPC) | §1, §6.4 PhaseGroup, §7.21 WF-21 |
+| Phase 3 (Settings cascade UI) | §6.16 SettingsHome, §6.17 ProviderGrid, §6.18 ModelPicker, §7.18, §7.24, §7.25, §7.30 |
+| Phase 7 (Chat surface MVP) | §2 tokens, §3 motion, §5 a11y, §6.1–6.8 components, §7.2 |
+| Phase 9 (Memory chips & history) | §6.7, §6.14, §7.16, §7.17, §7.18, §7.19 |
+| Phase 10 (Artifact pane) | §6.6, §6.13, §6.14, §6.15, §7.8–7.13 |
+| Phase 11 (Subagent UX) | §6.19, §7.21 |
+| Phase 12 (BYOK + provider mgmt) | §6.17, §6.18, §7.24, §7.25 |
+| Phase 13 (MCP integrations) | §7.26 |
+| Phase 14 (Skills / Slash / Mention) | §6.10, §6.11, §7.3, §7.4 |
+| Phase 17 (Polish + a11y audit) | §5 in full, §8 reconciliation |
+
+**Vocabulary alignment.** This spec uses `Conversation` (the user-facing chat thread, lineage of `Session`s sharing a `ConversationId` and a single `Scratchpad`), `Session` (one runtime execution of `helios-core::Session<S>`), `EngineEvent` (typed bus message), `StudioEvent` (frontend-shaped projection over Tauri `Channel<T>`), `Artifact` (Helios-managed MVCC content unit, one of nine kinds), `Skill` / `Subagent` / `Slash command` / `Hook` per CONTEXT.md. Bare "event", "thread", "chat", "run", "notebook" are forbidden.
 
 ---
 
@@ -48,31 +96,31 @@ _TBD: design source provenance (`.pen` frame map), locked decisions list, what's
 
 ### 2.1 Color tokens (light + dark, 17 colors)
 
-_TBD: full token table (light + dark hex), CSS custom-property declarations under `:root[data-theme=...]`, Tailwind `theme.extend.colors` aliases consuming the vars, usage rules (when accent vs accent-weak; never raw hex in components)._
+_FILL: 17-row × 2-mode hex table (accent, accent-fg, accent-weak, agent-blue, agent-purple, bg-deep, bg-hover, bg-panel, bg-raised, border-strong, border-subtle, error, fg-primary, fg-secondary, fg-tertiary, success, warning). Fenced CSS block: `:root` light defaults + `[data-theme="dark"]` overrides for all `--helios-*` vars. Fenced TS block: `tailwind.config.ts` `theme.extend.colors` aliasing `var(--helios-*)`. 6-bullet usage rules (never `--helios-fg-tertiary` for body text; accent text on light → swap to accent bg + accent-fg; never raw hex)._
 
 ### 2.2 Typography tokens
 
-_TBD: Geist Sans / Fraunces / Geist Mono, 7-step scale per `[N2XGuv]` § Typography scale frame, font-feature-settings for Geist (`'cv01'`, `'cv11'`), Fraunces (`'opsz'` axis), Geist Mono (`'liga' 0`)._
+_FILL: 3 font-family declarations (`--helios-font-sans: Geist`, `--helios-font-serif: Fraunces`, `--helios-font-mono: Geist Mono`). Type-scale table: 7 sans steps (12/13/14/16/20/24/30/36 px) with line-height + use-case; 3 serif display steps (28/40/56 px) for landing/empty-state hero; mono 13 px inline + 14 px block. font-feature-settings rules per family. `clamp()` fluid-type formula for hero. Vertical-rhythm note (line-heights snap to 4px grid)._
 
 ### 2.3 Spacing & radius
 
-_TBD: 6-step 4px grid (4/8/12/16/24/32), 3 radius steps (6/10/12) + `radius-full`, where each applies — per `[N7LIRB]`._
+_FILL: spacing token table — `--helios-space-1..6` mapping to 4/8/12/16/24/32 px, plus where each applies (1=icon-padding, 2=inline gap, 3=control padding, 4=card padding, 5=section gap, 6=panel gutter). Radius table — `--helios-radius-sm/md/lg` mapping to 6/10/12 px (sm=pills/badges, md=buttons/inputs, lg=cards/panels) + `radius-full` for avatars. Max-measure rules (66ch body / 72ch chat / 90ch code)._
 
 ### 2.4 Shadow & blur tokens
 
-_TBD: shadow-sm / shadow-md / shadow-lg / shadow-overlay, backdrop-blur for popovers (8px) and the Cmd-K palette (12px), elevation rules._
+_FILL: 4 shadow tokens with rgba values (sm=hairline border-shadow for raised cards; md=hover/active state lift; lg=floating popover; overlay=Cmd-K + modal). 2 backdrop-blur tokens (popover 8px, palette 12px). Elevation map (z-0 surface, z-10 sticky, z-20 popover, z-30 modal, z-40 toast). border-subtle for division within panel; border-strong for cross-panel hairlines._
 
 ---
 
 ## 3. Motion Ladder
 
-_TBD: 4-rung motion ladder (instant 80–120 ms / quick 150–200 ms / standard 200–300 ms / emphasized 300–450 ms / hero 500–650 ms), 3 easings (workhorse `cubic-bezier(0.22,1,0.36,1)`, hero `cubic-bezier(0.16,1,0.3,1)`, resize `cubic-bezier(0.4,0,0.2,1)`), `prefers-reduced-motion` contract (collapse to `instant` rung; cross-fade only)._
+_FILL: 5-rung ladder table (instant 80-120ms / quick 150-200ms / standard 200-300ms / emphasized 300-450ms / hero 500-650ms) with use-case + default rung. 3-easing table (workhorse, hero, resize) with `cubic-bezier()` literals. CSS custom-property block declaring `--helios-motion-instant`..`--helios-motion-hero`. Per-component default-rung map (Button=quick, Modal=emphasized, Composer-resize=resize-easing, PhaseGroup-collapse=standard). prefers-reduced-motion contract: collapse to instant + cross-fade only, no transforms._
 
 ---
 
 ## 4. Type & Spacing Scales
 
-_TBD: visual rhythm rules (when serif vs sans vs mono), max measure (66ch body, 72ch chat), line-height stacks per scale, vertical rhythm anchored to space-2 (8px) baseline._
+_FILL: visual-rhythm rules — Fraunces only on landing/empty-state hero + section labels in dsBadge style; Geist for all body, controls, navigation; Geist Mono for code blocks, inline tokens, cost pills, frame IDs. Max-measure: 66ch body / 72ch chat / 90ch code / 56ch hero. Line-height stacks per scale (12/13: 1.4; 14/16: 1.5; 20/24: 1.4; 30/36: 1.25; serif 28/40/56: 1.1). Vertical rhythm: every margin/padding multiple of space-2 (8px) so leading aligns to the baseline grid. Container-query breakpoints (sidebar 1280→1024 collapse, artifact pane 768 stack)._
 
 ---
 
@@ -80,27 +128,27 @@ _TBD: visual rhythm rules (when serif vs sans vs mono), max measure (66ch body, 
 
 ### 5.1 WCAG 2.2 AA gates (enforced on every shipped component)
 
-_TBD body._
+_FILL: 8-bullet enforced-gate list (4.5:1 normal text / 3:1 large + non-text / 2px focus-visible ring on `--helios-accent` / 44×44 min touch / no info-by-color-alone / Tab order matches DOM / Esc closes top-most overlay / form labels and error announcements). Reference: WCAG 2.2 SC 1.4.3, 1.4.11, 2.4.7, 2.4.11 (focus not obscured), 2.5.8 (target size 24×24 minimum, 44×44 recommended), 3.3.7 (redundant entry), 3.3.8 (accessible auth)._
 
 ### 5.2 AAA aspirational on chat surface (dark-mode only)
 
-_TBD body — honest scope: `MessageBubble`, `Composer`, `PhaseGroup` hit AAA in dark only because contrast audit shows `accent`/`agent-blue` on light bg fail AA._
+_FILL: scope — AAA aspirational only on chat surfaces (`MessageBubble` body, `Composer` placeholder, `PhaseGroup` headers) and only in dark mode; cite §5.3 audit numbers (fg-primary on bg-deep dark = 17.14:1; fg-secondary = 7.62:1; both pass AAA 7:1). Light mode capped at AA because accent (4.01:1) and agent-blue (4.28:1) fail AAA on light bg. Honest disclaimer: this is not a global AAA claim — fg-tertiary fails AA in both modes._
 
 ### 5.3 Contrast audit results
 
-_TBD: cite the 10-row contrast table verbatim from `<execution_context>`, mark `fg-tertiary` body-text restriction (≥18pt large only), mark `accent` light-mode body-text → `accent-fg` on `accent` background substitution._
+_FILL: 10-row contrast table verbatim (pair / ratio / AA / AAA columns) covering fg-primary, fg-secondary, fg-tertiary, accent, agent-blue, error pairs across dark/light. 3-bullet enforcement notes: (a) fg-tertiary restricted to ≥18pt large text or non-text decoration only — never body or label text; (b) accent and agent-blue forbidden as light-mode body text — components must paint on accent background using accent-fg; (c) error on bg-deep dark (5.51:1) passes AA but fails AAA — error toasts use bold weight + icon redundancy._
 
 ### 5.4 Keyboard model (Cmd-K, Tab order, focus trap, escape behavior)
 
-_TBD body._
+_FILL: shortcut table (Cmd/Ctrl-K palette / Cmd-Enter submit / Cmd-/ slash / @ mention / Cmd-B sidebar / Cmd-Shift-A artifact pane / Cmd-J scroll-bottom / Esc close-overlay / `[` `]` cycle phase). Tab-order rules — DOM order matches reading order; Composer never traps; Cmd-K palette traps + Esc returns focus to invoker. Roving-tabindex on PhaseGroup ribbon and BranchTree. Focus-restore contract on dialog close._
 
 ### 5.5 Screen reader contract (ARIA, live regions, announcements)
 
-_TBD body — debounced live region for streaming `TokenChunk`; per-phase announcements; tool-card open/close; subagent spawn/finish._
+_FILL: live-region map (chat = `aria-live=polite` + `aria-atomic=false`, debounced 200ms over `TokenChunk` StudioEvents; phase ribbon = polite single-line "Plan started"/"Verify passed"; tool-card = assertive on error only; subagent spawn/finish = polite). Role assignments per component (MessageBubble role=article; PhaseGroup role=region aria-label=phase; ArtifactTab role=tab; Composer role=textbox aria-multiline). aria-describedby for citations + memory chips (linked to popover content)._
 
 ### 5.6 Reduced motion / forced colors / high contrast
 
-_TBD body — `prefers-reduced-motion`, `forced-colors`, `prefers-contrast: more`._
+_FILL: `prefers-reduced-motion: reduce` collapses all rungs to instant + opacity-only transitions, suppresses parallax/scroll-pinned reveals; `forced-colors: active` falls back to system tokens (`Canvas`/`CanvasText`/`LinkText`/`Highlight`), all custom shadows/borders → `1px solid CanvasText`; `prefers-contrast: more` swaps fg-secondary→fg-primary for body, border-subtle→border-strong, removes accent-weak fills. Test fixture: emulate each in Storybook + Playwright._
 
 ---
 
@@ -108,83 +156,83 @@ _TBD body — `prefers-reduced-motion`, `forced-colors`, `prefers-contrast: more
 
 ### 6.1 CL-1 Button
 
-_TBD: per anatomy/props/states/events/a11y/tokens template, Source `[w2SC9]`._
+_FILL: shadcn `<Button>` + CVA. Variants primary/secondary/ghost/destructive/outline/link. Sizes sm/md/lg/icon. States default/hover/active/pressed/disabled/loading. Anatomy `[icon?][label][badge?]`. Props variant/size/asChild/isLoading/leftIcon/rightIcon. Events onClick→optional StudioEvent. Tokens bg-accent for primary, bg-raised for secondary, transparent for ghost. Motion quick rung 150ms. A11y: focus-visible 2px accent ring, aria-busy on loading, 44px min touch on coarse pointer. Source `[w2SC9]`._
 
 ### 6.2 CL-2 MessageBubble
 
-_TBD: Source `[sw12S]`._
+_FILL: bespoke on Radix ScrollArea. Variants user/assistant/system/tool/error. States streaming/finalized/edited/citation-expanded/incognito. Anatomy `[avatar?][header role+timestamp][markdown body][tool-card?][citations row][actions hover]`. Props message/role/streaming/citations/onAction. Events onCite/onCopy/onBranch/onFork→StudioEvent::MessageInteract. Tokens bg-panel for assistant, accent-weak for user accent strip, mono for code blocks. A11y role=article, polite live region only while streaming. Source `[sw12S]`._
 
 ### 6.3 CL-3 Composer
 
-_TBD: Source `[PBOx8]` — 4 states (idle / typing / slash-open / mention-open)._
+_FILL: bespoke (Radix Tooltip + own textarea). 4 states idle/typing/slash-open/mention-open + sub-states submitting/streaming-cancel-armed. Anatomy `[attach][textarea autosize 1-12 lines][slash trigger][mention trigger][model pill][submit/stop]`. Props value/onChange/onSubmit/permissionMode/modelId/disabled. Events onSubmit→StudioEvent::PromptSubmit; onSlashOpen→WF-03; onMentionOpen→WF-04. Tokens bg-panel + 1px border-subtle, focus-within → 1px accent. A11y textbox aria-multiline=true; placeholder rotates by suggestion chips. Motion resize-easing 200ms on row growth. Source `[PBOx8]`._
 
 ### 6.4 CL-4 PhaseGroup
 
-_TBD: Source `[ZODsL]` — Plan/Act/Verify/Reflect ribbon._
+_FILL: bespoke. Renders the four loop phases as a horizontal ribbon above the assistant message. Variants compact/expanded. States per-phase pending/active/passed/failed/skipped. Anatomy `[Plan][Act][Verify][Reflect]` each cell `[icon][label][duration][status]`. Props phases (PhaseSnapshot[]), onPhaseClick. Events onPhaseClick→StudioEvent::PhaseFocus; onArtifactDrill→opens VersionTimeline. Tokens accent strip on active phase, success/error border on outcome. A11y role=region aria-label, roving-tabindex across cells. Motion: phase-transition standard 250ms slide-fade. Source `[ZODsL]`._
 
 ### 6.5 CL-5 Status & Subagent pills
 
-_TBD: Source `[WAOir]`._
+_FILL: shadcn `<Badge>` + CVA. Variants neutral/info/success/warning/error/agent (agent uses agent-blue/purple). Sizes sm 20px / md 24px. Anatomy `[dot|icon?][label][count?]`. Props variant/size/icon/dot/pulse. States static/pulsing (for "running"). Tokens accent-weak fill + accent-fg text for agent; success/error/warning solid. A11y aria-label="Status: <variant>", color always paired with icon (no info-by-color-alone). Motion: pulse rung quick 150ms (opacity 0.6→1 loop on running). Source `[WAOir]`._
 
 ### 6.6 CL-6 ArtifactTab + Toggle
 
-_TBD: Source `[EouPq]`._
+_FILL: bespoke on Radix Tabs. ArtifactTab variants md/code/diagram/svg/sheet/slides/pdf/notebook (matches 9 Artifact kinds). Toggle variants chat-only/artifact-only/split. States idle/active/dirty/error. Anatomy `[icon][title truncate][dirty dot?][version chip][close x]`. Props artifactId/kind/active/dirty/onSelect/onClose. Events onSelect→StudioEvent::ArtifactFocus; onClose→ArtifactClose. Tokens border-subtle bottom for inactive, accent for active, error border for failed render. A11y role=tab + aria-selected, Tab strip uses roving-tabindex; Toggle is segmented-control with aria-pressed. Motion: tab-activate quick 180ms underline slide. Source `[EouPq]`._
 
 ### 6.7 CL-7 MemoryChip + CitationChip
 
-_TBD: Source `[iZobC]`._
+_FILL: shadcn `<Badge>` + Radix `<HoverCard>`. MemoryChip variants scratchpad/episodic/digest/artifact-history/project-knowledge (5 v1.0 Recipes). CitationChip variants memory/file/url/artifact. Anatomy chip `[icon][label][HLC timestamp]` → on hover/focus opens HoverCard with `[recipe name][as-of HLC][episode preview 8 lines][open in time-travel]`. Props recipeKind/episodeId/asOfHlc/preview. Events onOpen→StudioEvent::MemoryDrill; onTimeTravel→WF-19. Tokens accent-weak fill, agent-purple for memory, agent-blue for citation. A11y role=button aria-haspopup=dialog, popover has aria-describedby chain. Source `[iZobC]`._
 
 ### 6.8 CL-8 Iconography
 
-_TBD: Source `[CZMqZ]` — `lucide-react` palette._
+_FILL: lucide-react palette. Strict size scale 14/16/20/24 px tied to space scale, stroke-width 1.75 default + 2.0 on emphasis. Allowed icons whitelist (folder, folder-open, plus, search, file-text, code, git-branch, activity, square, x, chevrons-up-down, sparkles, history, settings, terminal, cog, user, bot, brain, layers, eye, eye-off, lock, unlock, shield, alert-triangle, check, info, copy, share, trash, edit, play, pause, stop). Color rule: currentColor only — never colored fills; emphasis via accent text color. A11y: decorative icons aria-hidden=true, semantic icons paired with sr-only label. Source `[CZMqZ]`._
 
 ### 6.9 Composite: Cmd-K palette (WF-05)
 
-_TBD: shadcn `<Command>`, Source `[cVwPm]`._
+_FILL: shadcn `<Command>` (cmdk) inside Radix Dialog. Sections actions/conversations/artifacts/skills/settings/agents. Anatomy `[search input][group "Recent"][group "Actions"][group "Conversations"][shortcut hints footer]`. Props open/onOpenChange/initialQuery. Events onSelect(id, kind)→StudioEvent::PaletteAction. Tokens bg-panel + lg shadow + 12px backdrop-blur + radius-lg. A11y role=dialog modal, focus trap, Esc closes returns focus to invoker, arrow keys + Enter; aria-activedescendant for highlighted row. Motion: open emphasized 250ms scale 0.98→1 + opacity. Source `[cVwPm]`._
 
 ### 6.10 Composite: SlashMenu (WF-03)
 
-_TBD: bespoke on Radix Popover, Source `[TWQUy]`._
+_FILL: bespoke on Radix Popover anchored to Composer. Triggered by leading `/`. Sections built-in/project/user. Each row `[icon][name][args hint mono][description]`. Props open/anchor/query/onSelect. Events onSelect→insert command into Composer + close. Tokens bg-panel + md shadow + 8px blur + radius-md. A11y role=listbox aria-controls Composer, arrow keys + Enter, Esc returns focus to Composer. Motion: open quick 150ms slide-up 4px + fade. Source `[TWQUy]`._
 
 ### 6.11 Composite: MentionPicker (WF-04)
 
-_TBD: bespoke on Radix Popover, Source `[t4ZDv]`._
+_FILL: bespoke on Radix Popover anchored to Composer caret. Triggered by `@`. Sections agents/files/artifacts/conversations/memories. Each row `[icon][name][type label][last-seen HLC]`. Props open/anchor/query/onSelect. Events onSelect→insert mention chip into Composer (renders as MemoryChip when type=memory). Tokens same as SlashMenu but accent-weak header per section. A11y role=listbox, type-ahead filtering, arrow + Enter, Esc cancel. Motion: identical to SlashMenu (quick 150ms). Source `[t4ZDv]`._
 
 ### 6.12 Composite: BranchTree (WF-07)
 
-_TBD: bespoke, Source `[2eqZZ]`._
+_FILL: bespoke. Renders Conversation lineage as a vertical tree: each node = Session, with fork edges as curved connectors (SVG). Variants compact-rail/expanded-pane. States current/historical/incognito-shadow. Anatomy `[node circle][session label][HLC][fork chevron]` per row, edges drawn between parents/forks. Props sessions (SessionMeta[])/currentSessionId/onSelect. Events onSelect→StudioEvent::SessionSwitch; onFork→SessionFork. Tokens accent for current, fg-tertiary for past, agent-purple for incognito. A11y role=tree aria-label=Conversation lineage, vertical arrow keys, Enter to select. Motion: standard 220ms when adding/removing branches. Source `[2eqZZ]`._
 
 ### 6.13 Composite: ArtifactTabStrip (WF-08)
 
-_TBD: bespoke, Source `[wTVIh]`._
+_FILL: bespoke composing CL-6 ArtifactTab. Horizontal scrollable strip with overflow chevron + dropdown of hidden tabs. Sticky `+` to spawn from current message context. Props tabs (ArtifactTabModel[])/activeId/onSelect/onClose/onReorder. States no-overflow/overflow-left/overflow-right/dragging-reorder. Events onReorder→StudioEvent::ArtifactReorder; onOverflowOpen→popover. Tokens border-subtle bottom hairline; active tab gets accent underline 2px. A11y role=tablist aria-orientation=horizontal; left/right arrow cycles; Home/End jump; reorder via Cmd-arrow. Motion: standard 220ms slide-into-view on activate; quick 150ms tab close fade. Source `[wTVIh]`._
 
 ### 6.14 Composite: VersionTimeline (WF-11)
 
-_TBD: bespoke, Source `[bkdzx]`._
+_FILL: bespoke. Vertical timeline of an Artifact's VersionRefs (gitoxide commit oids). Each entry `[HLC | semantic description | author=Session | toggle preview]` with diff dot indicator. Props artifactId/versions (VersionRef[])/onCheckout/onCompare/onCheckpointRestore. States idle/comparing/checked-out-historical. Events onCheckout→StudioEvent::ArtifactCheckout; onCompare→side-by-side WF-09. Tokens accent dot on HEAD, success on passing-verify versions, error on failed-verify. A11y role=feed aria-busy on stream, vertical arrow keys, Enter checkout. Motion: standard 220ms expand/collapse preview; emphasized 350ms on checkout swap. Source `[bkdzx]`._
 
 ### 6.15 Composite: ArtifactGallery (WF-12)
 
-_TBD: bespoke, Source `[wRpqS]`._
+_FILL: bespoke grid of `<Card>` thumbnails — one per Artifact in the Project. Filters by Artifact kind chip row (md/code/diagram/svg/sheet/slides/pdf/notebook/mermaid). Sort by recent/edited/pinned. Anatomy card `[kind icon][title][last-edit HLC][version count][thumb]`. Props artifacts (ArtifactSummary[])/filter/sort/onOpen. Events onOpen→ArtifactFocus; onPin→pin chip top of strip. Tokens bg-raised cards with border-subtle; hover lifts to shadow-md. A11y role=grid aria-rowcount, arrow keys 2D navigation. Motion: stagger fade-up 80ms × index on first paint, capped at 12. Source `[wRpqS]`._
 
 ### 6.16 Composite: SettingsHome (WF-30)
 
-_TBD: shadcn `<Tabs>` + `<Form>`, Source `[KYqLz]`._
+_FILL: shadcn `<Tabs>` (vertical) + `<Form>` panes. Tabs: General / Providers / Models / Memory / Skills / Hooks / Plugins / Output styles / Agents / Permissions / About. Each pane uses react-hook-form + zod schema → settings.toml writeback through `commands::settings_update`. States dirty/saving/saved/error. Events onSave→StudioEvent::SettingsSaved. Tokens left rail bg-panel; pane bg-deep. A11y role=tablist vertical orientation, aria-controls→panel id, focus moves into pane on Tab. Cascade indicator: each field shows source icon (user/project/local/session). Source `[KYqLz]`._
 
 ### 6.17 Composite: ProviderGrid (WF-24)
 
-_TBD: shadcn `<Card>` grid, Source `[uUiJE]`._
+_FILL: shadcn `<Card>` grid, 3-column at ≥1024 / 2 at 768-1024 / 1 below. One Card per Provider (Anthropic / OpenAI / Gemini / Ollama / vLLM / OpenAI-compat). Card anatomy `[logo][provider name][BYOK status][model count chip][edit]`. States missing-key / configured / error / verifying. Props providers (ProviderConfig[])/onConfigure/onTest. Events onConfigure→opens BYOK form (keychain ref only); onTest→Provider-ping with Recall on success/fail. Tokens success border on configured, error border on key-fail. A11y role=region aria-label="Providers", Tab order top-row→bottom-row. Source `[uUiJE]`._
 
 ### 6.18 Composite: ModelPicker (WF-25)
 
-_TBD: shadcn `<Select>` + custom row, Source `[KAxQ4]`._
+_FILL: shadcn `<Select>` with custom item rows. Modes single / two-tier (Planner+Executor). Each row `[provider logo][model id mono][context window][$ in/out per Mtok][latency badge]`. Props value/onChange/role (planner|executor|single)/availableModels. Events onChange→StudioEvent::ModelChanged. States loading-from-Provider/empty/error. Tokens accent-weak active row; agent-purple chip on planner; agent-blue on executor. A11y role=combobox aria-expanded, listbox uses arrow + Enter; two-tier mode renders two stacked Selects with linked aria-describedby. Source `[KAxQ4]`._
 
 ### 6.19 Composite: SubagentOverlay (CH-3)
 
-_TBD: bespoke, Source `[tyqB2]`._
+_FILL: bespoke overlay (fixed bottom-right). Stacked cards, one per active Subagent child Session. Card anatomy `[avatar/agent name][running phase pill][elapsed time][cancel]`. Props subagents (SubagentSummary[])/onFocus/onCancel. Events onFocus→StudioEvent::SubagentFocus; onCancel→cooperative cancellation token. States running/complete/cancelling/failed. Tokens bg-raised + lg shadow + agent-purple accent strip. A11y role=region aria-label="Active subagents", aria-live=polite per card append/remove. Motion: emphasized 320ms slide-in-from-right + spring. Source `[tyqB2]`._
 
 ### 6.20 Composite: PermissionModeCycle (WF-22)
 
-_TBD: bespoke pill, Source `[uJLRR]`._
+_FILL: bespoke pill in TitleBar. Cycles through 4 modes: ask (read+plan only), edit (writes scoped to Project), agent (full tool access), yolo (no permission prompts). Anatomy `[lock-icon][mode label][chevron]`. Props mode/onChange. Events onChange→StudioEvent::PermissionModeChanged + persists to Session override. States with token color: ask=neutral, edit=agent-blue, agent=accent, yolo=warning. A11y role=button aria-pressed false, click + Tab/Shift-Tab cycles, Esc cancels in-flight prompt. Motion: quick 150ms color crossfade on cycle. Source `[uJLRR]`._
 
 ---
 
@@ -192,138 +240,138 @@ _TBD: bespoke pill, Source `[uJLRR]`._
 
 ### 7.1 WF-01 First-launch (BYOK / Pro trial)
 
-_TBD: linear flow, Source `[SigW6]`._
+_FILL: flowchart LR. Trigger first launch with no `~/.helios/settings.json`. Nodes: Welcome → BYOK-or-Pro choice → KeychainStore → ProviderTest → Project picker → empty SessionStart. Caption: 3 lines tying CTAs to Tauri keychain commands and provider-ping fallback. Source `[SigW6]`._
 
 ### 7.2 WF-02 Empty state — suggestion chips
 
-_TBD: linear flow, Source `[yzeGC]`._
+_FILL: flowchart LR. Empty Conversation surface, suggestion chip row pulls from ProjectKnowledge recipe (recent intents) + global cold-starts. Nodes: Empty → ChipPress → PromptPrefill → Submit. Caption: 3 lines on hot-path selection criteria, focus-first chip, keyboard cycle. Source `[yzeGC]`._
 
 ### 7.3 WF-03 Slash menu
 
-_TBD: stateful, Source `[TWQUy]`._
+_FILL: stateDiagram-v2. States Idle → SlashOpen → Filtering → Selected → Inserted → Idle (Esc → Idle). Caption: 3 lines on / trigger, type-ahead filter against built-in/project/user command lists, Enter inserts as command preamble. Source `[TWQUy]`._
 
 ### 7.4 WF-04 @-mention picker
 
-_TBD: stateful, Source `[t4ZDv]`._
+_FILL: stateDiagram-v2. States Idle → MentionOpen → SectionPick(agents/files/artifacts/conversations/memories) → ResolveTarget → InsertChip → Idle. Caption: 3 lines on `@` trigger, async section resolution from MemoryPort + filesystem, Tab cycles section. Source `[t4ZDv]`._
 
 ### 7.5 WF-05 Cmd-K palette
 
-_TBD: stateful, Source `[cVwPm]`._
+_FILL: stateDiagram-v2. States Hidden → Open(no-query) → Filtering → ActionDispatch → Hidden. Sections: actions / conversations / artifacts / skills / settings / agents. Caption: 3 lines on global Cmd-K, focus-restore on close, action-dispatch returns StudioEvent::PaletteAction with kind+id. Source `[cVwPm]`._
 
 ### 7.6 WF-06 Keyboard shortcuts
 
-_TBD: linear, Source `[CiKz0]`._
+_FILL: flowchart LR. Static cheatsheet surfaced from `?` press or Settings→Keyboard. Nodes: Shortcut press → Surface match → Action dispatch → Toast confirm (low priority). Caption: 3 lines on shortcut taxonomy, customization (deferred to v1.1), reduced-motion respect on transitions. Source `[CiKz0]`._
 
 ### 7.7 WF-07 Branching arrows + tree
 
-_TBD: stateful, Source `[2eqZZ]`._
+_FILL: stateDiagram-v2. States Linear → ForkArmed → Forked(parent + child Session) → Switch(historical|current). Caption: 3 lines on fork trigger (edit-and-resubmit any user message), new ConversationId stays the same, SessionId changes; UI re-renders BranchTree on each fork. Source `[2eqZZ]`._
 
 ### 7.8 WF-08 Multi-artifact tab strip + overflow
 
-_TBD: linear, Source `[wTVIh]`._
+_FILL: flowchart LR. Nodes: ArtifactCreate → TabAppend → OverflowDetect → OverflowMenu → SelectFromOverflow → Activate. Caption: 3 lines on overflow heuristic (responsive `ResizeObserver`), reorder via Cmd-Shift-Arrow, close via mouse middle-click + keyboard Cmd-W. Source `[wTVIh]`._
 
 ### 7.9 WF-09 Side-by-side full diff
 
-_TBD: stateful, Source `[lnBrI]`._
+_FILL: stateDiagram-v2. States Inline → Compare(pickL, pickR) → DiffRendered → Synced(scroll-lock). Caption: 3 lines on diff source (gitoxide between two VersionRefs), Monaco diff viewer in code/md, sxs SVG/Mermaid pairs side-by-side; sync-scroll lock. Source `[lnBrI]`._
 
 ### 7.10 WF-10 Element picker
 
-_TBD: stateful, Source `[kqEaE]`._
+_FILL: stateDiagram-v2. States Off → ArmedFromComposer → Hovering(react-component bbox) → Picked → InsertReferenceChip. Caption: 3 lines on overlay rendering on Pyodide/React Artifact pane, ESC cancel, picked element resolves to a `@artifact:<id>#<selector>` chip. Source `[kqEaE]`._
 
 ### 7.11 WF-11 Version timeline
 
-_TBD: stateful, Source `[bkdzx]`._
+_FILL: stateDiagram-v2. States Closed → Opened → PreviewVersion → Checkout(historical) → BackToHead. Caption: 3 lines on right-rail panel for active Artifact, lists all gitoxide commits with semantic descriptions from ArtifactHistory recipe, checkout swaps the Artifact pane content + sets a HEAD-historical badge. Source `[bkdzx]`._
 
 ### 7.12 WF-12 Artifact gallery (home)
 
-_TBD: linear, Source `[wRpqS]`._
+_FILL: flowchart LR. Nodes: ProjectOpen → GalleryFetch → FilterChips → SortPick → CardOpen. Caption: 3 lines on home surface for a Project (no active Conversation), thumbnail strategy per kind, pin/unpin via right-click context. Source `[wRpqS]`._
 
 ### 7.13 WF-13 Detached artifact window
 
-_TBD: linear, Source `[ZjgQs]`._
+_FILL: flowchart LR. Nodes: TabContext → DetachClick → SpawnTauriWindow(artifact route) → SyncStudioEvent. Caption: 3 lines on Tauri 2 multi-window invariants (own broadcast subscription scoped to artifactId), close→re-attach to main window without state loss, prefers-reduced-motion suppresses spawn animation. Source `[ZjgQs]`._
 
 ### 7.14 WF-14 Pyodide Python artifact
 
-_TBD: linear, Source `[tsHM5]`._
+_FILL: flowchart LR. Nodes: ArtifactCreate(kind=notebook) → PyodideBoot → CellRun → StdoutCapture → DisplayChartOrTable. Caption: 3 lines on Pyodide worker isolation (separate JS Worker, message-port to UI), package install via micropip allowed list, runs gated by sandbox-equivalent permissions. Source `[tsHM5]`._
 
 ### 7.15 WF-15 React component (Marcus)
 
-_TBD: linear, Source `[uEOUc]`._
+_FILL: flowchart LR. Nodes: ArtifactCreate(kind=code/tsx) → SandpackBoot → LiveRender → ElementPick(WF-10) → IterativeEdit. Caption: 3 lines on the iteration loop (UC-2 Marcus), Sandpack iframe-isolation, prop-edit rounds via @element-ref + diff. Source `[uEOUc]`._
 
 ### 7.16 WF-16 Memory citation expanded
 
-_TBD: stateful, Source `[bT7OE]`._
+_FILL: stateDiagram-v2. States ChipIdle → HoverPreview → PinnedExpansion → AsOfTimeTravel → Closed. Caption: 3 lines on Recall hop from chip → Episode body → optional WF-19 pivot, accessible focus management on expansion (focus moves into popover), close returns focus to chip. Source `[bT7OE]`._
 
 ### 7.17 WF-17 Memory toast-with-undo
 
-_TBD: linear, Source `[eGcvf]`._
+_FILL: flowchart LR. Nodes: MemoryWriteEvent → ToastSurface(8s) → UndoClick? → ConsolidatorRollback / Dismiss → Settle. Caption: 3 lines on opt-out UX (every memory write surfaces a toast), undo window writes a tombstone Episode, accessible aria-live=polite + 8s exposure honors prefers-reduced-motion. Source `[eGcvf]`._
 
 ### 7.18 WF-18 Settings → Memory
 
-_TBD: linear, Source `[ip8Em]`._
+_FILL: flowchart LR. Nodes: SettingsOpen → MemoryTab → RecipeToggleRow → ConfirmRetainOrPurge → Apply. Caption: 3 lines on per-Recipe enable/disable, retention windows per Recipe, "Forget conversation X" surface that writes Lunaris tombstones via ConsolidatorPort. Source `[ip8Em]`._
 
 ### 7.19 WF-19 Bi-temporal time-travel `[v1.1-elastic]`
 
-_TBD: stateful, Source `[7qjBj]`._
+_FILL: stateDiagram-v2. States Now → AsOfPicker(HLC scrubber) → ReadOnlyReplay → ResumeFromAsOf(fork). Caption: `[v1.1-elastic]` — full UX deferred; v1.0 ships read-only as-of replay surfaced from MemoryChip + History rail; resume-from-as-of forks deferred. Source `[7qjBj]`._
 
 ### 7.20 WF-20 Incognito mode
 
-_TBD: linear, Source `[69dXY]`._
+_FILL: flowchart LR. Nodes: ToggleIncognito → IndicatorBanner → SessionStart(no-persist) → AutoExpireOnClose. Caption: 3 lines on isolation contract (no Episode writes; in-memory only), banner styling (agent-purple stripe), exit confirmation prevents accidental save. Source `[69dXY]`._
 
 ### 7.21 WF-21 Long-running agent
 
-_TBD: sequenceDiagram (engine↔UI), Source `[N4c4O]`._
+_FILL: sequenceDiagram. Actors User / Studio / Engine / Watchdog / Sandbox. Trace: prompt submit → Plan stream → :ping keepalive 15s → Verify launch → Sandbox exec → cancel-arm via Composer Stop. Caption: 3 lines on StreamWatchdog 45s timeout, cooperative cancellation token propagation, Subagent overlay surfacing during long runs. Source `[N4c4O]`._
 
 ### 7.22 WF-22 Permission mode cycle
 
-_TBD: stateful, Source `[uJLRR]`._
+_FILL: stateDiagram-v2. States ask → edit → agent → yolo → ask. Caption: 3 lines on cycle (TitleBar pill click), per-mode rule changes (yolo skips PreToolUse hook prompts), warn dialog on yolo first-entry. Source `[uJLRR]`._
 
 ### 7.23 WF-23 Checkpoint rewind `[v1.1-elastic]`
 
-_TBD: stateful, Source `[3NsuQ]`._
+_FILL: stateDiagram-v2. States Checkpointing → Rewind(pickCheckpoint) → ConfirmDestructive → ApplyRewind. Caption: `[v1.1-elastic]` — v1.0 ships read-only listing in PhaseGroup; destructive rewind UX deferred. Source `[3NsuQ]`._
 
 ### 7.24 WF-24 BYOK provider grid
 
-_TBD: linear, Source `[uUiJE]`._
+_FILL: flowchart LR. Nodes: ProviderCard → ConfigureForm → KeychainStore → PingTest → ConfiguredBadge. Caption: 3 lines on tauri-plugin-keychain reference-only writeback, never plaintext, ping with 4s timeout + circuit breaker on repeated 401s. Source `[uUiJE]`._
 
 ### 7.25 WF-25 Model picker dropdown
 
-_TBD: stateful, Source `[KAxQ4]`._
+_FILL: stateDiagram-v2. States Closed → Open(provider list) → ModelChoose → SingleOrTwoTier → Apply. Caption: 3 lines on TwoTierModel UX (two stacked rows), pricing/latency badges from a static catalog refreshed on Provider ping, default suggestion uses Opus 4.7 + Haiku 4.5. Source `[KAxQ4]`._
 
 ### 7.26 WF-26 MCP integrations
 
-_TBD: sequenceDiagram (engine↔server), Source `[OaACw]`._
+_FILL: sequenceDiagram. Actors User / Studio / Engine / MCPManager / MCPServer. Trace: install via Settings → spawn child process → handshake → tool list registered → first tool call → response. Caption: 3 lines on stdio MCP only in v1.0, http/sse deferred, server lifecycle owned by helios-engine MCPManager. Source `[OaACw]`._
 
 ### 7.27 WF-27 Share read-only URL `[v1.1-elastic]`
 
-_TBD: linear, Source `[CtExL]`._
+_FILL: flowchart LR. Nodes: ShareClick → SnapshotConversation → SignedUrl → ExternalReader. Caption: `[v1.1-elastic]` — local viewer shipped in v1.0; upload + cloud-hosted reader deferred to v1.1. Source `[CtExL]`._
 
 ### 7.28 WF-28 Mobile (<768) Vaul sheet `[v1.1-elastic]`
 
-_TBD: linear, Source `[DrmHx]`._
+_FILL: flowchart LR. Nodes: NarrowViewport → SidebarHide → VaulSheet(swipe-up) → SectionPick → CloseRestore. Caption: `[v1.1-elastic]` — desktop-first in v1.0; mobile sheet implementation deferred. Sketch only for layout intent. Source `[DrmHx]`._
 
 ### 7.29 WF-29 Tauri tray HUD `[v1.1-elastic]`
 
-_TBD: linear, Source `[fte0n]`._
+_FILL: flowchart LR. Nodes: TrayClick → MiniHUD(active sessions, last toast) → ClickRow → BringWindowToFront. Caption: `[v1.1-elastic]` — basic tray icon ships in v1.0; HUD popover deferred. Source `[fte0n]`._
 
 ### 7.30 WF-30 Settings home
 
-_TBD: linear, Source `[KYqLz]`._
+_FILL: flowchart LR. Nodes: SettingsOpen → TabPick → FormEdit → SaveValidate → CascadeWriteback. Caption: 3 lines on tab routing (deep-linkable via `helios://settings/<tab>`), validation gate before commit, writeback chooses cascade level (user vs project vs local) per field annotation. Source `[KYqLz]`._
 
 ---
 
 ## 8. Reconciliation
 
-_TBD: numbered findings — (1) shadcn-fits-poorly exceptions; (2) `.pen`-vs-blueprint behavior conflicts found during writing; (3) AAA-on-chat aspirational caveat; (4) elastic-flag rationale per WF-19/23/27/28/29; (5) blueprint §15 says WCAG 2.1 AA, this spec upgrades to 2.2 AA._
+_FILL: numbered finding entries (≥6). Each: title / observation / impact / resolution. Topics: (1) shadcn doesn't fit MessageBubble/Composer/PhaseGroup/ArtifactTab → bespoke on Radix; (2) .pen-vs-blueprint conflict on PermissionMode default (.pen shows ask, blueprint says edit) → blueprint wins per conflict rule; (3) AAA-on-chat aspirational only in dark mode (cite §5.3); (4) elastic-flag rationale (WF-19 needs Lunaris as-of API; WF-23 destructive UX postponed; WF-27 cloud share dep; WF-28 mobile out-of-scope v1.0; WF-29 HUD nice-to-have); (5) WCAG upgrade 2.1→2.2 AA (delta: SC 2.4.11 focus-not-obscured, 2.5.8 target size, 3.3.7-8 redundant entry/auth); (6) fg-tertiary fails AA both modes — restricted to large-text/decoration only._
 
 ---
 
 ## 9. Appendix — Component Mega-Table
 
-_TBD: one-glance table, columns: `Component | Primitive | Key props | States | Events emitted | A11y class`. 20+ rows covering CL-1..CL-8 + 12 composites._
+_FILL: 20-row table; columns Component / CL-or-WF / Primitive / Key props / Key states / Key events / A11y class / Pen frame ID. Rows: CL-1 Button, CL-2 MessageBubble, CL-3 Composer, CL-4 PhaseGroup, CL-5 StatusPill, CL-5 SubagentPill, CL-6 ArtifactTab, CL-6 PaneToggle, CL-7 MemoryChip, CL-7 CitationChip, CL-8 Iconography, Cmd-K Palette, SlashMenu, MentionPicker, BranchTree, ArtifactTabStrip, VersionTimeline, ArtifactGallery, SettingsHome, ProviderGrid, ModelPicker, SubagentOverlay, PermissionModeCycle._
 
 ---
 
 ## 10. Open Questions
 
-_TBD: anything parked for follow-up (PNG screenshot exports, Storybook stories, visual-regression baselines, additional tokens not in `.pen`)._
+_FILL: bullet list (≥6) of parked items: PNG screenshot exports per WF (deferred — needs Pencil headless render); Storybook stories with all states (post-Phase 14); Playwright visual-regression baselines per breakpoint; performance budgets per surface (LCP/CLS/INP target table); RTL/locale layout audit; ARIA-2 audit by external auditor before v1.0 GA; v1.1 mobile redesign; printer/PDF stylesheet for shared transcripts._
