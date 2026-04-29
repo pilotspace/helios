@@ -166,4 +166,27 @@ mod tests {
         assert_eq!(p.id().as_str(), "tsx");
         assert!(p.extensions().contains(&"tsx"));
     }
+
+    #[test]
+    fn test_typescript_chunks_non_empty() {
+        let p = TypeScriptPlugin::new_typescript();
+        let src = "function foo(): void { const x = 1; }\nclass Bar { method() {} }\n";
+        let tree = p.parse(src).expect("parse");
+        let chunks = p.semantic_chunks(&tree, src, 10_000);
+        assert!(!chunks.is_empty(), "must produce at least one chunk");
+        assert_eq!(chunks[0].language.as_str(), "typescript");
+    }
+
+    #[test]
+    fn test_typescript_definitions_in_file() {
+        let p = TypeScriptPlugin::new_typescript();
+        let src = "interface IUser { name: string; }\ntype UserId = string;\n";
+        let tree = p.parse(src).expect("parse");
+        let defs = p.definitions_in_file(&tree, src);
+        let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+        assert!(
+            names.iter().any(|n| n.contains("IUser") || n.contains("interface")),
+            "must find IUser definition: {names:?}"
+        );
+    }
 }

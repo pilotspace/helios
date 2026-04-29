@@ -293,4 +293,31 @@ mod tests {
         // Should have at least 2 chunks (one per function)
         assert!(chunks.len() >= 1, "must produce at least 1 chunk");
     }
+
+    #[test]
+    fn test_rust_definitions_in_file() {
+        let p = plugin();
+        let src = "fn greet() {}\nstruct Config { value: u32 }\nenum Color { Red, Blue }\n";
+        let tree = p.parse(src).expect("parse");
+        let defs = p.definitions_in_file(&tree, src);
+        let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+        assert!(names.contains(&"greet"), "must find fn greet: {names:?}");
+        assert!(names.contains(&"Config"), "must find struct Config: {names:?}");
+        assert!(names.contains(&"Color"), "must find enum Color: {names:?}");
+    }
+
+    #[test]
+    fn test_rust_diff_detects_added_symbol() {
+        let p = plugin();
+        let before = "fn alpha() {}\n";
+        let after = "fn alpha() {}\nfn beta() {}\n";
+        let t_before = p.parse(before).expect("parse before");
+        let t_after = p.parse(after).expect("parse after");
+        let diff = p.diff(&t_before, &t_after, before, after);
+        let tags: Vec<&str> = diff.hunks.iter().map(|h| h.ast_block_tag.as_str()).collect();
+        assert!(
+            tags.iter().any(|t| t.contains("beta")),
+            "diff must detect added symbol beta: {tags:?}"
+        );
+    }
 }

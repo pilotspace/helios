@@ -151,4 +151,23 @@ mod tests {
         assert!(p.extensions().contains(&"js"));
         assert!(p.extensions().contains(&"jsx"));
     }
+
+    #[test]
+    fn test_javascript_chunks_non_empty() {
+        let p = JavaScriptPlugin::new();
+        let src = "function greet() { return 'hello'; }\nclass Animal { speak() {} }\n";
+        let tree = p.parse(src).expect("parse");
+        let chunks = p.semantic_chunks(&tree, src, 10_000);
+        assert!(!chunks.is_empty(), "must produce at least one chunk");
+        assert_eq!(chunks[0].language.as_str(), "javascript");
+    }
+
+    #[test]
+    fn test_javascript_definitions_in_file() {
+        let p = JavaScriptPlugin::new();
+        let src = "function foo() {}\nclass Bar {}\n";
+        let tree = p.parse(src).expect("parse");
+        let defs = p.definitions_in_file(&tree, src);
+        assert!(!defs.is_empty(), "must find at least one definition");
+    }
 }
