@@ -173,8 +173,7 @@ async fn error_patterns_and_skill_memory_no_cross_contamination() {
     let port = StubPort::new();
 
     let error_recipe = ErrorPatterns::new(port.clone() as Arc<dyn MemoryPort>);
-    let skill_recipe =
-        SkillMemory::new(port.clone() as Arc<dyn MemoryPort>, "my-skill".to_owned());
+    let skill_recipe = SkillMemory::new(port.clone() as Arc<dyn MemoryPort>, "my-skill".to_owned());
 
     error_recipe
         .record_pattern("segfault on null dereference".to_string(), vec![], 5)
@@ -223,7 +222,11 @@ async fn user_preferences_and_error_patterns_distinct_conversation_ids() {
     let error_recipe = ErrorPatterns::new(port.clone() as Arc<dyn MemoryPort>);
 
     pref_recipe
-        .set("theme".to_owned(), "dark".to_owned(), PreferenceSource::Explicit)
+        .set(
+            "theme".to_owned(),
+            "dark".to_owned(),
+            PreferenceSource::Explicit,
+        )
         .await
         .expect("set preference");
 
@@ -233,10 +236,7 @@ async fn user_preferences_and_error_patterns_distinct_conversation_ids() {
         .expect("record error pattern");
 
     // Preferences recall must not surface error-pattern episodes.
-    let pref = pref_recipe
-        .get("theme")
-        .await
-        .expect("get preference");
+    let pref = pref_recipe.get("theme").await.expect("get preference");
     assert!(pref.is_some(), "preference must be found");
     assert_eq!(pref.unwrap().value, "dark");
 
@@ -280,10 +280,7 @@ async fn compactor_merge_does_not_disturb_skill_memory() {
         .await
         .expect("write skill entry");
 
-    let compactor = ExtendedCompactor::new(
-        port.clone() as Arc<dyn MemoryPort>,
-        Arc::new(|| 1000),
-    );
+    let compactor = ExtendedCompactor::new(port.clone() as Arc<dyn MemoryPort>, Arc::new(|| 1000));
 
     let merges = compactor
         .merge_error_patterns(error_cid)
@@ -359,8 +356,7 @@ async fn multiple_recipes_episode_count_is_additive() {
     let error_recipe = ErrorPatterns::new(port.clone() as Arc<dyn MemoryPort>);
     let pref_recipe =
         UserPreferences::new(port.clone() as Arc<dyn MemoryPort>, "user-1".to_owned());
-    let skill_recipe =
-        SkillMemory::new(port.clone() as Arc<dyn MemoryPort>, "skill-X".to_owned());
+    let skill_recipe = SkillMemory::new(port.clone() as Arc<dyn MemoryPort>, "skill-X".to_owned());
 
     // 2 error patterns
     error_recipe
@@ -374,11 +370,19 @@ async fn multiple_recipes_episode_count_is_additive() {
 
     // 2 preferences
     pref_recipe
-        .set("lang".to_owned(), "en".to_owned(), PreferenceSource::Explicit)
+        .set(
+            "lang".to_owned(),
+            "en".to_owned(),
+            PreferenceSource::Explicit,
+        )
         .await
         .expect("pref lang");
     pref_recipe
-        .set("tz".to_owned(), "UTC".to_owned(), PreferenceSource::Explicit)
+        .set(
+            "tz".to_owned(),
+            "UTC".to_owned(),
+            PreferenceSource::Explicit,
+        )
         .await
         .expect("pref tz");
 

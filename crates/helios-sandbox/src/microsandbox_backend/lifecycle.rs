@@ -48,22 +48,16 @@ pub const DROP_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 pub trait SandboxLifecycleLike: Send + Sized + 'static {
     /// Graceful shutdown. `&self` — the sandbox must survive this call so
     /// `remove_persisted` can consume it afterwards.
-    fn stop_and_wait(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>>;
+    fn stop_and_wait(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>>;
 
     /// DB-record cleanup. **Consumes `self`**.
-    fn remove_persisted(
-        self,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
+    fn remove_persisted(self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 }
 
 // Production blanket impl on the real SDK sandbox. Errors are `Display`-ed
 // into owned strings so the seam stays free of upstream error types.
 impl SandboxLifecycleLike for microsandbox::Sandbox {
-    fn stop_and_wait(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
+    fn stop_and_wait(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
         Box::pin(async move {
             // TODO(microsandbox-upstream-beta: 0.3): returns
             // `MicrosandboxResult<ExitStatus>` in 0.3.14 — we discard the
@@ -75,9 +69,7 @@ impl SandboxLifecycleLike for microsandbox::Sandbox {
         })
     }
 
-    fn remove_persisted(
-        self,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> {
+    fn remove_persisted(self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> {
         Box::pin(async move {
             // TODO(microsandbox-upstream-beta: 0.3): consumes `self` by
             // value in 0.3.14. This is why `MicrosandboxSandbox::inner` is

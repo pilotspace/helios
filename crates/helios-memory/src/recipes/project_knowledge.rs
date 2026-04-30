@@ -395,7 +395,11 @@ impl ProjectKnowledge {
         content: &str,
         target_tokens: usize,
     ) -> HeliosResult<usize> {
-        let target = if target_tokens == 0 { 800 } else { target_tokens };
+        let target = if target_tokens == 0 {
+            800
+        } else {
+            target_tokens
+        };
         let chunks = semantic_chunks(path, content, target).await;
         let mut count = 0usize;
         for chunk in chunks {
@@ -440,21 +444,23 @@ struct FileChunk {
 // the no-feature path where no await is needed.
 #[allow(clippy::unused_async)]
 async fn semantic_chunks(
-    #[cfg_attr(not(feature = "code-intel"), allow(unused_variables))]
-    path: &str,
+    #[cfg_attr(not(feature = "code-intel"), allow(unused_variables))] path: &str,
     content: &str,
     target_tokens: usize,
 ) -> Vec<FileChunk> {
     #[cfg(feature = "code-intel")]
     {
+        use helios_treesitter::ParserRegistry;
         use std::path::PathBuf;
         use std::sync::Arc;
-        use helios_treesitter::ParserRegistry;
 
         let registry = Arc::new(ParserRegistry::new());
         let path_buf = PathBuf::from(path);
         let content_owned = content.to_owned();
-        match registry.chunks_async(path_buf, content_owned, target_tokens).await {
+        match registry
+            .chunks_async(path_buf, content_owned, target_tokens)
+            .await
+        {
             Ok(chunks) => chunks
                 .into_iter()
                 .map(|c| FileChunk {
@@ -485,7 +491,9 @@ fn line_window_chunks(content: &str, target_tokens: usize) -> Vec<FileChunk> {
     while start < content.len() {
         let end = (start + target_bytes).min(content.len());
         let end = if end < content.len() {
-            content[end..].find('\n').map_or(content.len(), |rel| end + rel + 1)
+            content[end..]
+                .find('\n')
+                .map_or(content.len(), |rel| end + rel + 1)
         } else {
             content.len()
         };
@@ -1012,10 +1020,7 @@ mod tests {
     #[tokio::test]
     async fn test_index_file_produces_episodes_for_nonempty_content() {
         let port = Arc::new(StubMemoryPort::new());
-        let recipe = ProjectKnowledge::new(
-            port.clone(),
-            ProjectId::from_path_str("/ws/project"),
-        );
+        let recipe = ProjectKnowledge::new(port.clone(), ProjectId::from_path_str("/ws/project"));
         // Use .rs extension so code-intel feature (when enabled) parses as Rust.
         let src = "fn alpha() { let x = 1; }\nfn beta() { let y = 2; }\n";
         let count = recipe
@@ -1035,10 +1040,7 @@ mod tests {
     #[tokio::test]
     async fn test_index_file_episodes_tagged_as_pattern() {
         let port = Arc::new(StubMemoryPort::new());
-        let recipe = ProjectKnowledge::new(
-            port.clone(),
-            ProjectId::from_path_str("/ws/project"),
-        );
+        let recipe = ProjectKnowledge::new(port.clone(), ProjectId::from_path_str("/ws/project"));
         let src = "fn greet() { println!(\"hi\"); }\n";
         recipe
             .index_file("lib.rs", src, 0)
@@ -1059,10 +1061,7 @@ mod tests {
     #[tokio::test]
     async fn test_index_file_plaintext_fallback_nonempty() {
         let port = Arc::new(StubMemoryPort::new());
-        let recipe = ProjectKnowledge::new(
-            port.clone(),
-            ProjectId::from_path_str("/ws/project"),
-        );
+        let recipe = ProjectKnowledge::new(port.clone(), ProjectId::from_path_str("/ws/project"));
         let content = "line one\nline two\nline three\n";
         let count = recipe
             .index_file("data.xyz_unknown_9999", content, 0)
@@ -1075,10 +1074,7 @@ mod tests {
     #[tokio::test]
     async fn test_index_file_empty_content_produces_zero_episodes() {
         let port = Arc::new(StubMemoryPort::new());
-        let recipe = ProjectKnowledge::new(
-            port.clone(),
-            ProjectId::from_path_str("/ws/project"),
-        );
+        let recipe = ProjectKnowledge::new(port.clone(), ProjectId::from_path_str("/ws/project"));
         let count = recipe
             .index_file("empty.rs", "", 0)
             .await
@@ -1091,10 +1087,7 @@ mod tests {
     #[tokio::test]
     async fn test_index_file_episode_body_has_required_fields() {
         let port = Arc::new(StubMemoryPort::new());
-        let recipe = ProjectKnowledge::new(
-            port.clone(),
-            ProjectId::from_path_str("/ws/project"),
-        );
+        let recipe = ProjectKnowledge::new(port.clone(), ProjectId::from_path_str("/ws/project"));
         let src = "fn main() {}\n";
         recipe
             .index_file("main.rs", src, 0)

@@ -127,8 +127,7 @@ where
         // taxonomy — System / Memory / History — lands in v1.2).
         {
             use helios_core::event::{AgentEvent, PromptSource};
-            let tool_schemas_json =
-                serde_json::to_string(&base_request.tools).unwrap_or_default();
+            let tool_schemas_json = serde_json::to_string(&base_request.tools).unwrap_or_default();
             let user_text = base_request
                 .messages
                 .last()
@@ -419,9 +418,7 @@ mod tests {
             CancellationToken::new(),
         );
         let sess = Session::new_solo(SessionId::new(), model_spec(), PathBuf::from("/tmp"));
-        run(sess, "test prompt".into(), &ctx)
-            .await
-            .expect("run ok");
+        run(sess, "test prompt".into(), &ctx).await.expect("run ok");
 
         let events = sink.snapshot();
         let composed_count = events
@@ -466,7 +463,9 @@ mod tests {
             AgentEvent::PromptComposed { sources, sizes } => {
                 assert_eq!(sources.len(), sizes.len(), "sources and sizes must align");
                 assert!(
-                    sources.iter().any(|s| matches!(s, PromptSource::UserPrompt)),
+                    sources
+                        .iter()
+                        .any(|s| matches!(s, PromptSource::UserPrompt)),
                     "UserPrompt slot must be present"
                 );
                 assert!(
@@ -508,10 +507,7 @@ mod tests {
         match composed {
             AgentEvent::PromptComposed { sources, sizes } => {
                 for (src, sz) in sources.iter().zip(sizes.iter()) {
-                    assert!(
-                        *sz < usize::MAX,
-                        "size for {src:?} is suspiciously large"
-                    );
+                    assert!(*sz < usize::MAX, "size for {src:?} is suspiciously large");
                 }
                 // The UserPrompt size must equal the byte length of the prompt.
                 use helios_core::event::PromptSource;

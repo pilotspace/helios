@@ -157,15 +157,23 @@ fn extract_ddg_results(html: &str, max_results: usize) -> Vec<(String, String, S
             String::new()
         };
 
-        let tag_end = html[link_start..].find('>').map_or(link_start, |i| link_start + i + 1);
-        let close_a = html[tag_end..].find("</a>").map_or(tag_end, |i| tag_end + i);
+        let tag_end = html[link_start..]
+            .find('>')
+            .map_or(link_start, |i| link_start + i + 1);
+        let close_a = html[tag_end..]
+            .find("</a>")
+            .map_or(tag_end, |i| tag_end + i);
         let title = strip_tags(&html[tag_end..close_a]);
 
         let snippet_marker = "class=\"result__snippet\"";
         let snippet = if let Some(snip_start) = html[close_a..].find(snippet_marker) {
             let snip_start = close_a + snip_start;
-            let snip_tag_end = html[snip_start..].find('>').map_or(snip_start, |i| snip_start + i + 1);
-            let snip_close = html[snip_tag_end..].find("</").map_or(snip_tag_end, |i| snip_tag_end + i);
+            let snip_tag_end = html[snip_start..]
+                .find('>')
+                .map_or(snip_start, |i| snip_start + i + 1);
+            let snip_close = html[snip_tag_end..]
+                .find("</")
+                .map_or(snip_tag_end, |i| snip_tag_end + i);
             strip_tags(&html[snip_tag_end..snip_close])
         } else {
             String::new()

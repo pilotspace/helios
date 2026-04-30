@@ -182,7 +182,11 @@ impl ParserRegistry {
     /// # Errors
     ///
     /// Propagates [`crate::TsError::ParseFailed`] from the language plugin.
-    pub async fn outline_async(self: Arc<Self>, path: std::path::PathBuf, content: String) -> TsResult<Outline> {
+    pub async fn outline_async(
+        self: Arc<Self>,
+        path: std::path::PathBuf,
+        content: String,
+    ) -> TsResult<Outline> {
         tokio::task::spawn_blocking(move || self.outline(&path, &content))
             .await
             .map_err(|e| crate::error::TsError::ParseFailed {
@@ -362,21 +366,28 @@ mod tests {
     #[test]
     fn test_outline_all_languages_no_panic() {
         let cases: &[(&str, &str)] = &[
-            ("lib.rs",  "fn alpha() {}\nfn beta() {}\n"),
+            ("lib.rs", "fn alpha() {}\nfn beta() {}\n"),
             ("main.ts", "function greet(): void {}\nclass Config {}\n"),
-            ("app.js",  "function hello() {}\nconst x = 1;\n"),
-            ("mod.py",  "def greet():\n    pass\nclass Foo:\n    pass\n"),
-            ("main.go", "package main\nfunc main() {}\nfunc helper() {}\n"),
-            ("Foo.java","public class Foo { public void bar() {} }"),
-            ("lib.c",   "int add(int a, int b) { return a + b; }\n"),
+            ("app.js", "function hello() {}\nconst x = 1;\n"),
+            ("mod.py", "def greet():\n    pass\nclass Foo:\n    pass\n"),
+            (
+                "main.go",
+                "package main\nfunc main() {}\nfunc helper() {}\n",
+            ),
+            ("Foo.java", "public class Foo { public void bar() {} }"),
+            ("lib.c", "int add(int a, int b) { return a + b; }\n"),
             ("lib.cpp", "class Widget {};\nvoid draw() {}\n"),
-            ("app.rb",  "def greet\n  'hi'\nend\nclass Animal\nend\n"),
-            ("lib.swift","func hello() -> String { return \"hi\" }\nclass Config {}\n"),
+            ("app.rb", "def greet\n  'hi'\nend\nclass Animal\nend\n"),
+            (
+                "lib.swift",
+                "func hello() -> String { return \"hi\" }\nclass Config {}\n",
+            ),
         ];
         let reg = ParserRegistry::new();
         for (path_str, src) in cases {
             let path = PathBuf::from(path_str);
-            let outline = reg.outline(&path, src)
+            let outline = reg
+                .outline(&path, src)
                 .unwrap_or_else(|e| panic!("outline failed for {path_str}: {e}"));
             assert!(
                 !outline.symbols.is_empty(),
@@ -390,26 +401,24 @@ mod tests {
     #[test]
     fn test_chunks_all_languages_non_empty() {
         let cases: &[(&str, &str)] = &[
-            ("lib.rs",  "fn alpha() { let x = 1; }\n"),
+            ("lib.rs", "fn alpha() { let x = 1; }\n"),
             ("main.ts", "function greet(): void {}\n"),
-            ("app.js",  "function hello() {}\n"),
-            ("mod.py",  "def greet():\n    pass\n"),
+            ("app.js", "function hello() {}\n"),
+            ("mod.py", "def greet():\n    pass\n"),
             ("main.go", "package main\nfunc main() {}\n"),
-            ("Foo.java","public class Foo {}"),
-            ("lib.c",   "int add(int a, int b) { return a + b; }\n"),
+            ("Foo.java", "public class Foo {}"),
+            ("lib.c", "int add(int a, int b) { return a + b; }\n"),
             ("lib.cpp", "void draw() {}\n"),
-            ("app.rb",  "def greet\n  'hi'\nend\n"),
-            ("lib.swift","func hello() -> String { return \"hi\" }\n"),
+            ("app.rb", "def greet\n  'hi'\nend\n"),
+            ("lib.swift", "func hello() -> String { return \"hi\" }\n"),
         ];
         let reg = ParserRegistry::new();
         for (path_str, src) in cases {
             let path = PathBuf::from(path_str);
-            let chunks = reg.chunks(&path, src, 800)
+            let chunks = reg
+                .chunks(&path, src, 800)
                 .unwrap_or_else(|e| panic!("chunks failed for {path_str}: {e}"));
-            assert!(
-                !chunks.is_empty(),
-                "expected ≥1 chunk for {path_str}"
-            );
+            assert!(!chunks.is_empty(), "expected ≥1 chunk for {path_str}");
         }
     }
 
@@ -425,20 +434,30 @@ mod tests {
         let mut runner = proptest::test_runner::TestRunner::default();
 
         let cases: &[&str] = &[
-            "lib.rs", "main.ts", "app.js", "mod.py", "main.go",
-            "Foo.java", "lib.c", "lib.cpp", "app.rb", "lib.swift",
+            "lib.rs",
+            "main.ts",
+            "app.js",
+            "mod.py",
+            "main.go",
+            "Foo.java",
+            "lib.c",
+            "lib.cpp",
+            "app.rb",
+            "lib.swift",
         ];
 
-        runner.run(&strategy, |s| {
-            let reg = ParserRegistry::new();
-            for &path_str in cases {
-                let path = PathBuf::from(path_str);
-                // Must not panic — Ok or Err are both acceptable.
-                let _ = reg.outline(&path, &s);
-                let _ = reg.chunks(&path, &s, 100);
-            }
-            Ok(())
-        }).expect("proptest must not find a failing case");
+        runner
+            .run(&strategy, |s| {
+                let reg = ParserRegistry::new();
+                for &path_str in cases {
+                    let path = PathBuf::from(path_str);
+                    // Must not panic — Ok or Err are both acceptable.
+                    let _ = reg.outline(&path, &s);
+                    let _ = reg.chunks(&path, &s, 100);
+                }
+                Ok(())
+            })
+            .expect("proptest must not find a failing case");
     }
 
     /// T9-4: cache key is content-addressed — identical content produces the
@@ -498,7 +517,10 @@ mod tests {
 
         let key = CacheKey::from_bytes(b"session_file_content");
         let entry = make_entry(
-            Outline { language: LanguageId::new("rust"), symbols: vec![] },
+            Outline {
+                language: LanguageId::new("rust"),
+                symbols: vec![],
+            },
             Vec::<Chunk>::new(),
         );
 

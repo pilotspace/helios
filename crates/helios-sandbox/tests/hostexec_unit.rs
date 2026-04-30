@@ -58,7 +58,11 @@ mod host_exec {
             }
         }
         assert!(started, "missing Started in {events:?}");
-        assert_eq!(line.as_deref(), Some("hello"), "missing/wrong Line: {events:?}");
+        assert_eq!(
+            line.as_deref(),
+            Some("hello"),
+            "missing/wrong Line: {events:?}"
+        );
         let (code, _wall) = finished.expect("missing Finished");
         assert_eq!(code, 0, "non-zero exit: {events:?}");
     }
@@ -96,7 +100,11 @@ mod host_exec {
             })
             .expect("no Finished emitted");
         assert_eq!(finished.0, -1, "timeout did not produce exit_code -1");
-        assert!(finished.1 >= 150, "wall_ms {} below timeout floor", finished.1);
+        assert!(
+            finished.1 >= 150,
+            "wall_ms {} below timeout floor",
+            finished.1
+        );
     }
 
     #[tokio::test]
@@ -104,7 +112,10 @@ mod host_exec {
         let sb =
             HostExecSandbox::new(HostExecConfig::default(), "exit-code-test").expect("construct");
         let stream = sb
-            .exec(default_cmd("sh", &["-c", "exit 7"]), SandboxLimits::default())
+            .exec(
+                default_cmd("sh", &["-c", "exit 7"]),
+                SandboxLimits::default(),
+            )
             .await
             .expect("exec call failed");
         let events: Vec<SandboxEvent> = stream.collect().await;
@@ -156,7 +167,10 @@ mod host_exec {
             .collect::<Vec<_>>()
             .join("\n");
 
-        assert!(!joined.contains("AWS_SECRET_ACCESS_KEY"), "AWS secret leaked: {joined}");
+        assert!(
+            !joined.contains("AWS_SECRET_ACCESS_KEY"),
+            "AWS secret leaked: {joined}"
+        );
         assert!(!joined.contains("GITHUB_TOKEN"), "token leaked: {joined}");
         assert!(!joined.contains("MY_PASSWORD"), "password leaked: {joined}");
         assert!(joined.contains("PATH="), "PATH not preserved: {joined}");
@@ -182,10 +196,7 @@ mod host_exec {
         )
         .expect("construct");
         let stream = sb
-            .exec(
-                default_cmd("/usr/bin/env", &[]),
-                SandboxLimits::default(),
-            )
+            .exec(default_cmd("/usr/bin/env", &[]), SandboxLimits::default())
             .await
             .expect("exec call failed");
         let events: Vec<SandboxEvent> = stream.collect().await;
@@ -199,8 +210,13 @@ mod host_exec {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        for name in ["PATH=", "HOME=", "LANG=", "LC_ALL=", "TERM=", "USER=", "TMPDIR="] {
-            assert!(joined.contains(name), "default allowlist missing {name}: {joined}");
+        for name in [
+            "PATH=", "HOME=", "LANG=", "LC_ALL=", "TERM=", "USER=", "TMPDIR=",
+        ] {
+            assert!(
+                joined.contains(name),
+                "default allowlist missing {name}: {joined}"
+            );
         }
     }
 

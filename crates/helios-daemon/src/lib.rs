@@ -41,5 +41,7 @@ pub use schedule_loop::run_schedule_loop;
 pub use scheduler::{RecurringSchedule, ScheduleStore, SchedulerError, next_fire};
 pub use socket::socket_path;
 pub use sync::conflict::{ConflictError, MergeOutcome, pull_and_resolve};
-pub use sync::repo::{RepoError, debounced_commit_loop, init_if_absent, push_via_cli, redact_pat_url};
+pub use sync::repo::{
+    RepoError, debounced_commit_loop, init_if_absent, push_via_cli, redact_pat_url,
+};
 pub use telegram::{BotInfo, TelegramError, load_token, store_token, validate_token};

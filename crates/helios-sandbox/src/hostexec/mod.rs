@@ -34,8 +34,7 @@ use crate::error::SandboxError;
 
 /// Verbatim WARN template (CONTEXT D-18). Kept grep-able so downstream
 /// metrics can count `HostExecSandbox` active occurrences.
-pub(crate) const WARN_TEMPLATE: &str =
-    "HostExecSandbox active — microsandbox unavailable; commands run directly on host with NO isolation";
+pub(crate) const WARN_TEMPLATE: &str = "HostExecSandbox active — microsandbox unavailable; commands run directly on host with NO isolation";
 
 /// Direct-exec sandbox reached only after [`crate::BypassConsent`] approval.
 pub struct HostExecSandbox {
@@ -164,7 +163,9 @@ impl Sandbox for HostExecSandbox {
         });
 
         // Resolve cwd under the workdir root with `..` rejection (D-17).
-        let cwd = self.resolve_cwd(cmd.cwd.as_deref()).map_err(Into::<helios_core::HeliosError>::into)?;
+        let cwd = self
+            .resolve_cwd(cmd.cwd.as_deref())
+            .map_err(Into::<helios_core::HeliosError>::into)?;
 
         // Filter env: parent snapshot (captured at construction, no unsafe
         // set_var) + caller-supplied overlay; secrets always dropped.
@@ -193,16 +194,20 @@ impl Sandbox for HostExecSandbox {
         };
         let timeout = Duration::from_millis(timeout_ms);
 
-        let stdout_pipe = child.stdout.take().ok_or_else(|| {
-            SandboxError::MicrosandboxExecFailed {
-                source: Box::new(std::io::Error::other("stdout pipe missing")),
-            }
-        })?;
-        let stderr_pipe = child.stderr.take().ok_or_else(|| {
-            SandboxError::MicrosandboxExecFailed {
-                source: Box::new(std::io::Error::other("stderr pipe missing")),
-            }
-        })?;
+        let stdout_pipe =
+            child
+                .stdout
+                .take()
+                .ok_or_else(|| SandboxError::MicrosandboxExecFailed {
+                    source: Box::new(std::io::Error::other("stdout pipe missing")),
+                })?;
+        let stderr_pipe =
+            child
+                .stderr
+                .take()
+                .ok_or_else(|| SandboxError::MicrosandboxExecFailed {
+                    source: Box::new(std::io::Error::other("stderr pipe missing")),
+                })?;
 
         let (tx, rx) = mpsc::channel::<SandboxEvent>(256);
 

@@ -368,7 +368,7 @@ impl Model for ResilientModelWrapper {
                         {
                             self.emit_event(ResilienceEvent::RateLimited {
                                 #[allow(clippy::cast_possible_truncation)]
-                            retry_after_ms: backoff.as_millis() as u64,
+                                retry_after_ms: backoff.as_millis() as u64,
                             });
                         }
                         self.emit_event(ResilienceEvent::RetryAttempt {
@@ -385,7 +385,11 @@ impl Model for ResilientModelWrapper {
                         }
 
                         // Exponential increase, capped at max_backoff
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+                        #[allow(
+                            clippy::cast_possible_truncation,
+                            clippy::cast_sign_loss,
+                            clippy::cast_precision_loss
+                        )]
                         let next_ms =
                             (backoff.as_millis() as f64 * self.config.backoff_multiplier) as u64;
                         backoff = Duration::from_millis(next_ms).min(self.config.max_backoff);
@@ -671,9 +675,9 @@ mod tests {
 
     use std::sync::atomic::{AtomicU32, Ordering};
 
+    use crate::MockModel;
     use futures::StreamExt;
     use helios_core::model::{Phase, Provider};
-    use crate::MockModel;
 
     /// Test double: fails `remaining_failures` times with a configurable
     /// error message, then delegates to `inner` for success.

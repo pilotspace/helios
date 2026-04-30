@@ -75,28 +75,24 @@ impl<Mem: MemoryPort> EventReplayService<Mem> {
             .await?;
 
         // Filter to episodes at or after `since`, then sort by HLC ascending.
-        let mut filtered: Vec<Episode> = episodes
-            .into_iter()
-            .filter(|ep| ep.hlc >= since)
-            .collect();
+        let mut filtered: Vec<Episode> =
+            episodes.into_iter().filter(|ep| ep.hlc >= since).collect();
         filtered.sort_by(|a, b| a.hlc.cmp(&b.hlc));
 
         // Decode each episode content to AgentEvent; skip non-decodable entries.
         let events: Vec<AgentEvent> = filtered
             .iter()
-            .filter_map(|ep| {
-                match serde_json::from_str::<AgentEvent>(&ep.content) {
-                    Ok(ev) => Some(ev),
-                    Err(e) => {
-                        tracing::debug!(
-                            episode_id = %ep.id,
-                            source = %ep.source,
-                            error = %e,
-                            "EventReplayService: skipping non-AgentEvent episode"
-                        );
-                        None
-                    },
-                }
+            .filter_map(|ep| match serde_json::from_str::<AgentEvent>(&ep.content) {
+                Ok(ev) => Some(ev),
+                Err(e) => {
+                    tracing::debug!(
+                        episode_id = %ep.id,
+                        source = %ep.source,
+                        error = %e,
+                        "EventReplayService: skipping non-AgentEvent episode"
+                    );
+                    None
+                },
             })
             .collect();
 
@@ -117,12 +113,7 @@ mod tests {
     use helios_core::traits::MemoryPort;
 
     /// Helper: ingest an AgentEvent as an Episode into an InMemoryPort.
-    async fn ingest(
-        port: &InMemoryPort,
-        sid: SessionId,
-        cid: ConversationId,
-        ev: &AgentEvent,
-    ) {
+    async fn ingest(port: &InMemoryPort, sid: SessionId, cid: ConversationId, ev: &AgentEvent) {
         port.project_by_conversation(sid, cid, ev)
             .await
             .expect("ingest ok");
@@ -153,7 +144,12 @@ mod tests {
             .await
             .expect("replay ok");
 
-        assert_eq!(events.len(), 3, "expected 3 replayed events, got {}", events.len());
+        assert_eq!(
+            events.len(),
+            3,
+            "expected 3 replayed events, got {}",
+            events.len()
+        );
 
         // Verify strict HLC order by checking the source episodes' HLCs are
         // non-decreasing. We verify content order as a proxy.
@@ -183,8 +179,12 @@ mod tests {
         let cid_a = ConversationId::new();
         let cid_b = ConversationId::new();
 
-        let ev_a = AgentEvent::UserPrompt { text: "conv-a".into() };
-        let ev_b = AgentEvent::UserPrompt { text: "conv-b".into() };
+        let ev_a = AgentEvent::UserPrompt {
+            text: "conv-a".into(),
+        };
+        let ev_b = AgentEvent::UserPrompt {
+            text: "conv-b".into(),
+        };
 
         ingest(&port, sid, cid_a, &ev_a).await;
         ingest(&port, sid, cid_b, &ev_b).await;
@@ -207,9 +207,9 @@ mod tests {
             "replay for cid_a must return at least the ingested event"
         );
         // Verify the event ingested for cid_a is present.
-        let has_conv_a = events_a.iter().any(|e| {
-            matches!(e, AgentEvent::UserPrompt { text } if text == "conv-a")
-        });
+        let has_conv_a = events_a
+            .iter()
+            .any(|e| matches!(e, AgentEvent::UserPrompt { text } if text == "conv-a"));
         assert!(has_conv_a, "conv-a event must be present in replay");
     }
 

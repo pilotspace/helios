@@ -185,7 +185,9 @@ mod tests {
         let defs = p.definitions_in_file(&tree, src);
         let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
         assert!(
-            names.iter().any(|n| n.contains("IUser") || n.contains("interface")),
+            names
+                .iter()
+                .any(|n| n.contains("IUser") || n.contains("interface")),
             "must find IUser definition: {names:?}"
         );
     }

@@ -96,9 +96,9 @@ impl SandboxFactory {
         MF: Future<Output = Result<Box<dyn Sandbox>, SandboxError>> + Send,
         HF: Future<Output = Result<Box<dyn Sandbox>, SandboxError>> + Send,
     {
-        let probe_result = probe_cached_with(move || -> BoxFuture<'static, Result<(), SandboxUnavailable>> {
-            Box::pin(probe())
-        })
+        let probe_result = probe_cached_with(
+            move || -> BoxFuture<'static, Result<(), SandboxUnavailable>> { Box::pin(probe()) },
+        )
         .await;
         match probe_result {
             Ok(()) => ms_ctor().await,
@@ -163,9 +163,7 @@ where
 /// microsandbox capability smoke completes within 3 s.
 async fn run_probe() -> Result<(), SandboxUnavailable> {
     // 1. Target-triple gate.
-    if !(cfg!(target_os = "linux")
-        || cfg!(all(target_os = "macos", target_arch = "aarch64")))
-    {
+    if !(cfg!(target_os = "linux") || cfg!(all(target_os = "macos", target_arch = "aarch64"))) {
         return Err(SandboxUnavailable::new(
             reason::NOT_LINUX_OR_APPLE_SILICON,
             format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),

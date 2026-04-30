@@ -125,14 +125,22 @@ impl ProviderRateLimiter {
         guard.maybe_reset();
 
         // Check requests/min limit first
-        if self.config.requests_per_min.is_some_and(|lim| guard.requests_used >= lim) {
+        if self
+            .config
+            .requests_per_min
+            .is_some_and(|lim| guard.requests_used >= lim)
+        {
             return AcquireResult::RequestsBudgetExceeded {
                 retry_after_ms: guard.ms_until_reset(),
             };
         }
 
         // Check tokens/min limit (pre-flight, actual tokens recorded via record_usage)
-        if self.config.tokens_per_min.is_some_and(|lim| guard.tokens_used >= lim) {
+        if self
+            .config
+            .tokens_per_min
+            .is_some_and(|lim| guard.tokens_used >= lim)
+        {
             return AcquireResult::TokensBudgetExceeded {
                 retry_after_ms: guard.ms_until_reset(),
             };
@@ -217,7 +225,10 @@ impl RateLimiterRegistry {
 mod tests {
     use super::*;
 
-    fn limiter_with(tokens_per_min: Option<u64>, requests_per_min: Option<u64>) -> ProviderRateLimiter {
+    fn limiter_with(
+        tokens_per_min: Option<u64>,
+        requests_per_min: Option<u64>,
+    ) -> ProviderRateLimiter {
         ProviderRateLimiter::new(ProviderLimitConfig {
             tokens_per_min,
             requests_per_min,
@@ -230,7 +241,11 @@ mod tests {
         let lim = limiter_with(Some(10_000), Some(10));
 
         let result = lim.try_acquire();
-        assert_eq!(result, AcquireResult::Allowed, "first request within budget must be allowed");
+        assert_eq!(
+            result,
+            AcquireResult::Allowed,
+            "first request within budget must be allowed"
+        );
 
         lim.record_usage(100);
         assert_eq!(lim.tokens_used(), 100, "token usage must be recorded");
@@ -300,7 +315,10 @@ mod tests {
             assert_eq!(lim.try_acquire(), AcquireResult::Allowed);
         }
         assert!(
-            matches!(lim.try_acquire(), AcquireResult::RequestsBudgetExceeded { .. }),
+            matches!(
+                lim.try_acquire(),
+                AcquireResult::RequestsBudgetExceeded { .. }
+            ),
             "6th request must be blocked"
         );
 

@@ -170,8 +170,8 @@ impl DiskCache {
                 return Err(TsError::CacheIo {
                     path: path.to_owned(),
                     source,
-                })
-            }
+                });
+            },
         };
 
         // Mtime invalidation: if the cached file is older than the source, evict.
@@ -230,10 +230,8 @@ impl DiskCache {
             path: tmp_path.clone(),
             source,
         })?;
-        std::fs::rename(&tmp_path, &dest).map_err(|source| TsError::CacheIo {
-            path: dest,
-            source,
-        })?;
+        std::fs::rename(&tmp_path, &dest)
+            .map_err(|source| TsError::CacheIo { path: dest, source })?;
 
         Ok(())
     }
@@ -347,17 +345,17 @@ impl DiskCache {
             match std::fs::remove_file(path) {
                 Ok(()) => {
                     total = total.saturating_sub(*size);
-                }
+                },
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     // Concurrent eviction, already gone.
                     total = total.saturating_sub(*size);
-                }
+                },
                 Err(source) => {
                     return Err(TsError::CacheIo {
                         path: path.clone(),
                         source,
-                    })
-                }
+                    });
+                },
             }
         }
 

@@ -81,9 +81,7 @@ impl PrettyTextSink {
             AgentEvent::SessionFinished { .. } => ("⊙", "session finished".to_string()),
             AgentEvent::SessionCancelled => ("⊙", "session cancelled".to_string()),
             AgentEvent::SessionError { error } => ("⊙", format!("session error: {error}")),
-            AgentEvent::CompactionStarted { trigger } => {
-                ("⊙", format!("compacting ({trigger})"))
-            },
+            AgentEvent::CompactionStarted { trigger } => ("⊙", format!("compacting ({trigger})")),
             AgentEvent::CompactionResumed { lsn } => (
                 "⊙",
                 format!("resumed at lsn={}:{}", lsn.wall_ms, lsn.counter),

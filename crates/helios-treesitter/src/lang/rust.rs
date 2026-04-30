@@ -302,7 +302,10 @@ mod tests {
         let defs = p.definitions_in_file(&tree, src);
         let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
         assert!(names.contains(&"greet"), "must find fn greet: {names:?}");
-        assert!(names.contains(&"Config"), "must find struct Config: {names:?}");
+        assert!(
+            names.contains(&"Config"),
+            "must find struct Config: {names:?}"
+        );
         assert!(names.contains(&"Color"), "must find enum Color: {names:?}");
     }
 
@@ -314,7 +317,11 @@ mod tests {
         let t_before = p.parse(before).expect("parse before");
         let t_after = p.parse(after).expect("parse after");
         let diff = p.diff(&t_before, &t_after, before, after);
-        let tags: Vec<&str> = diff.hunks.iter().map(|h| h.ast_block_tag.as_str()).collect();
+        let tags: Vec<&str> = diff
+            .hunks
+            .iter()
+            .map(|h| h.ast_block_tag.as_str())
+            .collect();
         assert!(
             tags.iter().any(|t| t.contains("beta")),
             "diff must detect added symbol beta: {tags:?}"

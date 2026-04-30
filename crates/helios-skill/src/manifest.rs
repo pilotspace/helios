@@ -52,10 +52,7 @@ pub struct SkillManifest {
 /// ---
 /// <body>
 /// ```
-fn split_frontmatter<'a>(
-    content: &'a str,
-    path: &Path,
-) -> SkillResult<(&'a str, &'a str)> {
+fn split_frontmatter<'a>(content: &'a str, path: &Path) -> SkillResult<(&'a str, &'a str)> {
     // The file must start with "---\n" (or "---\r\n").
     let after_open = content
         .strip_prefix("---\n")
@@ -66,11 +63,12 @@ fn split_frontmatter<'a>(
 
     // Find the closing "---" delimiter on its own line.
     let close_marker = "\n---";
-    let close_pos = after_open
-        .find(close_marker)
-        .ok_or_else(|| SkillError::MissingFrontmatter {
-            path: path.to_owned(),
-        })?;
+    let close_pos =
+        after_open
+            .find(close_marker)
+            .ok_or_else(|| SkillError::MissingFrontmatter {
+                path: path.to_owned(),
+            })?;
 
     let yaml_block = &after_open[..close_pos];
     // Skip past "\n---" and any trailing newline.
@@ -101,13 +99,13 @@ pub fn parse_skill_md(skill_dir: &Path) -> SkillResult<SkillManifest> {
             reason: e.to_string(),
         })?;
 
-    let name = raw
-        .name
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| SkillError::MissingField {
-            path: file_path.clone(),
-            field: "name",
-        })?;
+    let name =
+        raw.name
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| SkillError::MissingField {
+                path: file_path.clone(),
+                field: "name",
+            })?;
 
     let description = raw
         .description

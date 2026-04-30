@@ -351,9 +351,8 @@ impl CliRunnerBuilder {
             } => {
                 // v1.0.1: live Ollama path. OLLAMA_HOST env optional
                 // (defaults to http://localhost:11434).
-                let model = helios_provider::ollama::OllamaModel::new(model_id).map_err(|e| {
-                    HeliosError::Model(ModelError(format!("ollama: {e}")))
-                })?;
+                let model = helios_provider::ollama::OllamaModel::new(model_id)
+                    .map_err(|e| HeliosError::Model(ModelError(format!("ollama: {e}"))))?;
                 let model_arc: Arc<dyn Model> = Arc::new(model);
                 let runner = LiveModelMockStackEvalRunner::with_live_model_mock_stack(
                     model_arc,

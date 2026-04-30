@@ -14,7 +14,10 @@
 //! MCP-07 will replace this skeleton with real memory verbs (Lunaris-backed
 //! hybrid RRF recall) without changing the registration machinery.
 
-use rmcp::{ServerHandler, model::{Implementation, ServerCapabilities, ServerInfo}};
+use rmcp::{
+    ServerHandler,
+    model::{Implementation, ServerCapabilities, ServerInfo},
+};
 
 /// Skeleton in-process MCP server for memory/recall operations.
 ///
@@ -41,11 +44,9 @@ impl Default for HeliosMemoryServer {
 
 impl ServerHandler for HeliosMemoryServer {
     fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(
-                "helios-memory",
-                env!("CARGO_PKG_VERSION"),
-            ))
+        ServerInfo::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
+            Implementation::new("helios-memory", env!("CARGO_PKG_VERSION")),
+        )
     }
 
     // list_tools() default returns ListToolsResult::default() (empty tools vec).
@@ -95,14 +96,11 @@ mod tests {
         <_ as Transport<RoleClient>>::send(client, init_req)
             .await
             .unwrap();
-        let _ = <_ as Transport<RoleClient>>::receive(client)
-            .await
-            .unwrap();
+        let _ = <_ as Transport<RoleClient>>::receive(client).await.unwrap();
 
-        let notif: rmcp::model::ClientJsonRpcMessage = serde_json::from_str(
-            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-        )
-        .unwrap();
+        let notif: rmcp::model::ClientJsonRpcMessage =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+                .unwrap();
         <_ as Transport<RoleClient>>::send(client, notif)
             .await
             .unwrap();
@@ -116,10 +114,8 @@ mod tests {
         init_client(&mut client).await;
         let _running = srv_handle.await.unwrap();
 
-        let list_req: rmcp::model::ClientJsonRpcMessage = serde_json::from_str(
-            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
-        )
-        .unwrap();
+        let list_req: rmcp::model::ClientJsonRpcMessage =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
         <_ as Transport<RoleClient>>::send(&mut client, list_req)
             .await
             .unwrap();

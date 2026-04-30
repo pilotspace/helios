@@ -372,9 +372,9 @@ mod micro_wrapper {
     // helper so we never need a real microVM.
     // ------------------------------------------------------------------
 
-    use std::sync::Mutex;
     use std::future::Future;
     use std::pin::Pin;
+    use std::sync::Mutex;
 
     struct MockLifecycle {
         stop_err: Option<String>,
@@ -385,9 +385,7 @@ mod micro_wrapper {
     }
 
     impl helios_sandbox::microsandbox_backend::SandboxLifecycleLike for MockLifecycle {
-        fn stop_and_wait(
-            &self,
-        ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
+        fn stop_and_wait(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
             let c = self.stop_count.clone();
             let order = self.order.clone();
             let err = self.stop_err.clone();
@@ -400,9 +398,7 @@ mod micro_wrapper {
                 }
             })
         }
-        fn remove_persisted(
-            self,
-        ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> {
+        fn remove_persisted(self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> {
             Box::pin(async move {
                 self.remove_count.fetch_add(1, Ordering::SeqCst);
                 self.order.lock().unwrap().push("remove");
@@ -508,5 +504,4 @@ mod micro_wrapper {
             ]
         );
     }
-
 }

@@ -90,8 +90,8 @@ impl OpenAICompatModel {
             config.base_url.pop();
         }
 
-        let inner = OpenAIModel::new(config)
-            .map_err(|e| CompatError::ClientBuild(e.to_string()))?;
+        let inner =
+            OpenAIModel::new(config).map_err(|e| CompatError::ClientBuild(e.to_string()))?;
 
         Ok(Self { inner })
     }
@@ -145,8 +145,8 @@ mod tests {
     #[test]
     fn compat_model_rejects_trailing_v1_in_url() {
         let config = dummy_config("http://localhost:8000/v1");
-        let err = OpenAICompatModel::with_config(config)
-            .expect_err("trailing /v1 must be rejected");
+        let err =
+            OpenAICompatModel::with_config(config).expect_err("trailing /v1 must be rejected");
 
         assert!(
             matches!(err, CompatError::TrailingV1 { .. }),
@@ -163,7 +163,10 @@ mod tests {
     fn compat_model_strips_trailing_slash() {
         let config = dummy_config("http://localhost:8000/");
         let result = OpenAICompatModel::with_config(config);
-        assert!(result.is_ok(), "trailing slash must be stripped silently: {result:?}");
+        assert!(
+            result.is_ok(),
+            "trailing slash must be stripped silently: {result:?}"
+        );
     }
 
     // T9 Test 4: spec() delegates to inner OpenAIModel with correct model_id

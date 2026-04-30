@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use helios_core::event::AgentEvent;
 use helios_core::id::SessionId;
 use helios_core::model::{ModelSpec, Provider};
 use helios_core::session::{Session, state};
@@ -36,10 +37,9 @@ use helios_engine::testing::{
     MockDispatcher, MockDispatcherConfig, MockSandbox, MockVerifier, NoopHookEngine, NoopPolicy,
     NullSinkLocal, RecordingSink,
 };
-use helios_tools::{ToolDispatcher, ToolRegistry};
-use helios_core::event::AgentEvent;
 use helios_engine::{AgentContext, run};
 use helios_memory::InMemoryPort;
+use helios_tools::{ToolDispatcher, ToolRegistry};
 use tokio_util::sync::CancellationToken;
 
 /// Default Ollama base URL — overridable via `OLLAMA_HOST` env (matches
@@ -97,8 +97,7 @@ async fn e2e_ollama_minimax_real_loop() {
         Duration::from_secs(120),
         run::run(
             session,
-            "Reply with exactly one short sentence: confirm that you can read this prompt."
-                .into(),
+            "Reply with exactly one short sentence: confirm that you can read this prompt.".into(),
             &ctx,
         ),
     )
@@ -112,12 +111,19 @@ async fn e2e_ollama_minimax_real_loop() {
     // the live OllamaModel + loop wiring works end-to-end.
     match outcome.final_verify {
         Some(r) => {
-            assert!(r.passed, "verify report must pass; got signals={:?}", r.signals);
-            eprintln!("[e2e] PASS (Act path) — verify pass, signals={:?}", r.signals);
-        }
+            assert!(
+                r.passed,
+                "verify report must pass; got signals={:?}",
+                r.signals
+            );
+            eprintln!(
+                "[e2e] PASS (Act path) — verify pass, signals={:?}",
+                r.signals
+            );
+        },
         None => {
             eprintln!("[e2e] PASS (text-only path) — model returned end-turn without tool_use");
-        }
+        },
     }
 }
 
@@ -135,7 +141,11 @@ async fn e2e_ollama_minimax_real_tool_dispatch() {
     let secret = "HELIOS_E2E_SECRET_42";
     writeln!(tmp, "{secret}").expect("write");
     let path = tmp.path().to_path_buf();
-    eprintln!("[e2e/dispatch] seeded path={} secret={}", path.display(), secret);
+    eprintln!(
+        "[e2e/dispatch] seeded path={} secret={}",
+        path.display(),
+        secret
+    );
 
     let base = ollama_base_url();
     let slug = model_slug();
@@ -179,12 +189,9 @@ async fn e2e_ollama_minimax_real_tool_dispatch() {
         path.display()
     );
 
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(300),
-        run::run(session, prompt, &ctx),
-    )
-    .await
-    .expect("e2e/dispatch completed within 300s");
+    let outcome = tokio::time::timeout(Duration::from_secs(300), run::run(session, prompt, &ctx))
+        .await
+        .expect("e2e/dispatch completed within 300s");
 
     // Accept either Ok(outcome) or Err(MaxTurns) — both prove the loop ran.
     // What we assert below is that ToolCall events fired during the run.
@@ -219,14 +226,17 @@ async fn e2e_ollama_minimax_real_tool_dispatch() {
             AgentEvent::ToolCall { call } => {
                 eprintln!("[e2e/dispatch]   ev[{i}]=ToolCall name={}", call.name);
                 continue;
-            }
+            },
             AgentEvent::ToolProgress { .. } => "ToolProgress",
             AgentEvent::ToolResult(_) => "ToolResult",
             AgentEvent::PromptComposed { sources, sizes } => {
-                eprintln!("[e2e/dispatch]   ev[{i}]=PromptComposed sources={} sizes_total={}",
-                    sources.len(), sizes.iter().sum::<usize>());
+                eprintln!(
+                    "[e2e/dispatch]   ev[{i}]=PromptComposed sources={} sizes_total={}",
+                    sources.len(),
+                    sizes.iter().sum::<usize>()
+                );
                 continue;
-            }
+            },
             _ => "other",
         };
         if i < 8 || i > events.len() - 4 {
@@ -250,8 +260,8 @@ async fn e2e_ollama_minimax_provider_tool_use() {
     use futures::StreamExt as _;
     use helios_core::event::StreamEvent;
     use helios_core::model::{ContentBlock, Message, ModelRequest, Phase, Role};
-    use helios_core::traits::Model;
     use helios_core::tool::ToolSchema;
+    use helios_core::traits::Model;
 
     let base = ollama_base_url();
     let slug = model_slug();
@@ -313,8 +323,8 @@ async fn e2e_ollama_minimax_provider_tool_use() {
 #[tokio::test]
 #[ignore = "requires running Ollama with minimax-m2.7:cloud"]
 async fn e2e_ollama_minimax_engine_dispatch_minimal() {
-    use std::io::Write as _;
     use helios_core::tool::ToolSchema;
+    use std::io::Write as _;
 
     let mut tmp = tempfile::NamedTempFile::new().expect("tmpfile");
     writeln!(tmp, "HELIOS_E2E_SECRET_42").expect("write");
@@ -334,11 +344,20 @@ async fn e2e_ollama_minimax_engine_dispatch_minimal() {
 
     // Sanity: confirm dispatcher exposes Read with a non-empty schema.
     let schemas = helios_core::traits::Dispatcher::schemas(&dispatcher);
-    eprintln!("[e2e/dispatch-min] dispatcher.schemas count={}", schemas.len());
+    eprintln!(
+        "[e2e/dispatch-min] dispatcher.schemas count={}",
+        schemas.len()
+    );
     for s in &schemas {
-        let json_size = serde_json::to_string(&s.input_schema).map(|j| j.len()).unwrap_or(0);
-        eprintln!("[e2e/dispatch-min]   schema name={} desc_len={} input_schema_bytes={}",
-            s.name, s.description.len(), json_size);
+        let json_size = serde_json::to_string(&s.input_schema)
+            .map(|j| j.len())
+            .unwrap_or(0);
+        eprintln!(
+            "[e2e/dispatch-min]   schema name={} desc_len={} input_schema_bytes={}",
+            s.name,
+            s.description.len(),
+            json_size
+        );
     }
 
     let sink = Arc::new(RecordingSink::new());

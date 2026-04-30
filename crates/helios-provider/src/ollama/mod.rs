@@ -121,7 +121,7 @@ fn resolve_base_url() -> String {
             let host = host.trim_end_matches('/');
             // Strip /v1 suffix if present - OpenAI model adds /v1/chat/completions
             host.strip_suffix("/v1").unwrap_or(host).to_owned()
-        }
+        },
         Err(_) => DEFAULT_BASE_URL.to_owned(),
     }
 }
@@ -154,7 +154,7 @@ impl Model for OllamaModel {
 
 #[cfg(test)]
 mod tests {
-    use super::{OllamaModel, DEFAULT_BASE_URL};
+    use super::{DEFAULT_BASE_URL, OllamaModel};
     use helios_core::model::{ModelSpec, Provider};
     use helios_core::traits::Model;
 
@@ -171,7 +171,7 @@ mod tests {
             ModelSpec::Single { provider, name, .. } => {
                 assert_eq!(*provider, Provider::Ollama);
                 assert_eq!(name, "llama3.1");
-            }
+            },
             ModelSpec::TwoTier { .. } => panic!("expected Single"),
         }
     }
@@ -194,10 +194,10 @@ mod tests {
                     completion_per_million.abs() < f64::EPSILON,
                     "completion should be free"
                 );
-            }
+            },
             helios_core::model::Pricing::TwoTier { .. } => {
                 panic!("expected Single pricing")
-            }
+            },
         }
     }
 

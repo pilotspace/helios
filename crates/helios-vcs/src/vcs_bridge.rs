@@ -77,14 +77,14 @@ fn fill_ast_tags_impl(plan: &mut DiffPlan, new_content: &str, path: &std::path::
             .collect();
 
         match matches.len() {
-            0 => {} // no AST context — leave tag as None
+            0 => {}, // no AST context — leave tag as None
             1 => {
                 hunk.ast_block_tag = Some(matches.into_iter().next().expect("len=1"));
-            }
+            },
             _ => {
                 hunk.ast_block_tag = Some("mixed".to_owned());
                 hunk.containing_symbols = matches;
-            }
+            },
         }
     }
 }
@@ -116,8 +116,14 @@ mod tests {
 
     fn dummy_versions() -> (VersionRef, VersionRef) {
         (
-            VersionRef { oid: [0xAA; 20], timestamp: 1 },
-            VersionRef { oid: [0xBB; 20], timestamp: 2 },
+            VersionRef {
+                oid: [0xAA; 20],
+                timestamp: 1,
+            },
+            VersionRef {
+                oid: [0xBB; 20],
+                timestamp: 2,
+            },
         )
     }
 

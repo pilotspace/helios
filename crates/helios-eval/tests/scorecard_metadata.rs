@@ -13,9 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use helios_eval::aggregator::{
-    AlphaShipGateReport, ScorecardMetadata, ShipGateVerdict,
-};
+use helios_eval::aggregator::{AlphaShipGateReport, ScorecardMetadata, ShipGateVerdict};
 
 #[test]
 fn metadata_capture_includes_all_d34_fields() {

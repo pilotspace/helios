@@ -206,9 +206,7 @@ pub fn init_if_absent(home_dir: &Path) -> RepoResult<()> {
 /// Returns [`RepoError::GitCommit`] on unexpected git failure.
 pub fn commit_all_sync(home_dir: &Path) -> RepoResult<()> {
     // Check for git binary.
-    let check = std::process::Command::new("git")
-        .arg("--version")
-        .output();
+    let check = std::process::Command::new("git").arg("--version").output();
     if check.is_err() {
         return Err(RepoError::GitNotFound);
     }
@@ -401,9 +399,7 @@ pub async fn push_via_cli(home_dir: &Path, remote_url: &str) -> RepoResult<()> {
     let code = output.status.code().unwrap_or(-1);
     warn!("git push failed (exit {code}): {stderr_safe}");
 
-    Err(RepoError::PushFailed(format!(
-        "exit {code}: {stderr_safe}"
-    )))
+    Err(RepoError::PushFailed(format!("exit {code}: {stderr_safe}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -427,7 +423,10 @@ mod tests {
 
         // First init creates the repo.
         init_if_absent(home).expect("first init");
-        assert!(home.join(".git").is_dir(), ".git must exist after first init");
+        assert!(
+            home.join(".git").is_dir(),
+            ".git must exist after first init"
+        );
         assert!(
             home.join(".gitignore").exists(),
             ".gitignore must be written on first init"
@@ -452,12 +451,7 @@ mod tests {
         let content =
             std::fs::read_to_string(dir.path().join(".gitignore")).expect("read .gitignore");
 
-        for expected in &[
-            "daemon.sock",
-            ".cache/",
-            "*.keychain-ref",
-            "schedules.lock",
-        ] {
+        for expected in &["daemon.sock", ".cache/", "*.keychain-ref", "schedules.lock"] {
             assert!(
                 content.contains(expected),
                 ".gitignore must contain '{expected}', got:\n{content}"
@@ -591,7 +585,11 @@ mod tests {
         let r = redact_pat_url(s);
         assert!(!r.contains("SECRET_A"), "first PAT must be redacted");
         assert!(!r.contains("SECRET_B"), "second PAT must be redacted");
-        assert_eq!(r.matches("***").count(), 2, "two redaction markers expected");
+        assert_eq!(
+            r.matches("***").count(),
+            2,
+            "two redaction markers expected"
+        );
     }
 
     // ------------------------------------------------------------------
@@ -600,7 +598,11 @@ mod tests {
     #[test]
     fn test_commit_all_sync_nothing_to_commit() {
         // Skip if git not available.
-        if std::process::Command::new("git").arg("--version").output().is_err() {
+        if std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             return;
         }
         let dir = tempdir().expect("tempdir");
@@ -619,15 +621,22 @@ mod tests {
     // ------------------------------------------------------------------
     #[test]
     fn test_commit_all_sync_new_file() {
-        if std::process::Command::new("git").arg("--version").output().is_err() {
+        if std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             return;
         }
         let dir = tempdir().expect("tempdir");
         init_if_absent(dir.path()).expect("init");
 
         // Write a file.
-        std::fs::write(dir.path().join("settings.toml"), b"[sync]\nenabled = true\n")
-            .expect("write file");
+        std::fs::write(
+            dir.path().join("settings.toml"),
+            b"[sync]\nenabled = true\n",
+        )
+        .expect("write file");
 
         let result = commit_all_sync(dir.path());
         assert!(result.is_ok(), "commit_all_sync must succeed: {result:?}");

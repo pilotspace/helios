@@ -622,17 +622,41 @@ mod tests {
         let cid = ConversationId::new();
         let s = Session::new(SessionId::new(), cid, spec, PathBuf::from("/tmp"));
         let s = s.begin_planning();
-        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Planning transition");
+        assert_eq!(
+            s.conversation_id(),
+            cid,
+            "conversation_id must survive Planning transition"
+        );
         let s = s.begin_stream();
-        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Streaming transition");
+        assert_eq!(
+            s.conversation_id(),
+            cid,
+            "conversation_id must survive Streaming transition"
+        );
         let s = s.await_tools();
-        assert_eq!(s.conversation_id(), cid, "conversation_id must survive AwaitingTool transition");
+        assert_eq!(
+            s.conversation_id(),
+            cid,
+            "conversation_id must survive AwaitingTool transition"
+        );
         let s = s.advance_to_verify();
-        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Verifying transition");
+        assert_eq!(
+            s.conversation_id(),
+            cid,
+            "conversation_id must survive Verifying transition"
+        );
         let s = s.reflect();
-        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Reflecting transition");
+        assert_eq!(
+            s.conversation_id(),
+            cid,
+            "conversation_id must survive Reflecting transition"
+        );
         let s = s.finish();
-        assert_eq!(s.conversation_id(), cid, "conversation_id must survive Finished transition");
+        assert_eq!(
+            s.conversation_id(),
+            cid,
+            "conversation_id must survive Finished transition"
+        );
     }
 
     #[test]

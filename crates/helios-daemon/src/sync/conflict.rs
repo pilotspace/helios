@@ -329,10 +329,7 @@ async fn resolve_structured_conflict(home_dir: &Path, file_path: &Path) -> Confl
     let remote_hlc_sidecar = read_remote_hlc(home_dir, &format!("{rel_path}.hlc")).await;
     let remote_hlc = remote_hlc_sidecar.unwrap_or(i64::MIN);
 
-    debug!(
-        ?file_path,
-        local_hlc, remote_hlc, "HLC LWW decision"
-    );
+    debug!(?file_path, local_hlc, remote_hlc, "HLC LWW decision");
 
     // Get the loser SHA for tagging.
     let loser_sha = if local_hlc >= remote_hlc {

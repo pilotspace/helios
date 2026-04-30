@@ -446,7 +446,10 @@ mod tests {
             sizes: vec![512, 1024, 2048, 128, 4096],
         };
         let j = serde_json::to_string(&ev).expect("serialize PromptComposed");
-        assert!(j.contains("\"type\":\"prompt_composed\""), "missing type tag: {j}");
+        assert!(
+            j.contains("\"type\":\"prompt_composed\""),
+            "missing type tag: {j}"
+        );
         let back: AgentEvent = serde_json::from_str(&j).expect("deserialize PromptComposed");
         assert_eq!(ev, back);
     }
@@ -457,7 +460,9 @@ mod tests {
         // < UserPrompt < Tools (slot index order).
         let sources = vec![
             PromptSource::System,
-            PromptSource::Memory { recipe: "r1".into() },
+            PromptSource::Memory {
+                recipe: "r1".into(),
+            },
             PromptSource::History,
             PromptSource::UserPrompt,
             PromptSource::Tools,
@@ -496,11 +501,7 @@ mod tests {
                 PromptSource::UserPrompt,
                 PromptSource::Tools,
             ],
-            sizes: vec![
-                system_text.len(),
-                user_text.len(),
-                tool_json.len(),
-            ],
+            sizes: vec![system_text.len(), user_text.len(), tool_json.len()],
         };
         match &ev {
             AgentEvent::PromptComposed { sizes, .. } => {

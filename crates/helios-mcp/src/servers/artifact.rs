@@ -216,9 +216,8 @@ fn parse_args<T: for<'de> Deserialize<'de>>(
 ) -> Result<T, CallToolResult> {
     let obj = params.arguments.clone().unwrap_or_default();
     let val = serde_json::Value::Object(obj.into_iter().collect());
-    serde_json::from_value::<T>(val).map_err(|e| {
-        CallToolResult::error(vec![Content::text(format!("Invalid arguments: {e}"))])
-    })
+    serde_json::from_value::<T>(val)
+        .map_err(|e| CallToolResult::error(vec![Content::text(format!("Invalid arguments: {e}"))]))
 }
 
 /// Convert a bridge `Result<Value, String>` into a `CallToolResult`.
@@ -351,98 +350,100 @@ impl ServerHandler for HeliosArtifactServer {
         _ctx: RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
         match request.name.as_ref() {
-                TOOL_ARTIFACT_LIST => {
-                    let args: ArtifactListArgs = match parse_args(&request) {
-                        Ok(a) => a,
-                        Err(e) => return Ok(e),
-                    };
-                    Ok(bridge_to_tool_result(
-                        self.bridge.list(&args.session_id, args.limit).await,
-                    ))
+            TOOL_ARTIFACT_LIST => {
+                let args: ArtifactListArgs = match parse_args(&request) {
+                    Ok(a) => a,
+                    Err(e) => return Ok(e),
+                };
+                Ok(bridge_to_tool_result(
+                    self.bridge.list(&args.session_id, args.limit).await,
+                ))
+            },
+
+            TOOL_ARTIFACT_GET => {
+                let args: ArtifactGetArgs = match parse_args(&request) {
+                    Ok(a) => a,
+                    Err(e) => return Ok(e),
+                };
+                Ok(bridge_to_tool_result(
+                    self.bridge.get(&args.artifact_id).await,
+                ))
+            },
+
+            TOOL_ARTIFACT_CREATE => {
+                let args: ArtifactCreateArgs = match parse_args(&request) {
+                    Ok(a) => a,
+                    Err(e) => return Ok(e),
+                };
+
+                let approved = self
+                    .approval
+                    .request(ApprovalAction {
+                        tool_name: TOOL_ARTIFACT_CREATE,
+                        args: serde_json::to_value(&request.arguments).unwrap_or(Value::Null),
+                    })
+                    .await;
+
+                if !approved {
+                    return Ok(CallToolResult::error(vec![Content::text(
+                        "User rejected artifact creation",
+                    )]));
                 }
 
-                TOOL_ARTIFACT_GET => {
-                    let args: ArtifactGetArgs = match parse_args(&request) {
-                        Ok(a) => a,
-                        Err(e) => return Ok(e),
-                    };
-                    Ok(bridge_to_tool_result(self.bridge.get(&args.artifact_id).await))
+                Ok(bridge_to_tool_result(
+                    self.bridge
+                        .create(&args.session_id, &args.kind, &args.title, &args.content)
+                        .await,
+                ))
+            },
+
+            TOOL_ARTIFACT_UPDATE => {
+                let args: ArtifactUpdateArgs = match parse_args(&request) {
+                    Ok(a) => a,
+                    Err(e) => return Ok(e),
+                };
+
+                let approved = self
+                    .approval
+                    .request(ApprovalAction {
+                        tool_name: TOOL_ARTIFACT_UPDATE,
+                        args: serde_json::to_value(&request.arguments).unwrap_or(Value::Null),
+                    })
+                    .await;
+
+                if !approved {
+                    return Ok(CallToolResult::error(vec![Content::text(
+                        "User rejected artifact update",
+                    )]));
                 }
 
-                TOOL_ARTIFACT_CREATE => {
-                    let args: ArtifactCreateArgs = match parse_args(&request) {
-                        Ok(a) => a,
-                        Err(e) => return Ok(e),
-                    };
+                Ok(bridge_to_tool_result(
+                    self.bridge
+                        .update(
+                            &args.artifact_id,
+                            &args.content,
+                            args.description.as_deref(),
+                        )
+                        .await,
+                ))
+            },
 
-                    let approved = self
-                        .approval
-                        .request(ApprovalAction {
-                            tool_name: TOOL_ARTIFACT_CREATE,
-                            args: serde_json::to_value(&request.arguments).unwrap_or(Value::Null),
-                        })
-                        .await;
+            TOOL_ARTIFACT_HISTORY => {
+                let args: ArtifactHistoryArgs = match parse_args(&request) {
+                    Ok(a) => a,
+                    Err(e) => return Ok(e),
+                };
+                Ok(bridge_to_tool_result(
+                    self.bridge.history(&args.artifact_id).await,
+                ))
+            },
 
-                    if !approved {
-                        return Ok(CallToolResult::error(vec![Content::text(
-                            "User rejected artifact creation",
-                        )]));
-                    }
-
-                    Ok(bridge_to_tool_result(
-                        self.bridge
-                            .create(&args.session_id, &args.kind, &args.title, &args.content)
-                            .await,
-                    ))
-                }
-
-                TOOL_ARTIFACT_UPDATE => {
-                    let args: ArtifactUpdateArgs = match parse_args(&request) {
-                        Ok(a) => a,
-                        Err(e) => return Ok(e),
-                    };
-
-                    let approved = self
-                        .approval
-                        .request(ApprovalAction {
-                            tool_name: TOOL_ARTIFACT_UPDATE,
-                            args: serde_json::to_value(&request.arguments).unwrap_or(Value::Null),
-                        })
-                        .await;
-
-                    if !approved {
-                        return Ok(CallToolResult::error(vec![Content::text(
-                            "User rejected artifact update",
-                        )]));
-                    }
-
-                    Ok(bridge_to_tool_result(
-                        self.bridge
-                            .update(
-                                &args.artifact_id,
-                                &args.content,
-                                args.description.as_deref(),
-                            )
-                            .await,
-                    ))
-                }
-
-                TOOL_ARTIFACT_HISTORY => {
-                    let args: ArtifactHistoryArgs = match parse_args(&request) {
-                        Ok(a) => a,
-                        Err(e) => return Ok(e),
-                    };
-                    Ok(bridge_to_tool_result(
-                        self.bridge.history(&args.artifact_id).await,
-                    ))
-                }
-
-                other => {
-                    warn!("Unknown artifact tool: {other}");
-                    Ok(CallToolResult::error(vec![Content::text(format!(
-                        "Unknown tool: {other}"
-                    ))]))
-                }
+            other => {
+                warn!("Unknown artifact tool: {other}");
+                Ok(CallToolResult::error(vec![Content::text(format!(
+                    "Unknown tool: {other}"
+                ))]))
+            },
         }
     }
 }
@@ -592,14 +593,11 @@ mod tests {
         <_ as Transport<RoleClient>>::send(client, init_req)
             .await
             .unwrap();
-        let _ = <_ as Transport<RoleClient>>::receive(client)
-            .await
-            .unwrap();
+        let _ = <_ as Transport<RoleClient>>::receive(client).await.unwrap();
 
-        let notif: rmcp::model::ClientJsonRpcMessage = serde_json::from_str(
-            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-        )
-        .unwrap();
+        let notif: rmcp::model::ClientJsonRpcMessage =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+                .unwrap();
         <_ as Transport<RoleClient>>::send(client, notif)
             .await
             .unwrap();
@@ -619,10 +617,10 @@ mod tests {
             "params": { "name": name, "arguments": args }
         }))
         .unwrap();
-        <_ as Transport<RoleClient>>::send(client, req).await.unwrap();
-        let resp = <_ as Transport<RoleClient>>::receive(client)
+        <_ as Transport<RoleClient>>::send(client, req)
             .await
             .unwrap();
+        let resp = <_ as Transport<RoleClient>>::receive(client).await.unwrap();
         serde_json::to_value(resp).unwrap()
     }
 
@@ -637,10 +635,8 @@ mod tests {
         let _running = srv_handle.await.unwrap();
 
         // Send tools/list
-        let list_req: rmcp::model::ClientJsonRpcMessage = serde_json::from_str(
-            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
-        )
-        .unwrap();
+        let list_req: rmcp::model::ClientJsonRpcMessage =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
         <_ as Transport<RoleClient>>::send(&mut client, list_req)
             .await
             .unwrap();
@@ -653,10 +649,7 @@ mod tests {
 
         assert_eq!(tools.len(), 5, "expected 5 tools");
 
-        let names: Vec<&str> = tools
-            .iter()
-            .map(|t| t["name"].as_str().unwrap())
-            .collect();
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
 
         assert!(names.contains(&TOOL_ARTIFACT_LIST), "missing artifact_list");
         assert!(names.contains(&TOOL_ARTIFACT_GET), "missing artifact_get");
@@ -946,13 +939,7 @@ mod tests {
             async fn get(&self, _: &str) -> Result<Value, String> {
                 Err("not found".to_owned())
             }
-            async fn create(
-                &self,
-                _: &str,
-                _: &str,
-                _: &str,
-                _: &str,
-            ) -> Result<Value, String> {
+            async fn create(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Value, String> {
                 Err("storage full".to_owned())
             }
             async fn update(&self, _: &str, _: &str, _: Option<&str>) -> Result<Value, String> {
@@ -963,7 +950,8 @@ mod tests {
             }
         }
 
-        let (mut client, srv_handle) = spawn_server(Arc::new(FailingBridge), Arc::new(AutoApproveGate));
+        let (mut client, srv_handle) =
+            spawn_server(Arc::new(FailingBridge), Arc::new(AutoApproveGate));
         init_client(&mut client).await;
         let _running = srv_handle.await.unwrap();
 

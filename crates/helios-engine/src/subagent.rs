@@ -353,7 +353,10 @@ impl SubagentRuntime {
         // the guard BEFORE the first .await.  The `await_holding_lock` lint
         // enforces this at compile time (lib.rs:3).
         let session_sema: Arc<Semaphore> = {
-            let mut map = self.per_session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut map = self
+                .per_session
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             Arc::clone(
                 map.entry(parent_session)
                     .or_insert_with(|| Arc::new(Semaphore::new(Self::PER_SESSION_CAP))),

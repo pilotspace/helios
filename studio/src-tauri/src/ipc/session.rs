@@ -598,8 +598,7 @@ pub async fn send_message(
         // T13: ChunkCoalescer — batch TokenChunk events within a 16ms window
         // into a single TokenBatch for ≥40fps rendering without per-chunk IPC.
         let mut coalescer = crate::events::bridge::ChunkCoalescer::new();
-        let mut flush_interval =
-            tokio::time::interval(std::time::Duration::from_millis(16));
+        let mut flush_interval = tokio::time::interval(std::time::Duration::from_millis(16));
         // Consume the first tick immediately (interval fires on creation).
         flush_interval.tick().await;
 

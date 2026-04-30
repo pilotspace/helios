@@ -30,12 +30,12 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
+use futures::stream::BoxStream;
 use helios_core::error::{HeliosError, HeliosResult, ModelError};
 use helios_core::event::StreamEvent;
 use helios_core::model::{ModelRequest, ModelSpec, Phase, Pricing};
 use helios_core::traits::{CancellationToken, Model};
-use futures::stream::BoxStream;
-use async_trait::async_trait;
 
 /// Per-phase model override configuration.
 ///
@@ -295,7 +295,10 @@ mod tests {
             .await
             .expect("reflect stream must succeed");
         let reflect_events: Vec<_> = reflect_stream.collect().await;
-        assert!(!reflect_events.is_empty(), "reflect stream must yield events");
+        assert!(
+            !reflect_events.is_empty(),
+            "reflect stream must yield events"
+        );
     }
 
     // -----------------------------------------------------------------------

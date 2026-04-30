@@ -19,9 +19,7 @@ use futures::StreamExt;
 use futures::stream::BoxStream;
 use helios_core::error::HeliosResult;
 use helios_core::tool::OutputStream;
-use helios_core::traits::{
-    Sandbox, SandboxCommand, SandboxEvent, SandboxLimits, SnapshotHandle,
-};
+use helios_core::traits::{Sandbox, SandboxCommand, SandboxEvent, SandboxLimits, SnapshotHandle};
 use helios_sandbox::{
     AlwaysAllow, AlwaysDeny, HostExecConfig, HostExecSandbox, SandboxError, SandboxFactory,
     SandboxUnavailable,
@@ -82,8 +80,8 @@ fn default_cmd() -> SandboxCommand {
 mod factory {
     use super::{
         Arc, AtomicUsize, HostExecConfig, HostExecSandbox, Ordering, OutputStream, Sandbox,
-        SandboxError, SandboxEvent, SandboxFactory, SandboxUnavailable, StreamExt,
-        TaggedSandbox, default_cmd,
+        SandboxError, SandboxEvent, SandboxFactory, SandboxUnavailable, StreamExt, TaggedSandbox,
+        default_cmd,
     };
 
     async fn first_line(sb: Box<dyn Sandbox>) -> String {
@@ -209,7 +207,9 @@ mod factory {
                 }
             },
             || async {
-                Ok(Box::new(TaggedSandbox { tag: "microsandbox" }) as Box<dyn Sandbox>)
+                Ok(Box::new(TaggedSandbox {
+                    tag: "microsandbox",
+                }) as Box<dyn Sandbox>)
             },
             |_r| async { unreachable!() },
         )
@@ -228,7 +228,9 @@ mod factory {
                 }
             },
             || async {
-                Ok(Box::new(TaggedSandbox { tag: "microsandbox" }) as Box<dyn Sandbox>)
+                Ok(Box::new(TaggedSandbox {
+                    tag: "microsandbox",
+                }) as Box<dyn Sandbox>)
             },
             |_r| async { unreachable!() },
         )

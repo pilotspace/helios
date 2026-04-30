@@ -17,10 +17,7 @@
 //! See .planning/phases/06-sandbox-cubesandbox-day-0/06-VALIDATION.md row
 //! 06-01-07 for the manual-run command.
 
-#![cfg(any(
-    target_os = "linux",
-    all(target_os = "macos", target_arch = "aarch64")
-))]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 use std::path::PathBuf;
 use std::time::Duration;

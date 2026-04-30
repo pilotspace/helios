@@ -290,7 +290,11 @@ mod tests {
         summary.elapsed_ms = u64::MAX;
         let json = serde_json::to_string(&summary).expect("serialize");
         let back: SubagentSummary = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back.elapsed_ms, u64::MAX, "elapsed_ms must survive u64::MAX roundtrip");
+        assert_eq!(
+            back.elapsed_ms,
+            u64::MAX,
+            "elapsed_ms must survive u64::MAX roundtrip"
+        );
 
         summary.elapsed_ms = 0;
         let json = serde_json::to_string(&summary).expect("serialize zero");

@@ -79,10 +79,7 @@ impl SkillLoader {
     ///
     /// Returns `None` if no skill with that name exists in any configured path.
     pub fn find(&self, name: &str) -> Option<SkillManifest> {
-        self.load_all()
-            .ok()?
-            .into_iter()
-            .find(|m| m.name == name)
+        self.load_all().ok()?.into_iter().find(|m| m.name == name)
     }
 }
 
@@ -93,10 +90,7 @@ impl SkillLoader {
 /// controls load order to set override priority).
 ///
 /// Non-existent `base_dir` is silently ignored (skills dir may not exist yet).
-fn load_from_dir(
-    base_dir: &Path,
-    map: &mut std::collections::HashMap<String, SkillManifest>,
-) {
+fn load_from_dir(base_dir: &Path, map: &mut std::collections::HashMap<String, SkillManifest>) {
     let entries = match std::fs::read_dir(base_dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
@@ -107,7 +101,7 @@ fn load_from_dir(
                 "helios-skill: failed to read skills directory"
             );
             return;
-        }
+        },
     };
 
     for entry in entries.flatten() {
@@ -124,14 +118,14 @@ fn load_from_dir(
         match parse_skill_md(&skill_dir) {
             Ok(manifest) => {
                 map.insert(manifest.name.clone(), manifest);
-            }
+            },
             Err(e) => {
                 warn!(
                     path = %skill_md.display(),
                     error = %e,
                     "helios-skill: skipping malformed SKILL.md"
                 );
-            }
+            },
         }
     }
 }
@@ -185,10 +179,7 @@ mod tests {
         make_skill(user_tmp.path(), "shared-skill", "user version");
         make_skill(proj_tmp.path(), "shared-skill", "project version");
 
-        let loader = SkillLoader::new(
-            user_tmp.path().to_owned(),
-            Some(proj_tmp.path().to_owned()),
-        );
+        let loader = SkillLoader::new(user_tmp.path().to_owned(), Some(proj_tmp.path().to_owned()));
         let skills = loader.load_all().expect("load_all failed");
 
         // Exactly one skill — the project version wins.
@@ -224,7 +215,11 @@ mod tests {
         // A malformed skill — no frontmatter delimiters.
         let bad_dir = tmp.path().join("bad-skill");
         fs::create_dir_all(&bad_dir).unwrap();
-        fs::write(bad_dir.join("SKILL.md"), "This has no frontmatter at all.\n").unwrap();
+        fs::write(
+            bad_dir.join("SKILL.md"),
+            "This has no frontmatter at all.\n",
+        )
+        .unwrap();
 
         // A valid skill alongside the bad one.
         make_skill(tmp.path(), "good-skill", "Good skill");

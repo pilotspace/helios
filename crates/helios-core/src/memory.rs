@@ -234,8 +234,12 @@ mod tests {
             r#"{{"id":"{}","source":"test","content":"hi","t_ref":null,"hlc":{{"wall_ms":1,"counter":0,"node_id":0}}}}"#,
             id.into_inner()
         );
-        let e: Episode = serde_json::from_str(&j).expect("deserialize Episode without conversation_id");
-        assert_eq!(e.conversation_id, None, "missing field must default to None");
+        let e: Episode =
+            serde_json::from_str(&j).expect("deserialize Episode without conversation_id");
+        assert_eq!(
+            e.conversation_id, None,
+            "missing field must default to None"
+        );
     }
 
     #[test]
@@ -260,7 +264,8 @@ mod tests {
             r#"{{"session_id":"{}","query":"x","top_k":5,"filter":null,"as_of":null}}"#,
             sid.into_inner()
         );
-        let parsed: RecallQuery = serde_json::from_str(&q_json).expect("deserialize without conversation_id");
+        let parsed: RecallQuery =
+            serde_json::from_str(&q_json).expect("deserialize without conversation_id");
         assert_eq!(parsed.conversation_id, None);
     }
 

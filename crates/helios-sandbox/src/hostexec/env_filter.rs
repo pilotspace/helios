@@ -120,6 +120,11 @@ mod tests {
         let parent = vec![("PATH".to_string(), "/bin".to_string())];
         let caller = vec![("PATH".to_string(), "/usr/bin".to_string())];
         let out = filter_env(&parent, &caller, &[]);
-        assert_eq!(out.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str()), Some("/usr/bin"));
+        assert_eq!(
+            out.iter()
+                .find(|(k, _)| k == "PATH")
+                .map(|(_, v)| v.as_str()),
+            Some("/usr/bin")
+        );
     }
 }

@@ -38,7 +38,6 @@ pub struct CostConfig {
     pub hard_cap_usd: Option<f64>,
 }
 
-
 /// Outcome of [`CostTracker::add_usage`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum CostEvent {
@@ -133,10 +132,12 @@ impl CostTracker {
                 let prompt = f64::from(usage.prompt_tokens) * prompt_per_million / 1_000_000.0;
                 let completion =
                     f64::from(usage.completion_tokens) * completion_per_million / 1_000_000.0;
-                let cache_write = cache_write_per_million
-                    .map_or(0.0, |r| f64::from(usage.cache_creation_tokens) * r / 1_000_000.0);
-                let cache_read = cache_read_per_million
-                    .map_or(0.0, |r| f64::from(usage.cache_read_tokens) * r / 1_000_000.0);
+                let cache_write = cache_write_per_million.map_or(0.0, |r| {
+                    f64::from(usage.cache_creation_tokens) * r / 1_000_000.0
+                });
+                let cache_read = cache_read_per_million.map_or(0.0, |r| {
+                    f64::from(usage.cache_read_tokens) * r / 1_000_000.0
+                });
                 prompt + completion + cache_write + cache_read
             },
             Pricing::TwoTier { planner, .. } => Self::compute_cost(usage, planner),
@@ -163,9 +164,10 @@ impl CostTracker {
 
             let session = guard.session_usd;
 
-            let warn = self.config.warn_threshold_usd.is_some_and(|t| {
-                session >= t && !guard.warn_signalled
-            });
+            let warn = self
+                .config
+                .warn_threshold_usd
+                .is_some_and(|t| session >= t && !guard.warn_signalled);
             if warn {
                 guard.warn_signalled = true;
             }
@@ -222,7 +224,10 @@ impl CostTracker {
     #[must_use]
     pub fn summary(&self) -> String {
         let guard = self.state.lock().expect("cost tracker lock poisoned");
-        format!("${:.2} today · ${:.2} session", guard.day_usd, guard.session_usd)
+        format!(
+            "${:.2} today · ${:.2} session",
+            guard.day_usd, guard.session_usd
+        )
     }
 }
 
@@ -288,10 +293,7 @@ mod tests {
             (session - 2.0).abs() < 1e-9,
             "session must be $2.00, got {session}"
         );
-        assert!(
-            (day - 2.0).abs() < 1e-9,
-            "day must be $2.00, got {day}"
-        );
+        assert!((day - 2.0).abs() < 1e-9, "day must be $2.00, got {day}");
     }
 
     // T8 Test 3: WarnThresholdCrossed emitted at threshold
@@ -317,7 +319,11 @@ mod tests {
 
         // Third call — warn already signalled, must return Ok (not repeated)
         let ev3 = tracker.add_usage(&usage(100_000, 0), &pricing);
-        assert_eq!(ev3, CostEvent::Ok, "warn must not be repeated after first signal");
+        assert_eq!(
+            ev3,
+            CostEvent::Ok,
+            "warn must not be repeated after first signal"
+        );
     }
 
     // T8 Test 4: HardCapExceeded cancels the token and returns correct event
@@ -342,7 +348,10 @@ mod tests {
             matches!(ev2, CostEvent::HardCapExceeded { .. }),
             "crossing hard cap must emit HardCapExceeded, got {ev2:?}"
         );
-        assert!(cancel.is_cancelled(), "CancellationToken must be cancelled at hard cap");
+        assert!(
+            cancel.is_cancelled(),
+            "CancellationToken must be cancelled at hard cap"
+        );
     }
 
     // T8 Test 5: summary() formats correctly

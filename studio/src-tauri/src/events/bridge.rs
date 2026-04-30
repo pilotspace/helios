@@ -620,7 +620,10 @@ mod tests {
         let batch = coalescer.flush().expect("flush must produce a TokenBatch");
         match batch {
             super::StudioEvent::TokenBatch { content } => {
-                assert_eq!(content, "Hello, world!", "content must be concatenated in order");
+                assert_eq!(
+                    content, "Hello, world!",
+                    "content must be concatenated in order"
+                );
             },
             other => panic!("expected TokenBatch, got {other:?}"),
         }

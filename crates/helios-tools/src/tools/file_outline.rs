@@ -164,9 +164,9 @@ mod tests {
     use futures::StreamExt;
     use helios_core::id::SessionId;
     use helios_core::permission::PermissionMode;
+    use helios_core::testing::MockScratchpadPort;
     use helios_core::tool::{SessionSnapshot, ToolEvent};
     use helios_core::traits::{CancellationToken, ScratchpadPort};
-    use helios_core::testing::MockScratchpadPort;
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -252,8 +252,7 @@ mod tests {
             .await
             .expect("write file");
 
-        let result =
-            run_and_finish(&FileOutline, json!({"path": "data.xyz_unknown"}), ctx).await;
+        let result = run_and_finish(&FileOutline, json!({"path": "data.xyz_unknown"}), ctx).await;
         assert!(!result.is_error, "expected success, got {result:?}");
         let lang = result.output["language"].as_str().expect("language key");
         assert_eq!(lang, "plaintext");
@@ -262,11 +261,13 @@ mod tests {
     #[tokio::test]
     async fn test_file_outline_rejects_path_traversal() {
         let (_tmp, ctx) = temp_ctx().await;
-        let result =
-            run_and_finish(&FileOutline, json!({"path": "../etc/passwd"}), ctx).await;
+        let result = run_and_finish(&FileOutline, json!({"path": "../etc/passwd"}), ctx).await;
         assert!(result.is_error, "traversal must error");
         let err = result.output["error"].as_str().expect("error string");
-        assert!(err.contains("path escape"), "must mention path escape: {err}");
+        assert!(
+            err.contains("path escape"),
+            "must mention path escape: {err}"
+        );
     }
 
     #[tokio::test]

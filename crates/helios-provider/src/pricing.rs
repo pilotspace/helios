@@ -461,7 +461,10 @@ mod tests {
                     cache_read_per_million,
                 }) => {
                     assert!((prompt_per_million - 0.0).abs() < f64::EPSILON, "{slug}");
-                    assert!((completion_per_million - 0.0).abs() < f64::EPSILON, "{slug}");
+                    assert!(
+                        (completion_per_million - 0.0).abs() < f64::EPSILON,
+                        "{slug}"
+                    );
                     assert!(cache_write_per_million.is_none(), "{slug}");
                     assert!(cache_read_per_million.is_none(), "{slug}");
                 },

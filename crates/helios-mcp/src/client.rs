@@ -313,13 +313,14 @@ impl McpClient {
     ) -> McpResult<()> {
         use crate::transport::build_client_info;
         use rmcp::ServiceExt;
-        let service = build_client_info()
-            .serve(transport)
-            .await
-            .map_err(|e| McpError::Connect {
-                name: self.config.name.clone(),
-                detail: format!("in-process initialize handshake failed: {e}"),
-            })?;
+        let service =
+            build_client_info()
+                .serve(transport)
+                .await
+                .map_err(|e| McpError::Connect {
+                    name: self.config.name.clone(),
+                    detail: format!("in-process initialize handshake failed: {e}"),
+                })?;
         self.shared.set(Arc::new(service)).await;
         Ok(())
     }
