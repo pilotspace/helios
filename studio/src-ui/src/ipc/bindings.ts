@@ -1384,6 +1384,19 @@ export type StudioEvent =
 text: string; 
 // Index of the content block this chunk belongs to.
 index: number } | 
+/**
+ *  Coalesced batch of token chunks from the [`ChunkCoalescer`] (T13).
+ * 
+ *  The coalescer accumulates [`TokenChunk`] events within a 16 ms window
+ *  and flushes them as a single `TokenBatch`, achieving ≥ 40 fps
+ *  without a per-chunk IPC round-trip. Content is the concatenation of
+ *  all chunks in the window, in emission order.
+ * 
+ *  [`ChunkCoalescer`]: crate::events::bridge::ChunkCoalescer
+ */
+{ type: "token_batch"; 
+// Concatenated text of all chunks in the 16 ms window.
+content: string } | 
 // Complete assistant message (accumulated from token chunks).
 { type: "assistant_message"; 
 // Message identifier (from the provider).

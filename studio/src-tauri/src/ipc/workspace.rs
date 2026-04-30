@@ -215,10 +215,7 @@ pub(crate) fn create_scratch(svc: &WorkspaceService) -> Result<ProjectInfo, Stri
 /// Returns `Err(String)` if the path does not exist or scaffold fails.
 #[tauri::command]
 #[specta::specta]
-pub async fn project_open(
-    path: String,
-    state: State<'_, AppState>,
-) -> Result<ProjectInfo, String> {
+pub async fn project_open(path: String, state: State<'_, AppState>) -> Result<ProjectInfo, String> {
     let svc = Arc::clone(&state.workspace);
     open_project(&svc, &path)
 }
@@ -252,9 +249,7 @@ pub async fn project_create_workspace(
 /// Returns `Err(String)` on I/O failure.
 #[tauri::command]
 #[specta::specta]
-pub async fn project_create_scratch(
-    state: State<'_, AppState>,
-) -> Result<ProjectInfo, String> {
+pub async fn project_create_scratch(state: State<'_, AppState>) -> Result<ProjectInfo, String> {
     let svc = Arc::clone(&state.workspace);
     create_scratch(&svc)
 }
@@ -281,10 +276,7 @@ pub async fn project_list_recents(
 /// Returns `Err(String)` if the path is not in recents or on I/O failure.
 #[tauri::command]
 #[specta::specta]
-pub async fn project_pin_recent(
-    path: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn project_pin_recent(path: String, state: State<'_, AppState>) -> Result<(), String> {
     let svc = Arc::clone(&state.workspace);
     svc.pin_recent(Path::new(&path))
 }
@@ -296,10 +288,7 @@ pub async fn project_pin_recent(
 /// Returns `Err(String)` if the path is not in recents or on I/O failure.
 #[tauri::command]
 #[specta::specta]
-pub async fn project_unpin_recent(
-    path: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn project_unpin_recent(path: String, state: State<'_, AppState>) -> Result<(), String> {
     let svc = Arc::clone(&state.workspace);
     svc.unpin_recent(Path::new(&path))
 }
@@ -313,10 +302,7 @@ pub async fn project_unpin_recent(
 /// Returns `Err(String)` on I/O failure.
 #[tauri::command]
 #[specta::specta]
-pub async fn project_remove_recent(
-    path: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn project_remove_recent(path: String, state: State<'_, AppState>) -> Result<(), String> {
     let svc = Arc::clone(&state.workspace);
     svc.remove_recent(Path::new(&path))
 }
@@ -420,7 +406,10 @@ mod tests {
         let info = open_project(&svc, project.to_str().unwrap()).expect("open should succeed");
 
         assert_eq!(info.name, "my-project");
-        assert!(!info.has_helios, "fresh project should not have pre-existing .helios");
+        assert!(
+            !info.has_helios,
+            "fresh project should not have pre-existing .helios"
+        );
         assert!(info.helios_md_exists, "scaffold creates HELIOS.md");
         assert!(
             Path::new(&info.path).join(".helios").is_dir(),
@@ -458,8 +447,7 @@ mod tests {
         let parent = tmp.path().join("workspaces");
         fs::create_dir_all(&parent).expect("create parent");
 
-        let info =
-            create_workspace(&svc, parent.to_str().unwrap(), "new-project").expect("create");
+        let info = create_workspace(&svc, parent.to_str().unwrap(), "new-project").expect("create");
 
         assert_eq!(info.name, "new-project");
         assert!(!info.has_helios, "freshly created workspace");
@@ -549,7 +537,8 @@ mod tests {
         assert!(recents[0].pinned);
 
         // Unpin alpha — beta (newer) should be first
-        svc.unpin_recent(Path::new("/projects/alpha")).expect("unpin");
+        svc.unpin_recent(Path::new("/projects/alpha"))
+            .expect("unpin");
         let recents = svc.list_recents().expect("list after unpin");
         assert_eq!(recents[0].path, "/projects/beta");
         assert!(!recents[0].pinned);
@@ -613,9 +602,7 @@ mod tests {
         // Write and read back
         svc.write_local_setting(&project, "theme", "dark")
             .expect("write");
-        let value = svc
-            .read_local_setting(&project, "theme")
-            .expect("read");
+        let value = svc.read_local_setting(&project, "theme").expect("read");
         assert_eq!(value.as_deref(), Some("dark"));
 
         // Missing key returns None

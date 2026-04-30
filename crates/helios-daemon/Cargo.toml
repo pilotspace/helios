@@ -18,6 +18,7 @@ path = "src/lib.rs"
 [dependencies]
 chrono      = { workspace = true }
 cron        = { workspace = true }
+gix = { version = "0.83.0", features = ["blocking-http-transport-reqwest", "blocking-network-client"] }
 helios-engine = { version = "0.1.0-alpha.0", path = "../helios-engine" }
 keyring = { version = "3.6", features = ["apple-native"] }
 reqwest = { workspace = true }

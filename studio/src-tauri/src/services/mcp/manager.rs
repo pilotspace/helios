@@ -871,14 +871,14 @@ impl McpManager {
                                 "in-process server task join error: {e}"
                             );
                         }
-                    }
+                    },
                     Err(e) => {
                         error!(
                             target: "helios-studio::mcp",
                             server = "helios-artifact",
                             "in-process server init error: {e}"
                         );
-                    }
+                    },
                 }
             });
 
@@ -911,14 +911,14 @@ impl McpManager {
                                 "in-process server task join error: {e}"
                             );
                         }
-                    }
+                    },
                     Err(e) => {
                         error!(
                             target: "helios-studio::mcp",
                             server = "helios-session",
                             "in-process server init error: {e}"
                         );
-                    }
+                    },
                 }
             });
 
@@ -951,14 +951,14 @@ impl McpManager {
                                 "in-process server task join error: {e}"
                             );
                         }
-                    }
+                    },
                     Err(e) => {
                         error!(
                             target: "helios-studio::mcp",
                             server = "helios-memory",
                             "in-process server init error: {e}"
                         );
-                    }
+                    },
                 }
             });
 
