@@ -80,3 +80,8 @@ path = "tests/helios_md_compose.rs"
 [[test]]
 name = "chaos"
 path = "tests/chaos/mod.rs"
+
+# v1.0.1 E2E gate — real Ollama backend (#[ignore]'d by default).
+[[test]]
+name = "e2e_ollama_minimax"
+path = "tests/e2e_ollama_minimax.rs"

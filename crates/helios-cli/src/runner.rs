@@ -397,6 +397,7 @@ fn parse_single_spec(s: &str) -> HeliosResult<ModelSpec> {
         "anthropic" => Provider::Anthropic,
         "openai" => Provider::OpenAI,
         "openrouter" => Provider::OpenRouter,
+        "ollama" => Provider::Ollama,
         "mock" => Provider::Mock,
         other => {
             return Err(HeliosError::Model(ModelError(format!(
