@@ -52,9 +52,26 @@ pub fn build_request_body(req: &ModelRequest, model_id: &str) -> Value {
     let is_empty = tools.as_array().is_none_or(Vec::is_empty);
     if !is_empty {
         body.insert("tools".into(), tools);
+        // Ollama's OpenAI-compat shim does NOT honor OpenAI's documented
+        // default of `tool_choice="auto"` when tools are present under
+        // `stream=true`; without it, models like minimax-m2.7:cloud reply
+        // with text and never tool_call. Set explicitly. OpenAI itself
+        // accepts the redundant "auto" without complaint, so the same
+        // body works for both providers.
+        body.insert("tool_choice".into(), Value::String("auto".into()));
     }
 
-    Value::Object(body)
+    let out = Value::Object(body);
+    // Permanent debug hook: set HELIOS_TRACE_PROVIDER=1 to dump every
+    // outbound OpenAI/Ollama/OpenRouter request body to stderr. Useful
+    // for diagnosing tool-use silence and provider-specific quirks.
+    if std::env::var("HELIOS_TRACE_PROVIDER").is_ok() {
+        eprintln!(
+            "[helios-provider/openai] outbound body: {}",
+            serde_json::to_string(&out).unwrap_or_default()
+        );
+    }
+    out
 }
 
 /// Translate a [`Message`] into an `OpenAI` message envelope.

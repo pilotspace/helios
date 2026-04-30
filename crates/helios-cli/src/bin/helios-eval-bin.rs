@@ -336,8 +336,17 @@ fn expect_value(args: &[String], idx: usize) -> Result<&str, String> {
 /// wiring is the Phase-9 concern.
 fn compose_model_slug(model: Option<&str>, _two_tier: bool, provider: &str) -> String {
     let slug = model.unwrap_or("canned");
-    // For two-tier colon-separated slugs, keep only the planner half — the
-    // mock path is single-model under Wave 3.
+    // If the user already passed a fully-qualified `provider:name` (e.g.
+    // `ollama:minimax-m2.7:cloud` where `:cloud` is part of the model name
+    // and must not be split off), accept it verbatim.
+    let known_providers = ["anthropic", "openai", "openrouter", "ollama", "mock"];
+    if let Some((head, _)) = slug.split_once(':')
+        && known_providers.contains(&head)
+    {
+        return slug.to_string();
+    }
+    // For two-tier colon-separated slugs (planner:executor), keep only the
+    // planner half — the mock path is single-model under Wave 3.
     let slug = slug.split_once(':').map_or(slug, |(planner, _)| planner);
     format!("{provider}:{slug}")
 }
