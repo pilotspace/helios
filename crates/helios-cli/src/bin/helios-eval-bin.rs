@@ -345,8 +345,8 @@ fn compose_model_slug(model: Option<&str>, _two_tier: bool, provider: &str) -> S
     {
         return slug.to_string();
     }
-    // For two-tier colon-separated slugs (planner:executor), keep only the
-    // planner half — the mock path is single-model under Wave 3.
-    let slug = slug.split_once(':').map_or(slug, |(planner, _)| planner);
+    // When provider is explicitly set via --provider, preserve the full
+    // model slug including any colons (e.g. `minimax-m2.7:cloud` where
+    // `:cloud` is part of the Ollama model tag, not a two-tier separator).
     format!("{provider}:{slug}")
 }
